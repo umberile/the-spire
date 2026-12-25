@@ -167,7 +167,7 @@ pub fn build() -> World {
         let (z0, z1) = (STRIP_Z - STRIP_W * 0.5, STRIP_Z + STRIP_W * 0.5);
         for w in strip.windows(2) {
             let (a, c) = (w[0], w[1]);
-            let mut lane = |g: &mut Geo, z0: f32, z1: f32, m: Mat, t: [f32; 3]| {
+            let lane = |g: &mut Geo, z0: f32, z1: f32, m: Mat, t: [f32; 3]| {
                 g.mat(m, t);
                 g.quad(v3(a.x, a.y, z1), v3(a.x, a.y, z0), v3(c.x, c.y, z0), v3(c.x, c.y, z1));
             };

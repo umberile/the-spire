@@ -10,13 +10,14 @@ pub struct Bot {
     pub seen: Vec<Event>,
     pub ticks: u32,
     pub sprint: bool,
+    pub crouch: bool,
 }
 
 type Res = Result<(), String>;
 
 impl Bot {
     pub fn new(sim: Sim) -> Bot {
-        Bot { sim, seen: vec![], ticks: 0, sprint: false }
+        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false }
     }
 
     pub fn tick(&mut self, i: Input) {
@@ -56,7 +57,7 @@ impl Bot {
             if a.length() < 0.004 {
                 return Ok(());
             }
-            self.tick(Input { look: a.clamp_length_max(0.09), ..Default::default() });
+            self.tick(Input { look: a.clamp_length_max(0.09), crouch: self.crouch, ..Default::default() });
         }
         Err(format!("could not look at {at:.2} from {}", self.place()))
     }
@@ -97,7 +98,7 @@ impl Bot {
             // Eyes level, on the horizon in front.
             let a = self.aim(p.eye() + flat);
             let go = if a.x.abs() < 0.5 { 1.0 } else { 0.0 };
-            self.tick(Input { mv: Vec2::new(0.0, go), look: a.clamp_length_max(0.10), sprint: self.sprint, ..Default::default() });
+            self.tick(Input { mv: Vec2::new(0.0, go), look: a.clamp_length_max(0.10), sprint: self.sprint, crouch: self.crouch, ..Default::default() });
         }
         Err(format!("ran out of time walking to {to:.2}: {}", self.place()))
     }
@@ -127,7 +128,7 @@ impl Bot {
     }
 
     pub fn press_use(&mut self) {
-        self.tick(Input { use_: true, ..Default::default() });
+        self.tick(Input { use_: true, crouch: self.crouch, ..Default::default() });
         self.tick(Input::default());
     }
     pub fn press_cast(&mut self) {
@@ -143,7 +144,7 @@ impl Bot {
     /// and press E.
     pub fn use_at(&mut self, at: Vec3, want: impl Fn(Focus) -> bool) -> Res {
         self.look_at(at)?;
-        self.tick(Input::default());
+        self.tick(Input { crouch: self.crouch, ..Default::default() });
         match self.sim.focus {
             Some((f, _, _)) if want(f) => {
                 self.press_use();

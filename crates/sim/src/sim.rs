@@ -262,7 +262,8 @@ impl Sim {
             self.warm(a, p, 0.1, 2.0, None);
             return;
         }
-        if self.held.is_some() {
+        // You can read a wall with a candle in your hand.
+        if self.held.is_some() && !matches!(self.focus, Some((Focus::Thing(_), _, _))) {
             self.drop_held(Vec3::ZERO);
             self.events.push(Event::PutDown);
             return;
