@@ -16,31 +16,32 @@ pub const BEND: f32 = 2.7;
 pub const STRIP_W: f32 = 2.6;
 pub const STRIP_Z: f32 = -2.4;
 const T: f32 = 0.6;
+const ARCH: Hole = Hole { x: 0.0, w: 1.7, sill: 0.0, spring: 1.9, rise: 1.3 };
 
 pub fn build() -> World {
     let mut b = AreaBuilder::new("lab", "The Plumb Room");
     let stone = [0.74, 0.70, 0.64];
 
     b.a.env = Env {
-        sun_dir: v3(0.80, 0.30, 0.42).normalize(),
-        sun: v3(1.0, 0.60, 0.30) * 7.5,
+        sun_dir: v3(0.62, 0.36, 0.74).normalize(),
+        sun: v3(1.0, 0.62, 0.33) * 6.0,
         sky: true,
         zenith: v3(0.10, 0.13, 0.19),
-        horizon: v3(0.42, 0.40, 0.40),
-        glow: v3(1.0, 0.52, 0.22) * 1.1,
+        horizon: v3(0.30, 0.29, 0.30),
+        glow: v3(1.0, 0.52, 0.22) * 0.45,
         ground: v3(0.09, 0.08, 0.075),
         cloud_lit: v3(0.80, 0.52, 0.36),
         cloud_dark: v3(0.11, 0.12, 0.15),
         cloud_cover: 0.35,
-        ambient_up: v3(0.24, 0.27, 0.34),
-        ambient_down: v3(0.10, 0.08, 0.07),
-        mist: v3(0.40, 0.36, 0.34),
+        ambient_up: v3(0.34, 0.38, 0.46),
+        ambient_down: v3(0.20, 0.17, 0.14),
+        mist: v3(0.27, 0.25, 0.25),
         mist_density: 0.0012,
         mist_height: 90.0,
         mist_base: -60.0,
         air: 3600.0,
         air_pow: 1.55,
-        shafts: 0.05,
+        shafts: 0.012,
         shaft_range: 16.0,
         exposure: 1.25,
         shadow_range: 40.0,
@@ -167,7 +168,7 @@ pub fn build() -> World {
             let (a, c) = (w[0], w[1]);
             let mut lane = |g: &mut Geo, z0: f32, z1: f32, m: Mat, t: [f32; 3]| {
                 g.mat(m, t);
-                g.quad(v3(a.x, a.y, z0), v3(a.x, a.y, z1), v3(c.x, c.y, z1), v3(c.x, c.y, z0));
+                g.quad(v3(a.x, a.y, z1), v3(a.x, a.y, z0), v3(c.x, c.y, z0), v3(c.x, c.y, z1));
             };
             let s = [0.30, 0.31, 0.34];
             lane(g, z0, z0 + 0.10, Mat::Gilt, props::BRASS);
@@ -188,7 +189,7 @@ pub fn build() -> World {
                     if (a.y + c.y) * 0.5 < H * 0.5 && corner.y > 0.0 || (a.y + c.y) * 0.5 >= H * 0.5 && corner.y == 0.0 {
                         continue;
                     }
-                    if s < 0.0 {
+                    if s > 0.0 {
                         g.tri(corner, a, c);
                     } else {
                         g.tri(corner, c, a);
@@ -220,9 +221,9 @@ pub fn build() -> World {
     // The freestanding doorway. From behind it is only a doorway.
     let arch_at = Iso::yaw(v3(1.0, 0.0, -1.2), 0.35);
     b.solid("arch", Support::Rests, |g| {
-        g.place(arch_at.p, arch_at.q, |g| props::stone_arch(g, 1.7, 1.9, 1.3, 0.42, 0.5, [0.80, 0.76, 0.68]))
+        g.place(arch_at.p, arch_at.q, |g| props::stone_arch(g, ARCH, 0.42, 0.5, [0.80, 0.76, 0.68]))
     });
-    b.portal("arch", arch_at, 1.7, 3.05);
+    b.portal("arch", arch_at, ARCH);
     b.opening("arch", &[arch_at.point(v3(0.0, 0.0, 2.0)), arch_at.point(v3(0.0, 0.0, -2.0))]);
 
     // Furniture on the floor.
@@ -315,7 +316,7 @@ pub fn build() -> World {
     for (i, x) in [-2.0f32, -1.0].iter().enumerate() {
         w.wicks.push(WickDef { id: format!("cell-{i}"), area: 0, pos: v3(*x, 1.05 + 0.147, HZ + T + 3.12), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
     }
-    w.wicks.push(WickDef { id: "court".into(), area: 1, pos: v3(-2.6, 1.0 + 0.9, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false });
+    w.wicks.push(WickDef { id: "court".into(), area: 1, pos: v3(-2.6, 1.25, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false });
     w
 }
 
@@ -387,9 +388,9 @@ fn court() -> AreaBuilder {
     });
     let gate = Iso::yaw(v3(0.0, 0.0, 6.4), PI);
     b.solid("gate", Support::Rests, |g| {
-        g.place(gate.p, gate.q, |g| props::stone_arch(g, 1.7, 1.9, 1.3, 0.42, 0.5, pale))
+        g.place(gate.p, gate.q, |g| props::stone_arch(g, ARCH, 0.42, 0.5, pale))
     });
-    b.portal("gate", gate, 1.7, 3.05);
+    b.portal("gate", gate, ARCH);
     b.opening("gate", &[gate.point(v3(0.0, 0.0, 2.0)), gate.point(v3(0.0, 0.0, -1.8))]);
     b.solid("brazier", Support::Rests, |g| {
         g.at(v3(-2.6, 0.0, -5.0), |g| {

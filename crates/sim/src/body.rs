@@ -151,31 +151,45 @@ pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, d
             }
             for s in &studs[i] {
                 let p = b.rot * *s + b.pos;
-                let mut best: Option<(f32, Vec3, Vec3)> = None;
+                // Sunk behind a face: come back out the nearest way, never the
+                // far side of a thin board. Near faces: every distinct one, so
+                // a corner is felt as a corner.
+                // Only the very nearest surface can say that we are inside it;
+                // the underside of a table is no business of what stands on it.
+                let mut behind: Option<(f32, Vec3, Vec3)> = None;
+                let mut nearest = f32::MAX;
+                let mut front: [Option<(f32, Vec3, Vec3)>; 3] = [None; 3];
                 for t in &near[i] {
                     let side = t.n.dot(p - t.a);
-                    if !(-0.16..=RHO).contains(&side) {
-                        continue;
-                    }
                     let q = t.closest(p);
                     let d = p - q;
                     let l = d.length();
-                    // Behind the face counts only when squarely behind it.
-                    let c = if side <= 0.0 {
-                        if (d - t.n * side).length() > 0.004 {
-                            continue;
+                    let facing = side > 0.0;
+                    if l < nearest - 1e-5 || (l < nearest + 1e-5 && facing) {
+                        nearest = l;
+                        let square = (d - t.n * side).length() < 0.004;
+                        behind = (!facing && square && l < 0.2).then_some((RHO + l, t.n, q));
+                    }
+                    if facing && l < RHO {
+                        let n = if l > 1e-5 { d / l } else { t.n };
+                        for f in front.iter_mut() {
+                            match f {
+                                Some(o) if o.1.dot(n) > 0.95 => {
+                                    if RHO - l > o.0 {
+                                        *o = (RHO - l, n, q);
+                                    }
+                                    break;
+                                }
+                                Some(_) => {}
+                                None => {
+                                    *f = Some((RHO - l, n, q));
+                                    break;
+                                }
+                            }
                         }
-                        (RHO - side, t.n, q)
-                    } else if l < RHO {
-                        (RHO - l, if l > 1e-5 { d / l } else { t.n }, q)
-                    } else {
-                        continue;
-                    };
-                    if best.is_none_or(|b| c.0 > b.0) {
-                        best = Some(c);
                     }
                 }
-                if let Some((depth, n, q)) = best {
+                for (depth, n, q) in front.into_iter().chain([behind]).flatten() {
                     cs.push(Contact { a: i, b: usize::MAX, p: q, n, depth, jn: 0.0, jt: Vec3::ZERO });
                 }
             }

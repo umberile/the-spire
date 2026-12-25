@@ -2,6 +2,7 @@
 //! tick at a time and it always does the same thing.
 
 pub mod body;
+pub mod bot;
 pub mod bvh;
 pub mod geo;
 pub mod level;

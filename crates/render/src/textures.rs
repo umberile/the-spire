@@ -117,13 +117,13 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
     match m {
         Mat::Ashlar => {
             let w = (fbm(u, v, 16, 3, 5) - 0.5) * 0.008;
-            let (e, id, _) = courses((u + w).rem_euclid(1.0), (v + w).rem_euclid(1.0), &[0.17, 0.15, 0.20, 0.16, 0.14, 0.18], 4, 0.0035, 1);
+            let (e, id, _) = courses((u + w).rem_euclid(1.0), (v + w).rem_euclid(1.0), &[0.17, 0.15, 0.20, 0.16, 0.14, 0.18], 3, 0.0016, 1);
             let grain = fbm(u, v, 48, 3, 2);
             let pit = smooth(0.70, 0.86, fbm(u, v, 24, 3, 77));
             let stain = fbm(u, v, 4, 4, 9);
-            let k = 0.68 + 0.16 * id + 0.12 * grain + 0.14 * (stain - 0.5);
-            let k = k * (0.52 + 0.48 * e) * (1.0 - 0.28 * pit);
-            t([0.98, 0.97, 0.94], k, e * 0.62 + id * 0.14 + grain * 0.12 - pit * 0.18, 0.86 - 0.08 * id)
+            let k = 0.72 + 0.10 * id + 0.14 * grain + 0.22 * (stain - 0.5);
+            let k = k * (0.70 + 0.30 * e) * (1.0 - 0.20 * pit);
+            t([0.98, 0.97, 0.94], k, e * 0.34 + id * 0.16 + grain * 0.12 - pit * 0.18, 0.86 - 0.08 * id)
         }
         Mat::Carved => {
             let g = fbm(u, v, 32, 4, 21);

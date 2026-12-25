@@ -46,8 +46,8 @@ impl Quality {
     pub fn level(n: u32) -> Quality {
         match n {
             0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45 },
-            1 => Quality { msaa: 4, shadow: 1536, beams: 6, scale: 1.0, ao: true, grass: 0.75 },
-            _ => Quality { msaa: 4, shadow: 2048, beams: 12, scale: 1.0, ao: true, grass: 1.0 },
+            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75 },
+            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0 },
         }
     }
 }
@@ -225,7 +225,9 @@ struct View {
     clip: Vec4,
     planes: Vec<Vec4>,
     level: u32,
-    kids: Vec<(usize, usize)>,
+    kids: Vec<usize>,
+    /// Its doorway's triangles in the shared buffer.
+    gate: (u32, u32),
     shadow: i32,
     scissor: [u32; 4],
     lights: (u32, u32),
@@ -696,7 +698,7 @@ impl Renderer {
             cluster_buf: buf("clusters", (MAX_INDEX * 4) as u64, BufferUsages::STORAGE),
             inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
-            gate_buf: buf("doorways", 64 * 30 * 12, BufferUsages::VERTEX),
+            gate_buf: buf("doorways", (MAX_VIEWS * 256 * 12) as u64, BufferUsages::VERTEX),
             post_buf: buf("post", 256 * 16, BufferUsages::UNIFORM),
             ui_buf: buf("ui", (65536 * size_of::<UiVert>()) as u64, BufferUsages::VERTEX),
             ui_size: buf("ui size", 16, BufferUsages::UNIFORM),
@@ -980,6 +982,7 @@ impl Renderer {
             planes: frustum(&f.cam.pose, tx, ty),
             level: 0,
             kids: vec![],
+                    gate: (0, 0),
             shadow: -1,
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
@@ -993,7 +996,7 @@ impl Renderer {
                 continue;
             }
             let (area, cam, level) = (views[i].area, views[i].cam, views[i].level);
-            for (pi, p) in w.areas[area].portals.iter().enumerate() {
+            for p in w.areas[area].portals.iter() {
                 if p.to_area == usize::MAX || views.len() >= MAX_VIEWS {
                     continue;
                 }
@@ -1029,7 +1032,7 @@ impl Renderer {
                 }
                 planes.push(n.extend(-n.dot(q.pose.p)));
                 let k = views.len();
-                views[i].kids.push((pi, k));
+                views[i].kids.push(k);
                 views.push(View {
                     area: p.to_area,
                     cam: cam2,
@@ -1037,6 +1040,7 @@ impl Renderer {
                     planes,
                     level: level + 1,
                     kids: vec![],
+                    gate: (0, 0),
                     shadow: -1,
                     scissor: sc,
                     lights: (0, 0),
@@ -1045,17 +1049,28 @@ impl Renderer {
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
                 let deep = -p.normal() * if close { 0.32 } else { 0.0 };
-                let b = c.map(|v| v + deep);
-                let mut quad = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| gate_verts.extend([a, b, c, a, c, d].map(|v| v.to_array()));
-                quad(c[0], c[1], c[2], c[3]);
-                quad(b[0], b[1], b[2], b[3]);
-                for k in 0..4 {
-                    quad(c[k], c[(k + 1) % 4], b[(k + 1) % 4], b[k]);
+                let c = p.outline();
+                let n = c.len();
+                let first = gate_verts.len() as u32;
+                for off in [Vec3::ZERO, deep] {
+                    for k in 1..n - 1 {
+                        gate_verts.extend([c[0], c[k], c[k + 1]].map(|v| (v + off).to_array()));
+                    }
+                    if !close {
+                        break;
+                    }
                 }
+                if close {
+                    for k in 0..n {
+                        let (a, b) = (c[k], c[(k + 1) % n]);
+                        gate_verts.extend([a, b, b + deep, a, b + deep, a + deep].map(|v| v.to_array()));
+                    }
+                }
+                views.last_mut().unwrap().gate = (first, gate_verts.len() as u32);
             }
             i += 1;
         }
-        self.gpu.queue.write_buffer(&self.gate_buf, 0, bytemuck::cast_slice(&gate_verts[..gate_verts.len().min(64 * 30)]));
+        self.gpu.queue.write_buffer(&self.gate_buf, 0, bytemuck::cast_slice(&gate_verts));
 
         // Sun shadows for the first two places that have a sun.
         let mut slots: Vec<ViewU> = vec![];
@@ -1182,8 +1197,8 @@ impl Renderer {
                 let g = GateU {
                     r: (p.pose.q * Vec3::X).extend(p.w * 0.5),
                     u: (p.pose.q * Vec3::Y).extend(p.h),
-                    n: p.normal().extend(0.0),
-                    o: p.pose.p.extend(0.0),
+                    n: p.normal().extend(if p.rise > 0.9 { p.spring } else { 0.0 }),
+                    o: p.pose.p.extend(p.w * 0.25 * (1.0 + p.rise * p.rise)),
                     sun_dir: back.dir(o.env.sun_dir).extend(0.0),
                     sun_col: (o.env.sun * lit).extend(if lit > 0.0 { 1.0 } else { 0.0 }),
                 };
@@ -1606,10 +1621,9 @@ impl Draw<'_> {
         p.draw(0..3, 0..1);
         st.draws += 1;
 
-        for (_, k) in &v.kids {
+        for k in &v.kids {
             let kid = &self.views[*k];
-            let g = (*k as u32 - 1) * 36;
-            let verts = g..g + 36;
+            let verts = kid.gate.0..kid.gate.1;
             p.set_scissor_rect(kid.scissor[0], kid.scissor[1], kid.scissor[2], kid.scissor[3]);
             p.set_stencil_reference(v.level);
             p.set_bind_group(0, self.bind, &[slot]);

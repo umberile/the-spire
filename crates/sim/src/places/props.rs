@@ -100,10 +100,10 @@ pub fn papers(g: &mut Geo, w: f32, d: f32, n: usize) {
     }
 }
 
-/// A freestanding pointed doorway: two piers and a moulded arch, `w` clear
-/// inside, standing on y = 0 and `t` thick.
-pub fn stone_arch(g: &mut Geo, w: f32, spring: f32, rise: f32, pier: f32, t: f32, tint: [f32; 3]) {
-    let o = Hole { x: 0.0, w, sill: 0.0, spring, rise };
+/// A freestanding pointed doorway around the opening `o`: two piers and a
+/// moulded arch, standing on y = 0 and `t` thick.
+pub fn stone_arch(g: &mut Geo, o: Hole, pier: f32, t: f32, tint: [f32; 3]) {
+    let (w, spring) = (o.w, o.spring);
     let hw = w * 0.5 + pier;
     let peak = o.top() + pier * 0.9;
     let shoulder = spring + 0.25 * w;

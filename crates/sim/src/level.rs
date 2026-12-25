@@ -81,6 +81,9 @@ pub struct Portal {
     pub pose: Iso,
     pub w: f32,
     pub h: f32,
+    /// Where its arch springs from and how steeply it rises (0: square-headed).
+    pub spring: f32,
+    pub rise: f32,
     pub to_area: usize,
     pub to_portal: usize,
     /// Moves points of this place into the other.
@@ -106,6 +109,15 @@ impl Portal {
         }
         let t = la.z / (la.z - lb.z).max(1e-9);
         self.inside(la.lerp(lb, t), 0.0).then_some(t)
+    }
+    /// Its outline, for drawing.
+    pub fn outline(&self) -> Vec<Vec3> {
+        let h = self.w * 0.5;
+        let mut v = vec![Vec2::new(-h, 0.0), Vec2::new(h, 0.0)];
+        let mut top = crate::geo::arch_points(self.w, self.spring, self.rise, 14);
+        top.reverse();
+        v.extend(top);
+        v.into_iter().map(|p| self.pose.point(p.extend(0.0))).collect()
     }
     pub fn corners(&self) -> [Vec3; 4] {
         let h = self.w * 0.5;
@@ -427,12 +439,15 @@ impl AreaBuilder {
         self.push(name, support, false, g.mesh)
     }
 
-    pub fn portal(&mut self, name: &str, pose: Iso, w: f32, h: f32) {
+    /// A doorway shaped like the opening `o`, whose own x is ignored.
+    pub fn portal(&mut self, name: &str, pose: Iso, o: crate::geo::Hole) {
         self.a.portals.push(Portal {
             name: name.into(),
             pose,
-            w,
-            h,
+            w: o.w,
+            h: o.top(),
+            spring: o.spring,
+            rise: o.rise,
             to_area: usize::MAX,
             to_portal: usize::MAX,
             xf: Iso::ID,

@@ -438,7 +438,7 @@ impl Sim {
         let mut embers = std::mem::take(&mut self.embers);
         embers.retain_mut(|e| {
             e.life -= DT;
-            e.vel += Vec3::NEG_Y * 2.2 * DT;
+            e.vel += Vec3::NEG_Y * 0.9 * DT;
             let step = e.vel * DT;
             let l = step.length();
             if let Some(h) = w.ray(e.area, e.pos, step / l, l + 0.05) {
@@ -499,7 +499,7 @@ impl Sim {
                 area: path.area,
                 pos: path.pos,
                 vel: path.via.dir(p.look()) * 15.0,
-                life: 4.0,
+                life: 3.5,
             });
             self.events.push(Event::Cast);
         }

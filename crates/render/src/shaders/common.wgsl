@@ -208,6 +208,8 @@ fn gate_hit(g: Gate, p: vec3f, d: vec3f, soft: f32) -> f32 {
     let q = p + d * t - g.o.xyz;
     let x = abs(dot(q, g.r.xyz));
     let y = dot(q, g.u.xyz);
-    let e = min(g.r.w - x, min(y, g.u.w - y));
+    var e = min(g.r.w - x, min(y, g.u.w - y));
+    // Pointed head: each side is an arc centred beyond the middle.
+    if (g.n.w > 0.0 && y > g.n.w) { e = min(e, g.o.w - length(vec2f(x + g.o.w - g.r.w, y - g.n.w))); }
     return smoothstep(-soft, soft, e);
 }
