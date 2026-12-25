@@ -94,7 +94,7 @@ pub fn build() -> World {
             g.boxy(v3(window.x - 2.0, window.sill - 0.14, T * 0.5), v3(window.x + 2.0, window.sill, T * 0.5 + 0.22));
             for k in [-1.0f32, 1.0] {
                 let x = window.x + k * window.w / 6.0;
-                g.bar(v3(x, window.sill, 0.0), v3(x, window.spring + 1.35, 0.0), 0.055, 0.045, 10);
+                g.bar(v3(x, window.sill, 0.0), v3(x, window.spring + 2.05, 0.0), 0.055, 0.045, 10);
             }
             g.boxy(v3(window.x - 1.7, window.spring - 0.06, -0.05), v3(window.x + 1.7, window.spring + 0.06, 0.05));
         });

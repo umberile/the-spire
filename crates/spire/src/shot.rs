@@ -28,14 +28,15 @@ pub struct View {
     pub yaw: f32,
     pub pitch: f32,
     pub fov: f32,
+    pub roll: f32,
 }
 
-/// `name:area:x,y,z:yaw:pitch[:fov]`, angles in degrees. Yaw 0 looks along -z
+/// `name:area:x,y,z:yaw:pitch[:fov[:roll]]`, angles in degrees. Yaw 0 looks along -z
 /// and grows to the left.
 pub fn parse(s: &str) -> Result<View, String> {
     let p: Vec<&str> = s.split(':').collect();
     if p.len() < 5 {
-        return Err(format!("expected name:area:x,y,z:yaw:pitch[:fov], got {s}"));
+        return Err(format!("expected name:area:x,y,z:yaw:pitch[:fov[:roll]], got {s}"));
     }
     let n = |v: &str| v.parse::<f32>().map_err(|e| format!("{v}: {e}"));
     let c: Vec<f32> = p[2].split(',').map(n).collect::<Result<_, _>>()?;
@@ -49,13 +50,14 @@ pub fn parse(s: &str) -> Result<View, String> {
         yaw: n(p[3])?,
         pitch: n(p[4])?,
         fov: p.get(5).map_or(Ok(62.0), |v| n(v))?,
+        roll: p.get(6).map_or(Ok(0.0), |v| n(v))?,
     })
 }
 
 /// `spire shots <world> <folder> <WxH> [q0|q1|q2] view...`
 pub fn run(args: &[String]) -> Result<(), String> {
     let [world, dir, size, rest @ ..] = args else {
-        return Err("usage: spire shots <world> <folder> <WxH> [q0|q1|q2] name:area:x,y,z:yaw:pitch[:fov] ...".into());
+        return Err("usage: spire shots <world> <folder> <WxH> [q0|q1|q2] name:area:x,y,z:yaw:pitch[:fov[:roll]] ...".into());
     };
     let (w, h) = size.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or("size must look like 1280x720")?;
     let (q, rest) = match rest.first().map(|s| s.as_str()) {
@@ -80,7 +82,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let v = parse(v)?;
         let t = std::time::Instant::now();
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO);
-        let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians());
+        let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
         f.exposure = f.exposure_at(v.area, v.pos);
         let px = r.snapshot(w, h, Some(&f));

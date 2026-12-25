@@ -28,10 +28,15 @@ pub enum Mat {
     Tile = 18,
     /// Unlit glow: colour is emitted as it stands.
     Glow = 19,
+    /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
+    /// what is left over is earth.
+    Ground = 20,
 }
 
 impl Mat {
-    pub const COUNT: usize = 20;
+    pub const COUNT: usize = 21;
+    /// How many have a texture of their own.
+    pub const LAYERS: usize = 20;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.

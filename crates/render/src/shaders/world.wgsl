@@ -56,9 +56,9 @@ fn place(v: VIn) -> vec3f {
 }
 
 // Metres per repeat for each material; shininess of metals.
-const SCALE = array<f32, 20>(3.2, 1.6, 2.4, 2.0, 3.0, 2.6, 6.0, 1.2, 1.4, 2.0, 0.8, 0.7, 0.42, 1.5, 2.8, 0.5, 0.9, 0.5, 3.0, 1.0);
-const METAL = array<f32, 20>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85, 1.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const STONE = array<f32, 20>(1.0, 0.9, 1.0, 0.25, 0.0, 0.0, 0.5, 0.0, 0.0, 0.35, 0.0, 0.0, 0.0, 0.2, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0);
+const SCALE = array<f32, 21>(3.2, 1.6, 2.4, 2.0, 3.0, 2.6, 6.0, 1.2, 1.4, 2.0, 0.8, 0.7, 0.42, 1.5, 2.8, 0.5, 0.9, 0.5, 3.0, 1.0, 1.0);
+const METAL = array<f32, 21>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85, 1.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const STONE = array<f32, 21>(1.0, 0.9, 1.0, 0.25, 0.0, 0.0, 0.5, 0.0, 0.0, 0.35, 0.0, 0.0, 0.0, 0.2, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
 struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32 }
 
@@ -114,8 +114,35 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
     let uv = i.uv / SCALE[m];
     let dx = dpdx(uv); let dy = dpdy(uv);
-    let al = textureSampleGrad(tex_albedo, samp, uv, m, dx, dy);
-    let su = textureSampleGrad(tex_surface, samp, uv, m, dx, dy);
+    var al: vec4f;
+    var su: vec4f;
+    var tint = i.color.rgb;
+    if (m == 20u) {
+        // Ground: earth, grass, rock and paving, each showing through where
+        // the one above it is thin.
+        let far = smoothstep(18.0, 90.0, dist);
+        let e = textureSampleGrad(tex_albedo, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0);
+        let g = textureSampleGrad(tex_albedo, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6);
+        let r = textureSampleGrad(tex_albedo, samp, uv / 7.0, 6u, dx / 7.0, dy / 7.0);
+        let c = textureSampleGrad(tex_albedo, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2);
+        let nz = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.021, 0.0);
+        let wob = (nz.b - 0.5) * 0.7 + (nz.a - 0.5) * 0.4;
+        var w = vec4f(0.35 + e.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.a * 0.35 - 0.25, i.color.g * 2.4 + r.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.a * 0.9 - 0.75);
+        w = max(w - (max(max(w.x, w.y), max(w.z, w.w)) - 0.28), vec4f(0.0));
+        w /= w.x + w.y + w.z + w.w;
+        al = e * w.x + g * w.y + r * w.z + c * w.w;
+        su = textureSampleGrad(tex_surface, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0) * w.x
+            + textureSampleGrad(tex_surface, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6) * w.y
+            + textureSampleGrad(tex_surface, samp, uv / 7.0, 6u, dx / 7.0, dy / 7.0) * w.z
+            + textureSampleGrad(tex_surface, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2) * w.w;
+        tint = vec3f(0.46, 0.41, 0.36) * w.x + vec3f(0.56, 0.52, 0.40) * w.y + vec3f(0.60, 0.57, 0.54) * w.z + vec3f(0.66, 0.62, 0.56) * w.w;
+        let patches = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.0045, 0.0);
+        tint *= 0.72 + 0.56 * mix(patches.g, nz.r, 0.4);
+        tint = mix(tint, tint * vec3f(0.85, 0.95, 0.80), patches.b);
+    } else {
+        al = textureSampleGrad(tex_albedo, samp, uv, m, dx, dy);
+        su = textureSampleGrad(tex_surface, samp, uv, m, dx, dy);
+    }
     // Tangent frame from the way the texture lies on the screen.
     let px = dpdx(i.pos); let py = dpdy(i.pos);
     let c1 = cross(py, n); let c2 = cross(n, px);
@@ -129,7 +156,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y);
     }
 
-    var base = al.rgb * i.color.rgb;
+    var base = al.rgb * tint;
     var rough = su.z;
     let stone = STONE[m];
     let weather = V.horizon.w;

@@ -238,8 +238,8 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
             let g = fbm(u, v, 5, 5, 151);
             let f = fbm(u, v, 48, 2, 152);
             let r = 1.0 - (fbm(u, v, 4, 5, 153) * 2.0 - 1.0).abs();
-            let crack = smooth(0.965, 0.995, r);
-            t([1.0, 0.99, 0.97], 0.86 + 0.12 * (g - 0.5) + 0.06 * f - 0.3 * crack, 0.5 + 0.15 * g + 0.06 * f - 0.2 * crack, 0.92)
+            let crack = smooth(0.975, 0.999, r) * smooth(0.45, 0.7, g);
+            t([1.0, 0.99, 0.97], 0.86 + 0.16 * (g - 0.5) + 0.06 * f - 0.10 * crack, 0.5 + 0.15 * g + 0.06 * f - 0.1 * crack, 0.92)
         }
         Mat::Paper => {
             let g = fbm(u, v, 4, 5, 161);
@@ -262,7 +262,7 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
             let vein = smooth(0.93, 1.0, r);
             t([1.0, 0.98, 0.95], (0.62 + 0.22 * id + 0.2 * (g - 0.5) - 0.14 * vein) * (0.55 + 0.45 * e), e * 0.5 + id * 0.05, 0.55 + 0.2 * g)
         }
-        Mat::Glow => t([1.0; 3], 1.0, 0.5, 1.0),
+        Mat::Glow | Mat::Ground => t([1.0; 3], 1.0, 0.5, 1.0),
     }
 }
 
@@ -288,7 +288,7 @@ pub fn scale(m: Mat) -> (f32, f32) {
         Mat::Ash => (0.9, 5.0),
         Mat::Wax => (0.5, 0.6),
         Mat::Tile => (3.0, 1.8),
-        Mat::Glow => (1.0, 0.0),
+        Mat::Glow | Mat::Ground => (1.0, 0.0),
     }
 }
 
@@ -333,12 +333,12 @@ fn make(m: Mat) -> Layer {
 
 pub fn all() -> Vec<Layer> {
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let out: Vec<std::sync::Mutex<Option<Layer>>> = (0..Mat::COUNT).map(|_| std::sync::Mutex::new(None)).collect();
+    let out: Vec<std::sync::Mutex<Option<Layer>>> = (0..Mat::LAYERS).map(|_| std::sync::Mutex::new(None)).collect();
     std::thread::scope(|s| {
         for _ in 0..std::thread::available_parallelism().map_or(4, |v| v.get()).min(12) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if i >= Mat::COUNT {
+                if i >= Mat::LAYERS {
                     break;
                 }
                 *out[i].lock().unwrap() = Some(make(Mat::from_u32(i as u32)));
