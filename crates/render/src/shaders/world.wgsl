@@ -205,7 +205,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
     base *= 0.80 + 0.40 * hue.r;
     if (stone > 0.0 && weather > 0.0) {
         let wall = 1.0 - abs(geo_n.y);
-        let along = dot(i.pos, normalize(vec3f(geo_n.z, 0.0, -geo_n.x) + vec3f(1e-4, 0.0, 0.0)));
+        // On a curved shape the direction along the wall turns with it, which
+        // would draw contour lines like wood grain, so it is held fixed there.
+        let along = select(dot(i.pos, normalize(vec3f(geo_n.z, 0.0, -geo_n.x) + vec3f(1e-4, 0.0, 0.0))), (i.pos.x - i.pos.z) * 0.75, sides);
         // Rain runs down in streaks; soot gathers in broad patches.
         let far_s = clamp(dist / 260.0, 0.0, 1.0);
         let s1 = textureSampleLevel(tex_noise, samp, vec2f(along * 0.085, i.pos.y * 0.0065), 0.0).g;
@@ -245,6 +247,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 && V.sun_col.r > 0.0) {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos);
         direct += brdf(s, V.sun_dir.xyz, V.sun_col.rgb * sh);
+        // Light comes through a dry blade as well as off it.
+        if (m == 5u) { direct += s.base * V.sun_col.rgb * sh * (0.10 + 0.55 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {

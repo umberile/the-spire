@@ -200,9 +200,9 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
         Mat::Bronze => {
             let g = fbm(u, v, 6, 5, 101);
             let f = fbm(u, v, 50, 2, 102);
-            let green = smooth(0.50, 0.68, g);
-            let a = [0.60, 0.42, 0.24];
-            let b = [0.28, 0.44, 0.37];
+            let green = smooth(0.42, 0.78, g);
+            let a = [0.46, 0.37, 0.26];
+            let b = [0.27, 0.36, 0.31];
             let k = 0.70 + 0.3 * f;
             Texel { c: [0, 1, 2].map(|i| (a[i] * (1.0 - green) + b[i] * green) * k), h: 0.5 + 0.1 * f + 0.08 * green, rough: 0.42 + 0.34 * green + 0.1 * f }
         }

@@ -108,10 +108,10 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     let e = 1.0 - smoothstep(0.35, 1.0, length(i.uv * vec2f(1.0, 1.0)));
     let q = vec2f(i.uv.x * i.kind.z, i.uv.y) * vec2f(0.16, 0.13) + seed + vec2f(t * 0.0016 * V.glow.w, 0.0);
     let n = textureSampleLevel(tex_noise, samp, q, 0.0).r * 0.6 + textureSampleLevel(tex_noise, samp, q * 3.1 + 0.4, 0.0).g * 0.28 + textureSampleLevel(tex_noise, samp, q * 8.3, 0.0).b * 0.12;
-    let a = smoothstep(0.42, 0.72, n * (0.55 + 0.45 * e) + 0.10 * e) * e * i.color.x;
+    let a = smoothstep(0.34, 0.86, n * (0.55 + 0.45 * e) + 0.14 * e) * e * i.color.x;
     let s = max(dot(dir, V.sun_dir.xyz), 0.0);
     let side = dot(normalize(dir.xz + vec2f(1e-5)), normalize(V.sun_dir.xz + vec2f(1e-5))) * 0.5 + 0.5;
-    let col = mix(V.cloud_dark.rgb * 1.25, V.cloud_lit.rgb, clamp(0.12 + 0.35 * side * side + 0.5 * s * s, 0.0, 1.0));
+    let col = mix(V.cloud_dark.rgb * 1.7, V.cloud_lit.rgb, clamp(0.20 + 0.35 * side * side + 0.5 * s * s, 0.0, 1.0));
     let g = air(i.pos, dir, dist, sky(dir));
     return vec4f((col * g.through + g.add) * a, a);
 }

@@ -83,8 +83,8 @@ impl Land {
                 let q = p(i, j);
                 let slope = (1.0 - nn.y * nn.y).max(0.0).sqrt() / nn.y.max(0.05);
                 g.tint = tint(q.x, q.z, slope);
-                // Cliffs take their texture from the side, or it would smear.
-                g.vert(q, nn, v2(q.x + q.y * 0.6 * nn.x.signum(), q.z + q.y * 0.35));
+                // Laid on from above; the shader does cliffs from the side.
+                g.vert(q, nn, v2(q.x, q.z));
             }
         }
         let w = n as u32;

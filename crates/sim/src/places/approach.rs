@@ -70,7 +70,8 @@ fn height(u: f32, z: f32) -> f32 {
     let sd = if u < 0.0 { 3.0 } else { 8.0 };
     w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52) + 0.05 * (a - w).clamp(0.0, 40.0) * noise2(v2(z / 5.0, a / 9.0), 53) * 2.0;
     let d = a - w;
-    let side = (d * 1.95).clamp(0.0, lip);
+    let side = (d * 1.95).max(0.0);
+    let side = crate::sdf::smin(side, lip + (d * 1.95 - lip).max(0.0) * 0.06, 9.0).max(0.0);
     let back = ((z - 575.0) * 1.95).clamp(0.0, 27.0);
     h += side.max(back);
     // Country beyond, seen but never reached.
@@ -170,10 +171,10 @@ pub fn build() -> World {
         sun: v3(1.0, 0.52, 0.22) * 8.0,
         sky: true,
         zenith: v3(0.034, 0.052, 0.084),
-        horizon: v3(0.112, 0.128, 0.160),
-        glow: v3(1.0, 0.45, 0.15) * 0.62,
+        horizon: v3(0.135, 0.150, 0.182),
+        glow: v3(1.0, 0.43, 0.14) * 0.72,
         ground: v3(0.06, 0.056, 0.056),
-        cloud_lit: v3(0.60, 0.31, 0.18),
+        cloud_lit: v3(0.70, 0.36, 0.20),
         cloud_dark: v3(0.046, 0.057, 0.082),
         cloud_cover: 0.58,
         ambient_up: v3(0.27, 0.31, 0.41),
@@ -184,7 +185,7 @@ pub fn build() -> World {
         mist_base: 3.0,
         air: 3400.0,
         air_pow: 1.45,
-        shafts: 0.0022,
+        shafts: 0.0030,
         shaft_range: 120.0,
         exposure: 1.45,
         shadow_range: 260.0,
@@ -451,7 +452,7 @@ fn pass_and_road(s: &mut Site) {
                     let x = axis(z) + u;
                     let (l, h) = (r.range(0.45, 0.75), r.range(0.16, 0.30));
                     let y = s.land.low(x, z, 0.4);
-                    g.mat(Mat::Ashlar, STONE.map(|c| c * r.range(0.75, 0.95)));
+                    g.mat(Mat::Carved, STONE.map(|c| c * r.range(0.70, 0.85)));
                     let turn = ((axis(z + 1.0) - axis(z - 1.0)) * 0.5).atan();
                     g.place(v3(x, y - 0.14, z), Quat::from_rotation_y(turn + 0.12 * r.s()) * Quat::from_rotation_z(0.10 * r.s()), |g| g.bevel(v3(-0.16, 0.0, -l), v3(0.16, 0.14 + h, l), 0.035));
                 }
@@ -461,8 +462,8 @@ fn pass_and_road(s: &mut Site) {
     });
 
     // Saints of the road, or what is left of them.
-    let small = figures::hooded(0.17);
-    let bare = figures::hooded_part(0.17, -1.0, 7.3);
+    let small = figures::hooded(0.22);
+    let bare = figures::hooded_part(0.22, -1.0, 7.3);
     for (i, (u, z, state)) in [(-6.6f32, 500.0f32, 1u8), (6.8, 478.0, 0), (-7.0, 456.0, 2), (7.2, 436.0, 1), (-7.4, 384.0, 2), (7.6, 372.0, 1)].into_iter().enumerate() {
         let yaw = if u < 0.0 { FRAC_PI_2 - 0.5 } else { -FRAC_PI_2 + 0.5 };
         s.stand("saint's plinth", u, z, yaw, 0.9, 0.35, |g| {
@@ -1263,9 +1264,9 @@ fn triggers(s: &mut Site) {
 fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
     let mut g = Geo::new(Mat::Grass);
     let mut r = Rng::new(6);
-    for i in 0..9 {
-        let a = TAU * i as f32 / 9.0 + r.s() * 0.3;
-        let (h, out) = (r.range(0.22, 0.52), r.range(0.05, 0.20));
+    for i in 0..8 {
+        let a = TAU * i as f32 / 8.0 + r.s() * 0.3;
+        let (h, out) = (r.range(0.14, 0.36), r.range(0.05, 0.22));
         let d = v3(a.cos(), 0.0, a.sin());
         let side = v3(-d.z, 0.0, d.x) * 0.011;
         let root = d * r.range(0.0, 0.07) - v3(0.0, 0.04, 0.0);
@@ -1274,16 +1275,16 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
         let n = (d * 0.5 + Vec3::Y).normalize();
         let base = g.mesh.verts.len() as u32;
         g.open = 0.55;
-        g.tint = [0.52, 0.45, 0.30];
+        g.tint = [0.62, 0.56, 0.36];
         g.vert(root - side, n, v2(0.0, 0.0));
         g.vert(root + side, n, v2(0.02, 0.0));
         g.open = 1.0;
-        g.tint = [0.72, 0.62, 0.42];
+        g.tint = [0.86, 0.78, 0.52];
         g.sway = 0.35;
         g.vert(mid - side * 0.8, n, v2(0.0, h));
         g.vert(mid + side * 0.8, n, v2(0.02, h));
         g.sway = 1.0;
-        g.tint = [0.84, 0.74, 0.52];
+        g.tint = [1.0, 0.92, 0.66];
         g.vert(tip, n, v2(0.01, h * 1.6));
         g.sway = 0.0;
         g.index3(base, base + 1, base + 3);
@@ -1296,8 +1297,8 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
     let bvh = &w.areas[0].bvh;
     let mut r = Rng::new(8181);
     let clear = |x: f32, z: f32| taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > (q - 0.7).max(0.2));
-    for _ in 0..90_000 {
-        if inst.len() >= 26_000 {
+    for _ in 0..200_000 {
+        if inst.len() >= 62_000 {
             break;
         }
         let z = r.range(70.0, 566.0);
@@ -1318,7 +1319,7 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
     }
     w.areas[0].scatter.push(Scatter { name: "grass", mesh: grass, inst, range: 62.0 });
 
-    let mut m = boulder(9);
+    let mut m = figures::pebble();
     m.verts.iter_mut().for_each(|v| v.color = [150, 143, 134, 255]);
     w.meshes.push(m);
     let peb = w.meshes.len() - 1;

@@ -305,7 +305,7 @@ pub fn dead_tree(seed: u64, h: f32) -> (Mesh, Mesh) {
 
 #[allow(clippy::too_many_arguments)]
 fn grow(tr: &mut Geo, cr: &mut Geo, rng: &mut Rng, from: Vec3, dir: Vec3, len: f32, r: f32, depth: usize) {
-    if depth > 5 || r < 0.004 {
+    if depth > 4 || r < 0.004 {
         return;
     }
     let n = if depth < 2 { 5 } else { 3 };
@@ -350,7 +350,7 @@ pub fn boulder(seed: u64) -> Mesh {
         }
         d + fbm3(p * 4.5 + o, 3) * 0.055
     };
-    sculpt(Vec3::splat(-0.68), Vec3::splat(0.68), 0.075, Mat::Rock, [0.62, 0.59, 0.55], &f)
+    sculpt(Vec3::splat(-0.68), Vec3::splat(0.68), 0.105, Mat::Rock, [0.62, 0.59, 0.55], &f)
 }
 
 /// A ridge tent with one end open, on two forked poles. Long along z.
@@ -389,4 +389,27 @@ pub fn tent(g: &mut Geo, w: f32, h: f32, l: f32, cloth: [f32; 3]) {
         g.bar(v3(0.0, -0.15, z), v3(0.0, h + 0.18, z), 0.035, 0.028, 7);
     }
     g.bar(v3(0.0, h - 0.015, -hl - 0.12), v3(0.0, h - 0.015, hl + 0.12), 0.026, 0.026, 7);
+}
+
+/// A pebble about one unit across, for scattering by the thousand.
+pub fn pebble() -> Mesh {
+    let mut g = Geo::new(Mat::Rock);
+    let p: Vec<Vec3> = (0..8)
+        .map(|i| {
+            let a = TAU * i as f32 / 8.0;
+            let r = 0.46 + 0.07 * (i as f32 * 2.3).sin();
+            v3(a.cos() * r, 0.03 * (i as f32 * 1.7).sin(), a.sin() * r * 0.8)
+        })
+        .collect();
+    let mut m = Mesh::default();
+    for v in p.iter().copied().chain([v3(0.05, 0.27, -0.03), v3(0.0, -0.27, 0.0)]) {
+        g.vert(v, (v * v3(1.0, 2.6, 1.0)).normalize(), v2(v.x, v.z));
+    }
+    for i in 0..8u32 {
+        let j = (i + 1) % 8;
+        g.index3(8, j, i);
+        g.index3(9, i, j);
+    }
+    std::mem::swap(&mut m, &mut g.mesh);
+    m
 }

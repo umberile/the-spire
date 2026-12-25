@@ -230,9 +230,9 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
     let stone = [0.70, 0.66, 0.60];
     let (hx, z0, z1, h) = (9.0f32, -5.0f32, -21.0f32, 26.0f32);
     b.a.env = Env {
-        exposure: 1.5,
-        ambient_up: v3(0.030, 0.034, 0.044),
-        ambient_down: v3(0.020, 0.018, 0.016),
+        exposure: 2.0,
+        ambient_up: v3(0.050, 0.056, 0.070),
+        ambient_down: v3(0.036, 0.031, 0.026),
         mist: v3(0.020, 0.019, 0.018),
         mist_density: 0.010,
         mist_height: 30.0,
@@ -461,7 +461,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
                 props::candle(g, 0.032, 0.20);
             });
         });
-        wicks.push(WickDef { id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
+        wicks.push(WickDef { id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: false });
     }
     let (pose, o) = gate_pose(Vec3::ZERO, true);
     b.portal("door", pose, o);

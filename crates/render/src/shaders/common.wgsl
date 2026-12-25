@@ -197,7 +197,7 @@ fn beams(d: vec3f, dist: f32, frag: vec2f) -> vec3f {
     }
     let c = dot(d, V.sun_dir.xyz);
     let g = 0.62;
-    let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25 + 0.10;
+    let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25 + 0.012;
     return V.sun_col.rgb * (s / f32(n)) * (1.0 - exp(-far * V.sun_dir.w)) * phase;
 }
 
