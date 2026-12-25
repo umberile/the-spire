@@ -79,7 +79,7 @@ fn sky(d: vec3f) -> vec3f {
         let n2 = cloud_density(q + toward);
         let lit = clamp(0.5 + (n - n2) * 4.5, 0.0, 1.0);
         let warm = pow(s, 2.0) * 0.75 + 0.25 * side * (1.0 - up);
-        var cc = mix(V.cloud_dark.rgb, V.cloud_lit.rgb, clamp(lit * (0.20 + warm), 0.0, 1.0));
+        var cc = mix(V.cloud_dark.rgb, V.cloud_lit.rgb, clamp(lit * (0.09 + warm), 0.0, 1.0));
         cc *= 0.80 + 0.45 * (1.0 - smoothstep(edge, edge + 0.35, n));
         c = mix(c, cc, m * smoothstep(0.0, 0.16, y) * 0.94);
     }

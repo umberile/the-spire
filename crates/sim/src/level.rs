@@ -251,8 +251,8 @@ pub enum Verb {
     Listen(&'static [&'static str]),
     /// Swings the node with this index and sounds its note.
     Ring { node: usize, note: f32 },
-    /// Finish the milestone.
-    Finish,
+    /// Read this document, and that is the end of the milestone.
+    Finish(&'static str),
 }
 
 /// Something you can look at and press E on.
@@ -265,6 +265,26 @@ pub struct Interact {
     pub pos: Vec3,
     pub size: f32,
     pub reach: f32,
+    /// Writing in the dark: there must be a flame near enough to read it by.
+    pub dark: bool,
+}
+
+/// Flames that mean something together. When all of them burn at once, words
+/// come and a flag is set for good.
+#[derive(Clone, Debug)]
+pub struct Vigil {
+    pub flag: &'static str,
+    pub wicks: Vec<&'static str>,
+    pub text: &'static str,
+}
+
+/// A far-off light that shows once its flag is set.
+#[derive(Clone, Debug)]
+pub struct Beacon {
+    pub flag: &'static str,
+    pub pos: Vec3,
+    pub size: f32,
+    pub color: Vec3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -387,6 +407,7 @@ pub struct Area {
     pub veils: Vec<Veil>,
     pub openings: Vec<Opening>,
     pub signs: Vec<Sign>,
+    pub beacons: Vec<Beacon>,
     pub spawn: Iso,
     /// Below this, things have fallen out of the world and are brought back.
     pub floor: f32,

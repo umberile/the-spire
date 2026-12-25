@@ -65,6 +65,10 @@ impl Vertex {
     }
 }
 
+/// Set in a vertex's material when its texture is laid on from three sides
+/// instead of by its texture coordinates. Only for things that never move.
+pub const FROM_SIDES: u32 = 0x100;
+
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
     [q(n.x), q(n.y), q(n.z), q(w)]
@@ -624,6 +628,20 @@ impl Geo {
         path.extend(arch_points(o.w, o.spring, o.rise, seg).iter().map(|p| v3(p.x + o.x, p.y, z)));
         path.push(v3(o.x + o.w * 0.5, o.sill, z));
         self.sweep(section, &path, Vec3::Z, false, true);
+    }
+
+    /// The same, dyed with the current tint, for shapes sculpted in white and
+    /// shaded grey. Texture is laid on from the sides.
+    pub fn add_dyed(&mut self, m: &Mesh) {
+        let first = self.mesh.verts.len();
+        self.add(m);
+        let t = self.tint;
+        for v in &mut self.mesh.verts[first..] {
+            for (c, k) in v.color.iter_mut().zip(t) {
+                *c = (*c as f32 * k) as u8;
+            }
+            v.mat = self.mat as u32 | FROM_SIDES;
+        }
     }
 
     /// Copy another mesh in under the current transform.

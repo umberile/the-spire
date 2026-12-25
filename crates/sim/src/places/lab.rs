@@ -158,6 +158,7 @@ pub fn build() -> World {
         pos: v3(-1.5, 1.75, HZ + T + 3.25),
         size: 0.55,
         reach: 2.6,
+        dark: true,
     });
 
     // The plumb strip: floor, bend, wall, bend, ceiling, in one ribbon.
@@ -216,6 +217,7 @@ pub fn build() -> World {
         pos: v3(2.15, H - 0.78, 2.55),
         size: 0.24,
         reach: 2.6,
+        dark: false,
     });
 
     // The freestanding doorway. From behind it is only a doorway.
@@ -236,6 +238,7 @@ pub fn build() -> World {
         pos: v3(4.2, 0.84, 3.5),
         size: 0.22,
         reach: 2.6,
+        dark: false,
     });
     // A tall candle stand by the cell, unlit.
     let stand = v3(-3.8, 0.0, 4.2);

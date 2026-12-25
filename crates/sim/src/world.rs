@@ -13,6 +13,7 @@ pub struct World {
     pub bodies: Vec<BodyDef>,
     pub wicks: Vec<WickDef>,
     pub nodes: Vec<Node>,
+    pub vigils: Vec<Vigil>,
     /// Whether you arrive already able to loose an ember (test room only).
     pub ignis: bool,
 }

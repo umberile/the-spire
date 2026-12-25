@@ -124,6 +124,14 @@ impl<'a> Frame<'a> {
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));
             f.fx.push((area, pos + Vec3::Y * size * 0.6, Fx::Glow { size: size * 6.0 + 0.08, color: color * 0.030 * k }));
         }
+        for (area, a) in world.areas.iter().enumerate() {
+            for b in &a.beacons {
+                if sim.flags.contains(b.flag) {
+                    let k = 0.85 + 0.15 * (time * 0.9).sin() * (time * 0.37).cos();
+                    f.fx.push((area, b.pos, Fx::Glow { size: b.size, color: b.color * k }));
+                }
+            }
+        }
         for e in &sim.embers {
             f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, radius: 8.0, shadow: false });
             f.fx.push((e.area, e.pos, Fx::Ember { size: 0.05 }));

@@ -98,14 +98,44 @@ fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
     return s * 0.25;
 }
 
+struct Tex { al: vec4f, su: vec4f, bend: vec3f }
+/// A texture laid on from three sides, for shapes too curved to unwrap.
+fn from_sides(p: vec3f, n: vec3f, m: u32, scale: f32, px: vec3f, py: vec3f) -> Tex {
+    var w = pow(abs(n), vec3f(5.0));
+    w /= w.x + w.y + w.z;
+    var t = Tex(vec4f(0.0), vec4f(0.0), vec3f(0.0));
+    let q = p / scale; let dx = px / scale; let dy = py / scale;
+    if (w.x > 0.02) {
+        let s = textureSampleGrad(tex_surface, samp, vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
+        t.al += w.x * textureSampleGrad(tex_albedo, samp, vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
+        t.su += w.x * s;
+        t.bend += w.x * vec3f(0.0, 1.0 - s.y * 2.0, s.x * 2.0 - 1.0);
+    }
+    if (w.y > 0.02) {
+        let s = textureSampleGrad(tex_surface, samp, q.xz, m, dx.xz, dy.xz);
+        t.al += w.y * textureSampleGrad(tex_albedo, samp, q.xz, m, dx.xz, dy.xz);
+        t.su += w.y * s;
+        t.bend += w.y * vec3f(s.x * 2.0 - 1.0, 0.0, s.y * 2.0 - 1.0);
+    }
+    if (w.z > 0.02) {
+        let s = textureSampleGrad(tex_surface, samp, vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
+        t.al += w.z * textureSampleGrad(tex_albedo, samp, vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
+        t.su += w.z * s;
+        t.bend += w.z * vec3f(s.x * 2.0 - 1.0, 1.0 - s.y * 2.0, 0.0);
+    }
+    return t;
+}
+
 fn shade(i: VOut, front: bool) -> vec4f {
     let to = i.pos - V.cam.xyz;
     let dist = length(to);
     let dir = to / dist;
     let depth = -dot(to, V.back.xyz);
-    let m = i.mat;
+    let m = i.mat & 0xffu;
+    let sides = (i.mat & 0x100u) != 0u;
     var n = normalize(i.normal);
-    if (!front) { n = -n; }
+    // Blades of grass are lit alike from either side.
+    if (!front && m != 5u) { n = -n; }
 
     if (m == 19u) {
         let g = air(i.pos, dir, dist, sky_soft(dir));
@@ -114,6 +144,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
     let uv = i.uv / SCALE[m];
     let dx = dpdx(uv); let dy = dpdy(uv);
+    let px = dpdx(i.pos); let py = dpdy(i.pos);
+    var bend = vec3f(0.0);
     var al: vec4f;
     var su: vec4f;
     var tint = i.color.rgb;
@@ -123,28 +155,34 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let far = smoothstep(18.0, 90.0, dist);
         let e = textureSampleGrad(tex_albedo, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0);
         let g = textureSampleGrad(tex_albedo, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6);
-        let r = textureSampleGrad(tex_albedo, samp, uv / 7.0, 6u, dx / 7.0, dy / 7.0);
+        var r = Tex(vec4f(0.5), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
+        if (i.color.g > 0.02) { r = from_sides(i.pos, n, 6u, 7.0, px, py); }
         let c = textureSampleGrad(tex_albedo, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2);
         let nz = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.021, 0.0);
         let wob = (nz.b - 0.5) * 0.7 + (nz.a - 0.5) * 0.4;
-        var w = vec4f(0.35 + e.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.a * 0.35 - 0.25, i.color.g * 2.4 + r.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.a * 0.9 - 0.75);
+        var w = vec4f(0.35 + e.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.a * 0.35 - 0.25, i.color.g * 2.4 + r.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.a * 0.9 - 0.75);
         w = max(w - (max(max(w.x, w.y), max(w.z, w.w)) - 0.28), vec4f(0.0));
         w /= w.x + w.y + w.z + w.w;
-        al = e * w.x + g * w.y + r * w.z + c * w.w;
+        al = e * w.x + g * w.y + r.al * w.z + c * w.w;
+        bend = r.bend * w.z;
         su = textureSampleGrad(tex_surface, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0) * w.x
             + textureSampleGrad(tex_surface, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6) * w.y
-            + textureSampleGrad(tex_surface, samp, uv / 7.0, 6u, dx / 7.0, dy / 7.0) * w.z
+            + vec4f(0.5, 0.5, r.su.z, r.su.w) * w.z
             + textureSampleGrad(tex_surface, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2) * w.w;
-        tint = vec3f(0.46, 0.41, 0.36) * w.x + vec3f(0.56, 0.52, 0.40) * w.y + vec3f(0.60, 0.57, 0.54) * w.z + vec3f(0.66, 0.62, 0.56) * w.w;
+        tint = vec3f(0.74, 0.66, 0.57) * w.x + vec3f(1.05, 0.93, 0.66) * w.y + vec3f(0.47, 0.45, 0.45) * w.z + vec3f(0.66, 0.62, 0.56) * w.w;
         let patches = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.0045, 0.0);
         tint *= 0.72 + 0.56 * mix(patches.g, nz.r, 0.4);
         tint = mix(tint, tint * vec3f(0.85, 0.95, 0.80), patches.b);
+    } else if (sides) {
+        let t = from_sides(i.pos, n, m, SCALE[m], px, py);
+        al = t.al;
+        su = vec4f(0.5, 0.5, t.su.zw);
+        bend = t.bend;
     } else {
         al = textureSampleGrad(tex_albedo, samp, uv, m, dx, dy);
         su = textureSampleGrad(tex_surface, samp, uv, m, dx, dy);
     }
     // Tangent frame from the way the texture lies on the screen.
-    let px = dpdx(i.pos); let py = dpdy(i.pos);
     let c1 = cross(py, n); let c2 = cross(n, px);
     let tt = c1 * dx.x + c2 * dy.x;
     let bb = c1 * dx.y + c2 * dy.y;
@@ -155,8 +193,10 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let im = inverseSqrt(mx);
         n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y);
     }
+    n = normalize(n + bend);
 
     var base = al.rgb * tint;
+    if (m == 5u) { base *= 1.9; }
     var rough = su.z;
     let stone = STONE[m];
     let weather = V.horizon.w;

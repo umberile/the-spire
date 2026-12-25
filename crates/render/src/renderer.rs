@@ -774,9 +774,11 @@ impl Renderer {
             // Group triangles into blocks of space so whole blocks can be skipped.
             let mut cells: std::collections::BTreeMap<(bool, bool, i32, i32, i32), Vec<u32>> = Default::default();
             for p in &a.pieces {
-                let size = if p.far { 1400.0 } else { 26.0 };
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
-                    let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0 / size;
+                    let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
+                    let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(40.0, 90.0, 40.0) };
+                    let c = c / size;
                     cells.entry((p.far, !p.far, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
@@ -799,7 +801,7 @@ impl Renderer {
                     for [p, e] in &s.inst {
                         let q = glam::Quat::from_rotation_y(p.w) * glam::Quat::from_rotation_x(e.y) * glam::Quat::from_rotation_z(e.z);
                         let i = inst(&Iso::new(p.truncate(), q), e.x, Vec4::new(e.w, e.w, e.w, s.range));
-                        cells.entry(((p.x / 16.0).floor() as i32, (p.z / 16.0).floor() as i32)).or_default().push(i);
+                        cells.entry(((p.x / 24.0).floor() as i32, (p.z / 24.0).floor() as i32)).or_default().push(i);
                     }
                     let r = w.meshes[s.mesh].verts.iter().map(|v| v.p().length()).fold(0.0, f32::max) * 2.0;
                     let mut all = vec![];

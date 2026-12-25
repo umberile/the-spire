@@ -119,3 +119,33 @@ pub fn stone_arch(g: &mut Geo, o: Hole, pier: f32, t: f32, tint: [f32; 3]) {
         g.bevel_block(v3(x, 0.0, 0.0), pier * 1.25, 0.22, t * 1.35, 0.03);
     }
 }
+
+/// A torch: a stave with a pitch-soaked head, centred on its middle.
+pub fn torch() -> Mesh {
+    let mut g = Geo::new(Mat::Wood);
+    g.mat(Mat::Wood, OAK.map(|c| c * 0.9));
+    g.bar(v3(0.0, -0.24, 0.0), v3(0.0, 0.15, 0.0), 0.018, 0.023, 8);
+    g.mat(Mat::Cloth, [0.16, 0.12, 0.09]);
+    g.lathe(&[v2(0.0, 0.08), v2(0.030, 0.09), v2(0.045, 0.13), v2(0.043, 0.19), v2(0.028, 0.235), v2(0.0, 0.24)], 9);
+    g.mat(Mat::Iron, [0.32, 0.29, 0.27]);
+    g.lathe(&[v2(0.024, 0.075), v2(0.034, 0.08), v2(0.034, 0.10), v2(0.024, 0.105)], 9);
+    g.mesh
+}
+pub const TORCH_WICK: Vec3 = Vec3::new(0.0, 0.22, 0.0);
+
+/// Somebody's left shoe, lying along z.
+pub fn shoe() -> Mesh {
+    use crate::sdf::*;
+    let f = |p: Vec3| {
+        let sole = boxd(p, v3(0.0, -0.040, 0.0), v3(0.036, 0.008, 0.118), 0.008);
+        let toe = ellipsoid(p, v3(0.0, -0.018, 0.055), v3(0.038, 0.030, 0.068));
+        let heel = ellipsoid(p, v3(0.0, 0.0, -0.066), v3(0.034, 0.050, 0.050));
+        let d = smin(smin(toe, heel, 0.03), sole, 0.012);
+        smax(d, -ellipsoid(p, v3(0.0, 0.042, -0.058), v3(0.024, 0.052, 0.042)), 0.006)
+    };
+    let mut g = Geo::new(Mat::Cloth);
+    g.uv_scale = 0.4;
+    g.mat(Mat::Cloth, [0.30, 0.21, 0.15]);
+    sculpt_into(&mut g, v3(-0.06, -0.06, -0.14), v3(0.06, 0.07, 0.14), 0.008, &f);
+    g.mesh
+}

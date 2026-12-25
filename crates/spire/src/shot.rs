@@ -33,20 +33,34 @@ pub struct View {
 
 /// `name:area:x,y,z:yaw:pitch[:fov[:roll]]`, angles in degrees. Yaw 0 looks along -z
 /// and grows to the left.
-pub fn parse(s: &str) -> Result<View, String> {
+///
+/// A height written `+1.6` is measured from the ground there, and an x written
+/// `r3` is measured from the middle of the Approach's road.
+pub fn parse(s: &str, w: &spire_sim::world::World) -> Result<View, String> {
     let p: Vec<&str> = s.split(':').collect();
     if p.len() < 5 {
         return Err(format!("expected name:area:x,y,z:yaw:pitch[:fov[:roll]], got {s}"));
     }
     let n = |v: &str| v.parse::<f32>().map_err(|e| format!("{v}: {e}"));
-    let c: Vec<f32> = p[2].split(',').map(n).collect::<Result<_, _>>()?;
+    let c: Vec<&str> = p[2].split(',').collect();
     if c.len() != 3 {
         return Err(format!("three coordinates are needed, got {}", p[2]));
     }
+    let area: usize = p[1].parse().map_err(|e| format!("{}: {e}", p[1]))?;
+    let place = w.areas.get(area).ok_or_else(|| format!("there is no place number {area}"))?;
+    let z = n(c[2])?;
+    let x = match c[0].strip_prefix('r') {
+        Some(u) => n(u)? + spire_sim::places::approach::axis(z),
+        None => n(c[0])?,
+    };
+    let y = match c[1].strip_prefix('+') {
+        Some(h) => n(h)? + 400.0 - place.bvh.ray(Vec3::new(x, 400.0, z), Vec3::NEG_Y, 900.0, true).map_or(0.0, |h| h.0),
+        None => n(c[1])?,
+    };
     Ok(View {
         name: p[0].into(),
-        area: p[1].parse().map_err(|e| format!("{}: {e}", p[1]))?,
-        pos: Vec3::new(c[0], c[1], c[2]),
+        area,
+        pos: Vec3::new(x, y, z),
         yaw: n(p[3])?,
         pitch: n(p[4])?,
         fov: p.get(5).map_or(Ok(62.0), |v| n(v))?,
@@ -79,7 +93,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         sim.tick(&Default::default());
     }
     for v in rest {
-        let v = parse(v)?;
+        let v = parse(v, &world)?;
         let t = std::time::Instant::now();
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());

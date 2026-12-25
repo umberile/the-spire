@@ -288,7 +288,7 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
 pub fn build(g: &mut Geo, at: Vec3, first: f32, skip_front: bool) {
     g.at(at, |g| {
         for (i, t) in tiers(first).iter().enumerate() {
-            tier(g, t, i, skip_front && t.y0 < 130.0);
+            tier(g, t, i, skip_front && i == 0);
         }
     });
 }

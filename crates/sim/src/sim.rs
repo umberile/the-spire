@@ -237,6 +237,14 @@ impl Sim {
         }
     }
 
+    /// Is there a flame close enough to read by?
+    pub fn lit_near(&self, area: usize, at: Vec3, reach: f32) -> bool {
+        (0..self.wicks.len()).any(|i| {
+            let (a, p) = self.wick_pos(i);
+            self.wicks[i].lit && a == area && p.distance(at) < reach
+        })
+    }
+
     fn say(&mut self, s: &'static str) {
         self.events.push(Event::Say(s));
     }
@@ -269,6 +277,10 @@ impl Sim {
             Some((Focus::Thing(i), _, via)) => {
                 let area = self.world.trace_area(&self.player, &via);
                 let t = self.world.areas[area].interacts[i].clone();
+                if t.dark && !self.lit_near(area, t.pos, 3.6) {
+                    self.say("There is writing here. You would need a light to make it out.");
+                    return;
+                }
                 match t.verb {
                     Verb::Read(doc) => {
                         if !self.journal.iter().any(|j| j == doc) {
@@ -289,7 +301,11 @@ impl Sim {
                         self.events.push(Event::Bell { area: n.area, pos: n.pose.p, note });
                         self.flags.insert(format!("rang:{}", t.id));
                     }
-                    Verb::Finish => self.events.push(Event::Finished),
+                    Verb::Finish(doc) => {
+                        self.note(doc);
+                        self.events.push(Event::Read(doc));
+                        self.events.push(Event::Finished);
+                    }
                 }
             }
             _ => {}
@@ -433,6 +449,15 @@ impl Sim {
                 self.warm(a, p, w.wicks[i].fuel.reach(), DT * 2.5, Some(i));
             } else {
                 self.wicks[i].heat = (self.wicks[i].heat - DT * 0.4).max(0.0);
+            }
+        }
+        for v in &w.vigils {
+            if !self.flags.contains(v.flag)
+                && v.wicks.iter().all(|id| w.wicks.iter().zip(&self.wicks).any(|(d, s)| d.id == *id && s.lit))
+            {
+                self.flags.insert(v.flag.into());
+                self.events.push(Event::Say(v.text));
+                self.events.push(Event::Checkpoint);
             }
         }
         let mut embers = std::mem::take(&mut self.embers);
