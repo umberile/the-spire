@@ -413,6 +413,8 @@ pub struct Area {
     pub floor: f32,
     /// Roofless places let rays escape upwards.
     pub open_sky: bool,
+    /// What blended ground is made of at a given x and z, for footsteps.
+    pub underfoot: Option<fn(f32, f32) -> Mat>,
 }
 
 #[derive(Default)]

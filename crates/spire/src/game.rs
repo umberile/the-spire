@@ -1,0 +1,1157 @@
+//! The game as a player meets it: pages, keys, saving, and the world behind
+//! them. It knows nothing about windows, so tests can press its keys.
+
+use crate::sound;
+use crate::store::{Display, Found, Settings, Store};
+use glam::{Vec2, Vec3};
+use spire_audio::{At, Cue, Msg};
+use spire_render::scene::{Camera, Frame};
+use spire_render::Stats;
+use spire_sim::level::Iso;
+use spire_sim::player::Input;
+use spire_sim::sim::{Event, Saved, Sim, DT};
+use spire_sim::world::World;
+use spire_sim::{places, words};
+use std::collections::{HashSet, VecDeque};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
+pub use winit::keyboard::KeyCode as K;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Btn {
+    Key(K),
+    /// 0 left, 1 right, 2 middle.
+    Mouse(u8),
+}
+
+/// What choosing a line of a menu does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    None,
+    Continue,
+    /// Begin, but ask first if that would replace a save.
+    Begin,
+    BeginAnyway,
+    TestRoom,
+    TestRoomFresh,
+    Settings,
+    Controls,
+    Journal,
+    Open(&'static str),
+    Save,
+    LoadLast,
+    Older,
+    ToTitle,
+    Quit,
+    Back,
+    Stay,
+    Change(usize),
+}
+
+#[derive(Clone, Debug)]
+pub enum Page {
+    Title,
+    Loading,
+    Pause,
+    Settings,
+    Controls,
+    Journal,
+    Reader { doc: &'static str, leaf: usize },
+    Ask { title: String, text: String, rows: Vec<(String, Act)> },
+    End,
+}
+
+/// Something only the window can do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Want {
+    Quit,
+    Display,
+    Quality,
+    Vsync,
+    Picture,
+    Report,
+}
+
+enum Start {
+    New,
+    Load(Box<Saved>),
+}
+
+/// One line of the settings page.
+pub struct Setting {
+    pub name: &'static str,
+    pub value: String,
+}
+
+pub struct Line {
+    pub text: String,
+    pub left: f32,
+    pub age: f32,
+}
+
+type Loader = (&'static str, Receiver<Arc<World>>);
+
+pub struct Game {
+    pub store: Store,
+    pub set: Settings,
+    pub sim: Option<Sim>,
+    pub playing: bool,
+    pub pages: Vec<Page>,
+    pub sel: usize,
+    pub wants: Vec<Want>,
+    pub sounds: Vec<Msg>,
+    pub lines: VecDeque<Line>,
+    pub toasts: Vec<Line>,
+    pub card: Option<Line>,
+    pub hint: Option<Line>,
+    pub fade: f32,
+    pub overlay: bool,
+    pub stats: Stats,
+    /// Screens this computer has, for the settings page.
+    pub monitors: Vec<String>,
+    /// What the graphics and sound are running on, for the overlay and report.
+    pub about: String,
+    /// Milliseconds: whole frames lately, and the last frame's parts.
+    pub frames: VecDeque<f32>,
+    pub sim_ms: f32,
+    pub draw_ms: f32,
+    pub size: (u32, u32),
+    /// Where the pointer is, in pixels.
+    pub mouse: Vec2,
+    /// What can be clicked, as last drawn: left, top, right, bottom, line, side.
+    pub hot: Vec<([f32; 4], usize, i32)>,
+    pub leaves: usize,
+    worlds: Vec<Arc<World>>,
+    loaders: Vec<Loader>,
+    want: Option<(&'static str, Start)>,
+    held: HashSet<Btn>,
+    tapped: HashSet<Btn>,
+    /// Keys still down from before a page closed; they mean nothing until let go.
+    stale: HashSet<Btn>,
+    look: Vec2,
+    acc: f32,
+    bob: f32,
+    clock: f32,
+    taught: u32,
+    from: Vec3,
+    been: HashSet<usize>,
+    ending: Option<f32>,
+    settings_dirty: bool,
+}
+
+pub const HOME: &str = "approach";
+const LAB: &str = "lab";
+
+fn ask(title: &str, text: String, rows: &[(&str, Act)]) -> Page {
+    Page::Ask { title: title.into(), text, rows: rows.iter().map(|(a, b)| (a.to_string(), b.clone())).collect() }
+}
+
+impl Game {
+    pub fn new(store: Store) -> Game {
+        let (set, trouble) = match store.settings() {
+            Found::Good(s) => (s, None),
+            Found::Nothing => (Settings::default(), None),
+            Found::Damaged { why, .. } => {
+                log::warn!("settings unreadable: {why}");
+                (Settings::default(), Some(ask("Settings", "Your settings file could not be read, so the usual settings are in use. The old file has been kept beside the new one.".into(), &[("Go on", Act::Back)])))
+            }
+        };
+        let mut g = Game {
+            store,
+            set,
+            sim: None,
+            playing: false,
+            pages: vec![Page::Title],
+            sel: 0,
+            wants: vec![],
+            sounds: vec![],
+            lines: VecDeque::new(),
+            toasts: vec![],
+            card: None,
+            hint: None,
+            fade: 1.0,
+            overlay: false,
+            stats: Stats::default(),
+            monitors: vec!["Main screen".into()],
+            about: String::new(),
+            frames: VecDeque::new(),
+            sim_ms: 0.0,
+            draw_ms: 0.0,
+            size: (1280, 720),
+            mouse: Vec2::splat(-1.0),
+            hot: vec![],
+            leaves: 1,
+            worlds: vec![],
+            loaders: vec![],
+            want: None,
+            held: HashSet::new(),
+            tapped: HashSet::new(),
+            stale: HashSet::new(),
+            look: Vec2::ZERO,
+            acc: 0.0,
+            bob: 0.0,
+            clock: 0.0,
+            taught: 0,
+            from: Vec3::ZERO,
+            been: HashSet::new(),
+            ending: None,
+            settings_dirty: false,
+        };
+        g.pages.extend(trouble);
+        g.fetch(HOME);
+        g
+    }
+
+    // ---- Worlds ----
+
+    /// Build a place on another thread, unless it is built or being built.
+    fn fetch(&mut self, name: &'static str) {
+        if self.worlds.iter().any(|w| w.name == name) || self.loaders.iter().any(|l| l.0 == name) {
+            return;
+        }
+        let (tx, rx) = channel();
+        let go = move || {
+            let t = std::time::Instant::now();
+            if let Some(w) = places::by_name(name) {
+                log::info!("built {name} in {:.2} s", t.elapsed().as_secs_f32());
+                let _ = tx.send(Arc::new(w));
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name(format!("build {name}")).stack_size(16 << 20).spawn(go) {
+            log::error!("no thread to build {name}: {e}");
+        }
+        self.loaders.push((name, rx));
+    }
+
+    fn go(&mut self, name: &'static str, start: Start) {
+        self.want = Some((name, start));
+        self.pages.push(Page::Loading);
+        self.fetch(name);
+        self.arrivals();
+    }
+
+    fn arrivals(&mut self) {
+        let mut i = 0;
+        while i < self.loaders.len() {
+            match self.loaders[i].1.try_recv() {
+                Ok(w) => {
+                    self.worlds.push(w);
+                    self.loaders.remove(i);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    let (name, _) = self.loaders.remove(i);
+                    log::error!("{name} could not be built");
+                    self.pages.retain(|p| !matches!(p, Page::Loading));
+                    self.want = None;
+                    self.open(ask("The Spire", "That place could not be built. The log says why.".into(), &[("Go back", Act::Back)]));
+                }
+                Err(TryRecvError::Empty) => i += 1,
+            }
+        }
+        if let Some((name, _)) = &self.want {
+            if let Some(w) = self.worlds.iter().find(|w| w.name == *name).cloned() {
+                let (_, s) = self.want.take().unwrap();
+                self.arrive(w, s);
+            }
+        }
+        if self.sim.is_none() {
+            if let Some(w) = self.worlds.iter().find(|w| w.name == HOME) {
+                self.sim = Some(Sim::new(w.clone()));
+                self.fade = 1.0;
+            }
+        }
+    }
+
+    fn arrive(&mut self, w: Arc<World>, start: Start) {
+        let fresh = matches!(start, Start::New);
+        let sim = match start {
+            Start::New => Ok(Sim::new(w)),
+            Start::Load(s) => Sim::load(w, &s),
+        };
+        self.pages.retain(|p| !matches!(p, Page::Loading));
+        match sim {
+            Ok(s) => {
+                self.card = None;
+                self.taught = if fresh { 0 } else { 9 };
+                self.from = s.player.pos;
+                self.been = [s.player.area].into();
+                if fresh {
+                    self.show_card(s.world.areas[s.player.area].title);
+                }
+                self.sim = Some(s);
+                self.playing = true;
+                self.pages.clear();
+                self.lines.clear();
+                self.hint = None;
+                self.ending = None;
+                self.fade = 1.0;
+                (self.acc, self.look, self.bob) = (0.0, Vec2::ZERO, 0.0);
+                self.settle_keys();
+            }
+            Err(why) => {
+                log::error!("save refused: {why}");
+                self.open(ask("Continue", format!("The saved game was read, but it does not fit this version of the game: {why}. It has been left where it is."), &[("Go back", Act::Back)]));
+            }
+        }
+    }
+
+    fn show_card(&mut self, s: &str) {
+        self.card = Some(Line { text: s.into(), left: 5.5, age: 0.0 });
+    }
+
+    fn to_title(&mut self) {
+        self.playing = false;
+        self.pages = vec![Page::Title];
+        self.sel = 0;
+        self.lines.clear();
+        (self.card, self.hint, self.ending) = (None, None, None);
+        self.sim = None;
+        self.fade = 1.0;
+        self.arrivals();
+    }
+
+    // ---- Saving ----
+
+    pub fn save(&mut self, say: bool) -> bool {
+        let Some(s) = self.sim.as_ref().filter(|_| self.playing) else { return true };
+        match self.store.save(&s.save()) {
+            Ok(()) => {
+                if say {
+                    self.toast("Saved");
+                }
+                true
+            }
+            Err(e) => {
+                log::error!("saving failed: {e}");
+                self.toast("The game could not be saved. The log says why.");
+                false
+            }
+        }
+    }
+
+    fn resume_save(&mut self, world: &'static str) {
+        match self.store.load(world) {
+            Found::Good(s) => self.go(world, Start::Load(Box::new(s))),
+            Found::Nothing => self.go(world, Start::New),
+            Found::Damaged { why, moved, older } => {
+                log::error!("damaged save: {why}");
+                let kept = match moved.as_ref().and_then(|p| p.file_name()) {
+                    Some(n) => format!("It has not been deleted. It is still in the saves folder, now named {}.", n.to_string_lossy()),
+                    None => "It has not been touched.".to_string(),
+                };
+                let text = format!("Your saved game is damaged and could not be read. {kept}");
+                let page = if older.is_some() {
+                    ask("Continue", format!("{text}\n\nThe save before it is in good order."), &[("Use the save before it", Act::Older), ("Go back", Act::Back)])
+                } else {
+                    ask("Continue", text, &[("Go back", Act::Back)])
+                };
+                self.open(page);
+            }
+        }
+    }
+
+    pub fn toast(&mut self, s: &str) {
+        self.toasts.retain(|t| t.text != s);
+        self.toasts.push(Line { text: s.into(), left: 3.5, age: 0.0 });
+    }
+
+    fn say(&mut self, s: &str) {
+        self.lines.clear();
+        self.lines.push_back(Line { text: s.into(), left: 2.2 + s.len() as f32 * 0.058, age: 0.0 });
+    }
+
+    // ---- Pages ----
+
+    fn open(&mut self, p: Page) {
+        self.pages.push(p);
+        self.sel = 0;
+        self.hot.clear();
+    }
+
+    fn close(&mut self) {
+        if self.pages.len() > 1 || self.playing {
+            if matches!(self.pages.last(), Some(Page::Settings)) && self.settings_dirty {
+                self.settings_dirty = false;
+                if let Err(e) = self.store.keep_settings(&self.set) {
+                    log::error!("settings not kept: {e}");
+                    self.toast("The settings could not be saved. The log says why.");
+                }
+            }
+            self.pages.pop();
+        }
+        self.sel = 0;
+        self.hot.clear();
+        self.settle_keys();
+    }
+
+    /// Whatever is pressed right now was meant for the page that just went.
+    fn settle_keys(&mut self) {
+        let doing = [Btn::Key(K::KeyE), Btn::Key(K::Space), Btn::Key(K::Enter), Btn::Key(K::KeyF), Btn::Mouse(0), Btn::Mouse(1)];
+        self.stale = self.held.iter().copied().filter(|b| doing.contains(b)).collect();
+        self.tapped.clear();
+        self.look = Vec2::ZERO;
+    }
+
+    /// The world moves and the mouse turns the head.
+    pub fn in_hand(&self) -> bool {
+        self.playing && self.pages.is_empty()
+    }
+
+    pub fn rows(&self) -> Vec<(String, Act)> {
+        let r = |v: &[(&str, Act)]| v.iter().map(|(a, b)| (a.to_string(), b.clone())).collect();
+        match self.pages.last() {
+            Some(Page::Title) => {
+                let mut v = vec![];
+                if self.store.has_save(HOME) {
+                    v.push(("Continue".to_string(), Act::Continue));
+                }
+                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("The test room", Act::TestRoom), ("Settings", Act::Settings), ("Controls", Act::Controls), ("Leave", Act::Quit)]));
+                v
+            }
+            Some(Page::Pause) => r(&[
+                ("Go on", Act::Back),
+                ("Journal", Act::Journal),
+                ("Save", Act::Save),
+                ("Return to the last save", Act::LoadLast),
+                ("Settings", Act::Settings),
+                ("Controls", Act::Controls),
+                ("Save and return to the title", Act::ToTitle),
+                ("Save and leave", Act::Quit),
+            ]),
+            Some(Page::Settings) => {
+                let mut v: Vec<_> = (0..self.settings().len()).map(|i| (self.settings()[i].name.to_string(), Act::Change(i))).collect();
+                v.push(("Done".into(), Act::Back));
+                v
+            }
+            Some(Page::Journal) => {
+                let mut v: Vec<_> = self
+                    .sim
+                    .iter()
+                    .flat_map(|s| s.journal.iter())
+                    .filter_map(|j| words::doc(j))
+                    .map(|d| (d.title.to_string(), Act::Open(d.id)))
+                    .collect();
+                v.push(("Close the journal".into(), Act::Back));
+                v
+            }
+            Some(Page::Controls) => r(&[("Done", Act::Back)]),
+            Some(Page::Ask { rows, .. }) => rows.clone(),
+            Some(Page::End) => r(&[("Stay a while longer", Act::Stay), ("Return to the title", Act::ToTitle)]),
+            _ => vec![],
+        }
+    }
+
+    pub fn settings(&self) -> Vec<Setting> {
+        let s = &self.set;
+        let yes = |b: bool| if b { "On" } else { "Off" }.to_string();
+        let pc = |v: f32| format!("{:.0}%", v * 100.0);
+        let l = |name, value| Setting { name, value };
+        vec![
+            l("Display", match s.display { Display::Windowed => "Window", Display::Borderless => "Borderless", Display::Fullscreen => "Fullscreen" }.into()),
+            l("Screen", self.monitors.get(s.monitor).or(self.monitors.first()).cloned().unwrap_or_default()),
+            l("Wait for the screen (V-sync)", yes(s.vsync)),
+            l("Picture quality", ["Low", "Medium", "High"][s.quality.min(2) as usize].into()),
+            l("Field of view", format!("{:.0}°", s.fov)),
+            l("Head movement when walking", pc(s.bob)),
+            l("Mouse sensitivity", format!("{:.2}", s.mouse)),
+            l("Mouse up looks down", yes(s.invert)),
+            l("Volume", pc(s.volume)),
+            l("Text size", pc(s.text)),
+            l("Darkness behind text", pc(s.plates)),
+        ]
+    }
+
+    /// `d` is -1 or 1. `wrap` is for a plain press on the line itself.
+    fn change(&mut self, i: usize, d: i32, wrap: bool) {
+        let turn = |v: usize, n: usize| (v as i32 + d).rem_euclid(n.max(1) as i32) as usize;
+        let slide = |v: f32, by: f32, lo: f32, hi: f32| {
+            let n = ((v + by * d as f32) / by).round() * by;
+            if wrap && n > hi + 1e-4 { lo } else { n.clamp(lo, hi) }
+        };
+        let was = self.set.clone();
+        let s = &mut self.set;
+        match i {
+            0 => s.display = [Display::Windowed, Display::Borderless, Display::Fullscreen][turn(s.display as usize, 3)],
+            1 => s.monitor = turn(s.monitor.min(self.monitors.len().saturating_sub(1)), self.monitors.len()),
+            2 => s.vsync = !s.vsync,
+            3 => s.quality = turn(s.quality as usize, 3) as u8,
+            4 => s.fov = slide(s.fov, 5.0, 65.0, 115.0),
+            5 => s.bob = slide(s.bob, 0.1, 0.0, 1.0),
+            6 => s.mouse = slide(s.mouse, 0.05, 0.1, 4.0),
+            7 => s.invert = !s.invert,
+            8 => s.volume = slide(s.volume, 0.05, 0.0, 1.0),
+            9 => s.text = slide(s.text, 0.1, 0.8, 1.6),
+            10 => s.plates = slide(s.plates, 0.05, 0.3, 1.0),
+            _ => return,
+        }
+        if *s != was {
+            self.settings_dirty = true;
+        }
+        if s.display != was.display || s.monitor != was.monitor {
+            self.wants.push(Want::Display);
+        }
+        if s.quality != was.quality {
+            self.wants.push(Want::Quality);
+        }
+        if s.vsync != was.vsync {
+            self.wants.push(Want::Vsync);
+        }
+        self.tick_sound();
+    }
+
+    fn tick_sound(&mut self) {
+        self.sounds.push(Msg::Play(Cue::Tick, At::HERE));
+    }
+
+    pub fn act(&mut self, a: Act) {
+        match a {
+            Act::None => {}
+            Act::Continue => self.resume_save(HOME),
+            Act::Older => {
+                // The damaged file is out of the way; the copy takes its place.
+                let (from, to) = (self.store.dir.join(format!("save-{HOME}.json.before")), self.store.dir.join(format!("save-{HOME}.json")));
+                self.pages.pop();
+                match std::fs::copy(from, to) {
+                    Ok(_) => self.resume_save(HOME),
+                    Err(e) => {
+                        log::error!("the older save could not be used: {e}");
+                        self.toast("That save could not be used either. The log says why.");
+                    }
+                }
+            }
+            Act::Begin if self.store.has_save(HOME) => self.open(ask(
+                "Begin",
+                "You have a saved game. Beginning again will replace it at the first place the game saves.".into(),
+                &[("Go back", Act::Back), ("Begin again", Act::BeginAnyway)],
+            )),
+            Act::Begin | Act::BeginAnyway => self.go(HOME, Start::New),
+            Act::TestRoom if self.store.has_save(LAB) => self.open(ask(
+                "The test room",
+                "You have been here before.".into(),
+                &[("Carry on from there", Act::LoadLast), ("Start it afresh", Act::TestRoomFresh), ("Go back", Act::Back)],
+            )),
+            Act::TestRoom | Act::TestRoomFresh => self.go(LAB, Start::New),
+            Act::Settings => self.open(Page::Settings),
+            Act::Controls => self.open(Page::Controls),
+            Act::Journal => self.open(Page::Journal),
+            Act::Open(doc) => {
+                self.open(Page::Reader { doc, leaf: 0 });
+                self.sounds.push(Msg::Play(Cue::Page, At { gain: 0.8, ..At::HERE }));
+            }
+            Act::Save => {
+                self.save(true);
+            }
+            Act::LoadLast => {
+                let w = if self.playing { self.sim.as_ref().map_or(HOME, |s| s.world.name) } else { LAB };
+                if self.store.has_save(w) {
+                    self.resume_save(w);
+                } else {
+                    self.toast("There is no save yet");
+                }
+            }
+            Act::ToTitle => {
+                if self.save(false) || !self.playing {
+                    self.to_title();
+                }
+            }
+            Act::Quit => {
+                if self.save(false) {
+                    self.wants.push(Want::Quit);
+                } else {
+                    self.open(ask("Leave", "The game could not be saved. If you leave now you will lose what you have done since the last save.".into(), &[("Go back", Act::Back), ("Leave anyway", Act::None)]));
+                }
+            }
+            Act::Back => self.close(),
+            Act::Stay => {
+                self.ending = None;
+                self.fade = 1.0;
+                self.close();
+            }
+            Act::Change(i) => self.change(i, 1, true),
+        }
+    }
+
+    /// Turn over, or close the last leaf.
+    fn turn(&mut self, d: i32) {
+        let n = self.leaves;
+        if let Some(Page::Reader { leaf, .. }) = self.pages.last_mut() {
+            let to = *leaf as i32 + d;
+            if to >= n as i32 {
+                self.close();
+            } else if to >= 0 {
+                *leaf = to as usize;
+                self.sounds.push(Msg::Play(Cue::Page, At { gain: 0.7, ..At::HERE }));
+            }
+        }
+    }
+
+    // ---- Keys ----
+
+    pub fn press(&mut self, b: Btn, repeat: bool) {
+        match b {
+            Btn::Key(K::F3) if !repeat => return self.overlay = !self.overlay,
+            Btn::Key(K::F4) if !repeat => return self.wants.push(Want::Report),
+            Btn::Key(K::F12) if !repeat => return self.wants.push(Want::Picture),
+            Btn::Key(K::F11) if !repeat => {
+                self.set.display = if self.set.display == Display::Windowed { Display::Borderless } else { Display::Windowed };
+                let _ = self.store.keep_settings(&self.set);
+                return self.wants.push(Want::Display);
+            }
+            _ => {}
+        }
+        if !repeat {
+            self.held.insert(b);
+        }
+        if self.in_hand() {
+            if repeat {
+                return;
+            }
+            match b {
+                Btn::Key(K::Escape | K::KeyP) => self.open(Page::Pause),
+                Btn::Key(K::KeyJ | K::Tab) => self.open(Page::Journal),
+                Btn::Key(K::F5) => {
+                    self.save(true);
+                }
+                _ => {
+                    if !self.stale.contains(&b) {
+                        self.tapped.insert(b);
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(Page::Reader { .. }) = self.pages.last() {
+            match b {
+                Btn::Key(K::Escape) if !repeat => self.close(),
+                Btn::Key(K::KeyE | K::Enter | K::Space | K::ArrowRight | K::KeyD | K::PageDown) | Btn::Mouse(0) if !repeat => self.turn(1),
+                Btn::Key(K::ArrowLeft | K::KeyA | K::PageUp) | Btn::Mouse(1) if !repeat => self.turn(-1),
+                _ => {}
+            }
+            return;
+        }
+        let rows = self.rows();
+        if rows.is_empty() {
+            return;
+        }
+        self.sel = self.sel.min(rows.len() - 1);
+        match b {
+            Btn::Key(K::ArrowUp | K::KeyW) => {
+                self.sel = (self.sel + rows.len() - 1) % rows.len();
+                self.tick_sound();
+            }
+            Btn::Key(K::ArrowDown | K::KeyS) => {
+                self.sel = (self.sel + 1) % rows.len();
+                self.tick_sound();
+            }
+            Btn::Key(K::ArrowLeft | K::KeyA) => {
+                if let Act::Change(i) = rows[self.sel].1 {
+                    self.change(i, -1, false);
+                }
+            }
+            Btn::Key(K::ArrowRight | K::KeyD) => {
+                if let Act::Change(i) = rows[self.sel].1 {
+                    self.change(i, 1, false);
+                }
+            }
+            Btn::Key(K::Enter | K::NumpadEnter | K::KeyE | K::Space) if !repeat => self.choose(self.sel, 0),
+            Btn::Key(K::Escape) if !repeat => match self.pages.last() {
+                Some(Page::Title | Page::Loading | Page::End) => {}
+                _ => self.close(),
+            },
+            Btn::Key(K::KeyJ | K::Tab) if !repeat && matches!(self.pages.last(), Some(Page::Journal)) => self.close(),
+            Btn::Mouse(0) => {
+                let m = self.mouse;
+                // The arrows lie on top of the line they belong to.
+                let hit = self.hot.iter().rev().find(|(r, ..)| m.x >= r[0] && m.x < r[2] && m.y >= r[1] && m.y < r[3]).copied();
+                if let Some((_, i, side)) = hit {
+                    self.sel = i;
+                    self.choose(i, side);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn choose(&mut self, i: usize, side: i32) {
+        let Some((_, a)) = self.rows().get(i).cloned() else { return };
+        match (a, side) {
+            (Act::Change(i), d) if d != 0 => self.change(i, d, false),
+            (Act::None, _) => self.wants.push(Want::Quit),
+            (a, _) => {
+                self.tick_sound();
+                self.act(a);
+            }
+        }
+    }
+
+    pub fn release(&mut self, b: Btn) {
+        self.held.remove(&b);
+        self.stale.remove(&b);
+    }
+
+    pub fn wheel(&mut self, up: bool) {
+        match self.pages.last() {
+            Some(Page::Journal) => self.press(Btn::Key(if up { K::ArrowUp } else { K::ArrowDown }), true),
+            Some(Page::Reader { leaf, .. }) => {
+                if up || leaf + 1 < self.leaves {
+                    self.turn(if up { -1 } else { 1 });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The mouse moved this far, in the units it counts in.
+    pub fn motion(&mut self, dx: f32, dy: f32) {
+        if self.in_hand() {
+            let k = 0.0021 * self.set.mouse;
+            self.look += Vec2::new(-dx, if self.set.invert { dy } else { -dy }) * k;
+        }
+    }
+
+    pub fn point(&mut self, x: f32, y: f32) {
+        self.mouse = Vec2::new(x, y);
+        if let Some(h) = self.hot.iter().find(|(r, ..)| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]) {
+            self.sel = h.1;
+        }
+    }
+
+    /// The player has gone to another window.
+    pub fn focus_lost(&mut self) {
+        self.held.clear();
+        self.tapped.clear();
+        self.stale.clear();
+        self.look = Vec2::ZERO;
+        if self.in_hand() {
+            self.open(Page::Pause);
+        }
+    }
+
+    fn input(&self) -> Input {
+        let on = |b: Btn| (self.held.contains(&b) || self.tapped.contains(&b)) && !self.stale.contains(&b);
+        let k = |c: K| on(Btn::Key(c));
+        let ax = |a: bool, b: bool| a as i32 as f32 - b as i32 as f32;
+        Input {
+            mv: Vec2::new(ax(k(K::KeyD) || k(K::ArrowRight), k(K::KeyA) || k(K::ArrowLeft)), ax(k(K::KeyW) || k(K::ArrowUp), k(K::KeyS) || k(K::ArrowDown))),
+            look: Vec2::ZERO,
+            jump: k(K::Space),
+            sprint: k(K::ShiftLeft) || k(K::ShiftRight),
+            crouch: k(K::ControlLeft) || k(K::ControlRight) || k(K::KeyC),
+            use_: k(K::KeyE) || k(K::Enter),
+            cast: on(Btn::Mouse(0)),
+            throw: on(Btn::Mouse(1)) || k(K::KeyF),
+        }
+    }
+
+    // ---- Time ----
+
+    pub fn update(&mut self, dt: f32) {
+        self.clock += dt;
+        self.arrivals();
+        let hand = self.in_hand();
+        let t0 = std::time::Instant::now();
+        if hand || (!self.playing && self.sim.is_some()) {
+            // After a long hitch, carry on from here instead of racing to catch up.
+            self.acc += dt.min(0.1);
+            while self.acc >= DT {
+                self.acc -= DT;
+                self.tick();
+                if self.playing && !self.in_hand() {
+                    self.acc = 0.0;
+                }
+            }
+        }
+        self.sim_ms = t0.elapsed().as_secs_f32() * 1000.0;
+
+        let step = |l: &mut Line| {
+            l.left -= dt;
+            l.age += dt;
+            l.left > 0.0
+        };
+        if !self.playing || hand {
+            self.lines.retain_mut(step);
+            for o in [&mut self.card, &mut self.hint] {
+                if o.as_mut().is_some_and(|l| !step(l)) {
+                    *o = None;
+                }
+            }
+            if let Some(e) = &mut self.ending {
+                *e += dt;
+                self.fade = (*e / 3.5).min(1.0);
+                if *e > 4.2 {
+                    self.lines.clear();
+                    self.open(Page::End);
+                }
+            } else {
+                self.fade = (self.fade - dt / 2.4).max(0.0);
+            }
+        }
+        self.toasts.retain_mut(step);
+        if let Some(s) = &self.sim {
+            let paused = self.playing && matches!(self.pages.first(), Some(Page::Pause | Page::End));
+            self.sounds.push(Msg::Scene(sound::scene(s, self.set.volume, paused)));
+        }
+    }
+
+    fn tick(&mut self) {
+        let mut inp = if self.playing { self.input() } else { Input::default() };
+        inp.look = std::mem::take(&mut self.look);
+        self.tapped.clear();
+        let Some(s) = &mut self.sim else { return };
+        s.tick(&inp);
+        let events = std::mem::take(&mut s.events);
+        let going = if s.player.grounded { (s.player.vel.length() / 3.2).min(1.3) } else { 0.0 };
+        self.bob += (going - self.bob) * 0.12;
+        if !self.playing {
+            return;
+        }
+        for e in &events {
+            if let Some((c, at)) = sound::cue(s, e) {
+                self.sounds.push(Msg::Play(c, at));
+            }
+        }
+        let area = s.player.area;
+        let title = s.world.areas[area].title;
+        let walked = s.player.pos.distance(self.from);
+        let (held, ignis) = (s.held.is_some(), s.world.ignis);
+        for e in events {
+            match e {
+                Event::Say(t) => self.say(t),
+                Event::Read(id) => {
+                    self.open(Page::Reader { doc: id, leaf: 0 });
+                    self.leaves = usize::MAX;
+                }
+                Event::Found(_) => self.toast("Kept in your journal"),
+                Event::Checkpoint => {
+                    if self.save(false) {
+                        self.toast("Saved");
+                    }
+                }
+                Event::Finished => {
+                    self.save(false);
+                    self.ending = Some(0.0);
+                }
+                _ => {}
+            }
+        }
+        if self.been.insert(area) {
+            self.show_card(title);
+        }
+        // Say each thing once, when it is first of use.
+        let teach = match self.taught {
+            0 => Some("W A S D to walk, the mouse to look"),
+            1 if walked > 5.0 => Some("Shift to run, Space to jump, Ctrl to crouch"),
+            2 if walked > 14.0 => Some(if ignis { "E to use what you are looking at, left button to loose an ember" } else { "E to use what you are looking at, J for your journal" }),
+            3 if held => Some("E to put it down, right button to throw it"),
+            _ => None,
+        };
+        if let Some(t) = teach {
+            self.taught += 1;
+            self.hint = Some(Line { text: t.into(), left: 7.0, age: 0.0 });
+        }
+    }
+
+    // ---- What is seen ----
+
+    /// Field of view up and down, in radians.
+    pub fn fov(&self) -> f32 {
+        2.0 * ((self.set.fov.to_radians() * 0.5).tan() * 9.0 / 16.0).atan()
+    }
+
+    pub fn frame(&self) -> Option<Frame<'_>> {
+        let s = self.sim.as_ref()?;
+        let t = (self.acc / DT).clamp(0.0, 1.0);
+        let mut f;
+        if self.playing {
+            let k = s.prev.stride + (s.player.stride - s.prev.stride) * t;
+            let a = k * std::f32::consts::PI;
+            let bob = Vec3::new(a.sin() * 0.030, (a.sin().abs() - 0.6) * 0.050, 0.0) * self.bob * self.set.bob * 1.6;
+            f = Frame::of(s, t, self.fov(), bob, self.look);
+        } else {
+            // The title looks up the valley, breathing a little.
+            f = Frame::of(s, t, 50f32.to_radians(), Vec3::ZERO, Vec2::ZERO);
+            let e = s.player.eye();
+            let (a, b) = ((self.clock * 0.11).sin(), (self.clock * 0.07).cos());
+            let look = glam::Quat::from_rotation_y(s.player.yaw + 0.16 + a * 0.012) * glam::Quat::from_rotation_x(0.26 + b * 0.012);
+            f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: 50f32.to_radians() };
+        }
+        f.fade = self.fade;
+        Some(f)
+    }
+
+    /// Where the traveller stands, as the screenshot tool would write it.
+    pub fn whereabouts(&self) -> String {
+        self.sim.as_ref().map_or("nowhere yet".into(), |s| {
+            let (p, e) = (&s.player, s.player.eye());
+            format!("{} here:{}:{:.2},{:.2},{:.2}:{:.1}:{:.1}", s.world.name, p.area, e.x, e.y, e.z, p.yaw.to_degrees(), p.pitch.to_degrees())
+        })
+    }
+
+    /// Average, middle, and slowest-one-in-a-hundred frame, in milliseconds.
+    pub fn pace(&self) -> (f32, f32, f32) {
+        if self.frames.is_empty() {
+            return (0.0, 0.0, 0.0);
+        }
+        let mut v: Vec<f32> = self.frames.iter().copied().collect();
+        v.sort_by(f32::total_cmp);
+        (v.iter().sum::<f32>() / v.len() as f32, v[v.len() / 2], v[v.len() * 99 / 100])
+    }
+
+    pub fn overlay_lines(&self) -> Vec<String> {
+        let (avg, mid, slow) = self.pace();
+        let s = &self.stats;
+        let mut v = vec![
+            format!("{:.0} frames a second, {avg:.1} ms", 1000.0 / avg.max(0.01)),
+            format!("middle {mid:.1} ms, slowest hundredth {slow:.1} ms"),
+            format!("processor: world {:.1} ms, drawing {:.1} ms", self.sim_ms, self.draw_ms),
+        ];
+        if let Some([a, b, c]) = s.gpu_ms {
+            v.push(format!("graphics: shadows {a:.1} ms, world {b:.1} ms, finish {c:.1} ms"));
+        }
+        v.extend([
+            format!("{} draws, {:.2} M triangles", s.draws, s.tris as f32 / 1e6),
+            format!("shadows: {} draws, {:.2} M triangles", s.shadow_draws, s.shadow_tris as f32 / 1e6),
+            format!("{} lights, {} places in sight, {:.0} MB", s.lights, s.views, s.vram_mb),
+            format!("{} x {}, {}", self.size.0, self.size.1, self.about),
+            self.whereabouts(),
+            "F4 saves a report".into(),
+        ]);
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pages;
+    use spire_render::ui::Ui;
+
+    fn game(name: &str) -> Game {
+        let d = std::env::temp_dir().join(format!("spire-game-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        Game::new(Store::open(d).unwrap())
+    }
+    fn tap(g: &mut Game, k: K) {
+        g.press(Btn::Key(k), false);
+        g.update(1.0 / 60.0);
+        g.release(Btn::Key(k));
+        g.update(1.0 / 60.0);
+    }
+    fn run(g: &mut Game, secs: f32) {
+        for _ in 0..(secs * 60.0) as i32 {
+            g.update(1.0 / 60.0);
+        }
+    }
+    fn settle(g: &mut Game) {
+        let t = std::time::Instant::now();
+        while matches!(g.pages.last(), Some(Page::Loading)) || g.sim.is_none() {
+            assert!(t.elapsed().as_secs() < 90, "loading never finished");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            g.update(0.005);
+        }
+    }
+    fn pick(g: &mut Game, name: &str) {
+        let i = g.rows().iter().position(|r| r.0 == name).unwrap_or_else(|| panic!("no \"{name}\" here"));
+        while g.sel != i {
+            tap(g, K::ArrowDown);
+        }
+        tap(g, K::Enter);
+    }
+
+    #[test]
+    fn play_pause_save_and_come_back() {
+        let mut g = game("round");
+        pick(&mut g, "The test room");
+        settle(&mut g);
+        assert!(g.in_hand());
+        let a = g.sim.as_ref().unwrap().player.pos;
+        g.press(Btn::Key(K::KeyW), false);
+        run(&mut g, 0.6);
+        g.release(Btn::Key(K::KeyW));
+        run(&mut g, 0.5);
+        let b = g.sim.as_ref().unwrap().player.pos;
+        assert!(a.distance(b) > 0.8, "walking did nothing");
+        g.motion(120.0, 0.0);
+        run(&mut g, 0.1);
+
+        // Looking away pauses, and nothing moves.
+        g.press(Btn::Key(K::KeyS), false);
+        g.focus_lost();
+        assert!(matches!(g.pages.last(), Some(Page::Pause)));
+        let d = g.sim.as_ref().unwrap().digest();
+        g.motion(500.0, 80.0);
+        run(&mut g, 0.5);
+        assert_eq!(d, g.sim.as_ref().unwrap().digest());
+
+        pick(&mut g, "Save");
+        assert!(g.store.has_save("lab"));
+        pick(&mut g, "Go on");
+        assert!(g.in_hand());
+        run(&mut g, 0.2);
+        tap(&mut g, K::Escape);
+        pick(&mut g, "Save and return to the title");
+        assert!(!g.playing);
+        settle(&mut g);
+        pick(&mut g, "The test room");
+        pick(&mut g, "Carry on from there");
+        settle(&mut g);
+        assert!(g.in_hand());
+        assert!(g.sim.as_ref().unwrap().player.pos.distance(b) < 0.05, "came back somewhere else");
+        tap(&mut g, K::Escape);
+        pick(&mut g, "Save and leave");
+        assert_eq!(g.wants.last(), Some(&Want::Quit));
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_save_is_explained_and_the_older_one_works() {
+        let mut g = game("hurt");
+        settle(&mut g);
+        assert!(!g.rows().iter().any(|r| r.0 == "Continue"));
+        pick(&mut g, "Begin");
+        settle(&mut g);
+        assert!(g.save(false) && g.save(false));
+        tap(&mut g, K::Escape);
+        pick(&mut g, "Save and return to the title");
+        std::fs::write(g.store.dir.join("save-approach.json"), "{\"version\":1,\"wh").unwrap();
+        settle(&mut g);
+        pick(&mut g, "Continue");
+        let Some(Page::Ask { text, .. }) = g.pages.last() else { panic!("said nothing about it") };
+        assert!(text.contains("damaged") && text.contains("not been deleted"), "{text}");
+        pick(&mut g, "Use the save before it");
+        settle(&mut g);
+        assert!(g.in_hand());
+        assert!(std::fs::read_dir(&g.store.dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("damaged")));
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    #[test]
+    fn the_key_that_closes_a_letter_does_not_open_it_again() {
+        let mut g = game("letter");
+        pick(&mut g, "The test room");
+        settle(&mut g);
+        g.open(Page::Reader { doc: "lab-bench", leaf: 0 });
+        g.leaves = 1;
+        g.press(Btn::Key(K::KeyE), false);
+        assert!(g.in_hand());
+        assert!(!g.input().use_, "the same press was used twice");
+        g.release(Btn::Key(K::KeyE));
+        g.press(Btn::Key(K::KeyE), false);
+        assert!(g.input().use_);
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// Draw a page and make sure every word is on the screen, on a plate, and
+    /// on top of no other word.
+    fn tidy(g: &mut Game, ui: &mut Ui, what: &str) {
+        let (w, h) = (g.size.0 as f32, g.size.1 as f32);
+        ui.begin(w, h);
+        pages::draw(g, ui);
+        let plates: Vec<_> = ui.marks.iter().filter(|m| m.text.is_none()).map(|m| m.rect).collect();
+        let texts: Vec<_> = ui.marks.iter().filter(|m| m.text.as_ref().is_some_and(|t| !t.trim().is_empty())).collect();
+        for (i, m) in texts.iter().enumerate() {
+            let (r, t) = (m.rect, m.text.as_ref().unwrap());
+            assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[2] <= w && r[3] <= h, "{what}: \"{t}\" runs off the screen: {r:?} of {w}x{h}");
+            assert!(
+                plates.iter().any(|p| r[0] >= p[0] - 0.5 && r[1] >= p[1] - 0.5 && r[2] <= p[2] + 0.5 && r[3] <= p[3] + 0.5),
+                "{what}: \"{t}\" is not wholly on a plate: {r:?} of {w}x{h}"
+            );
+            for o in &texts[i + 1..] {
+                let q = o.rect;
+                let over = (r[2].min(q[2]) - r[0].max(q[0])).min(r[3].min(q[3]) - r[1].max(q[1]));
+                assert!(over < 1.5, "{what}: \"{t}\" and \"{}\" overlap by {over:.1} px at {w}x{h}", o.text.as_ref().unwrap());
+            }
+            for c in t.chars() {
+                assert!(ui.fonts.has(c), "{what}: the letters have no \"{c}\"");
+            }
+        }
+    }
+
+    #[test]
+    fn words_always_fit() {
+        let mut g = game("fit");
+        pick(&mut g, "The test room");
+        settle(&mut g);
+        g.monitors = vec!["2: Generic PnP Monitor, 3840 x 2160".into()];
+        g.about = "NVIDIA GeForce RTX 4070 Laptop GPU, Vulkan, high".into();
+        let ids: Vec<&'static str> = words::DOCS.iter().map(|d| d.id).collect();
+        g.sim.as_mut().unwrap().journal = ids.iter().map(|s| s.to_string()).collect();
+        let mut ui = Ui::new();
+        for size in [(1920, 1080), (1280, 720), (800, 600), (2560, 1080), (1024, 1366), (3840, 2160)] {
+            for text in [0.8, 1.0, 1.6] {
+                g.size = size;
+                g.set.text = text;
+                let tag = |s: &str| format!("{s} at text {text}");
+                g.overlay = false;
+                for p in [Page::Title, Page::Loading, Page::Pause, Page::Settings, Page::Controls, Page::Journal, Page::End] {
+                    g.pages = vec![p.clone()];
+                    for sel in [0, 9, 99] {
+                        g.sel = sel;
+                        tidy(&mut g, &mut ui, &tag(&format!("{p:?}")));
+                    }
+                }
+                g.pages = vec![ask("Continue", "Your saved game is damaged and could not be read. It has not been deleted. It is still in the saves folder, now named save-approach.damaged-1790000000.json.\n\nThe save before it is in good order.".into(), &[("Use the save before it", Act::Older), ("Go back", Act::Back)])];
+                tidy(&mut g, &mut ui, &tag("a question"));
+                for id in &ids {
+                    let mut leaf = 0;
+                    loop {
+                        g.pages = vec![Page::Reader { doc: id, leaf }];
+                        tidy(&mut g, &mut ui, &tag(id));
+                        leaf += 1;
+                        if leaf >= g.leaves {
+                            break;
+                        }
+                    }
+                }
+                g.pages.clear();
+                g.overlay = true;
+                g.say("There is writing here. You would need a light to make it out. There is writing here. You would need a light to make it out. There is writing here.");
+                g.hint = Some(Line { text: "E to use what you are looking at, left button to loose an ember".into(), left: 5.0, age: 1.0 });
+                g.toast("Kept in your journal");
+                g.toast("The game could not be saved. The log says why.");
+                tidy(&mut g, &mut ui, &tag("playing"));
+                g.toasts.clear();
+                g.lines.clear();
+                g.hint = None;
+                g.overlay = false;
+                g.show_card("The Porter's Hall");
+                g.card.as_mut().unwrap().age = 1.5;
+                tidy(&mut g, &mut ui, &tag("a place name"));
+                g.card = None;
+            }
+        }
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// Everything anyone can say or be told uses letters the fonts have, and
+    /// spoken lines fit at the foot of the screen.
+    #[test]
+    fn every_line_in_every_place_can_be_shown() {
+        let mut g = game("lines");
+        g.pages.clear();
+        g.playing = true;
+        g.sim = None;
+        let mut ui = Ui::new();
+        for name in ["lab", "approach"] {
+            let w = places::by_name(name).unwrap();
+            let mut all: Vec<String> = w.vigils.iter().map(|v| v.text.to_string()).collect();
+            for a in &w.areas {
+                for t in &a.interacts {
+                    all.push(t.prompt.into());
+                    if let spire_sim::level::Verb::Listen(l) = &t.verb {
+                        all.extend(l.iter().map(|s| s.to_string()));
+                    }
+                }
+            }
+            for s in all {
+                for size in [(1280, 720), (800, 600)] {
+                    g.size = size;
+                    g.set.text = 1.6;
+                    g.say(&s);
+                    tidy(&mut g, &mut ui, name);
+                }
+            }
+        }
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+}

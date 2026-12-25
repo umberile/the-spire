@@ -1,6 +1,6 @@
 //! What a frame shows, worked out from the simulation.
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use spire_sim::level::*;
 use spire_sim::sim::Sim;
 use spire_sim::world::World;
@@ -73,8 +73,14 @@ impl<'a> Frame<'a> {
     }
 
     /// Everything as it stands `t` of the way (0..1) from the last tick to this.
-    pub fn of(sim: &'a Sim, t: f32, fov: f32, bob: Vec3) -> Frame<'a> {
-        let (p, q) = (&sim.prev, &sim.player);
+    /// `look` is mouse movement that no tick has used yet, so that turning is
+    /// as smooth as the screen allows.
+    pub fn of(sim: &'a Sim, t: f32, fov: f32, bob: Vec3, look: Vec2) -> Frame<'a> {
+        let p = &sim.prev;
+        let mut now = sim.player;
+        now.yaw += look.x;
+        now.pitch = (now.pitch + look.y).clamp(-1.55, 1.55);
+        let q = &now;
         let world = &*sim.world;
         let up = p.up().lerp(q.up(), t).normalize_or(q.up());
         let feet = p.pos.lerp(q.pos, t);

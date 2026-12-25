@@ -11,12 +11,82 @@ pub struct Gpu {
 }
 
 pub const DEPTH: TextureFormat = TextureFormat::Depth32FloatStencil8;
+/// Timing the card is nice to have, not needed.
+const CLOCK: Features = Features::TIMESTAMP_QUERY.union(Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
 pub const HDR: TextureFormat = TextureFormat::Rgba16Float;
 
 pub fn instance(backends: Backends) -> Instance {
     let mut d = InstanceDescriptor::new_without_display_handle();
     d.backends = backends;
     Instance::new(d)
+}
+
+/// Asks the card itself how long each part of a frame took. The answers come
+/// back a few frames later, without anyone waiting for them.
+pub struct Clock {
+    set: QuerySet,
+    gather: Buffer,
+    slots: Vec<(Buffer, std::sync::Arc<std::sync::atomic::AtomicU8>)>,
+    using: Option<usize>,
+    period: f32,
+}
+const MARKS: u32 = 4;
+
+impl Clock {
+    pub fn new(g: &Gpu) -> Option<Clock> {
+        if !g.device.features().contains(CLOCK) {
+            return None;
+        }
+        let size = MARKS as u64 * 8;
+        let buf = |usage| g.device.create_buffer(&BufferDescriptor { label: Some("clock"), size, usage, mapped_at_creation: false });
+        Some(Clock {
+            set: g.device.create_query_set(&QuerySetDescriptor { label: Some("clock"), ty: QueryType::Timestamp, count: MARKS }),
+            gather: buf(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
+            slots: (0..4).map(|_| (buf(BufferUsages::MAP_READ | BufferUsages::COPY_DST), Default::default())).collect(),
+            using: None,
+            period: g.queue.get_timestamp_period(),
+        })
+    }
+    /// Start a frame if a slot is free. Returns the newest answer there is.
+    pub fn begin(&mut self, enc: &mut CommandEncoder) -> Option<[f32; 3]> {
+        use std::sync::atomic::Ordering::*;
+        let mut out = None;
+        for (b, st) in &self.slots {
+            if st.load(Acquire) == 2 {
+                if let Ok(m) = b.get_mapped_range(..) {
+                    let t: Vec<u64> = m.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+                    let ms = |i: usize| t[i + 1].saturating_sub(t[i]) as f32 * self.period * 1e-6;
+                    out = Some([ms(0), ms(1), ms(2)]);
+                }
+                b.unmap();
+                st.store(0, Release);
+            }
+        }
+        self.using = self.slots.iter().position(|s| s.1.load(Acquire) == 0);
+        self.mark(enc, 0);
+        out
+    }
+    pub fn mark(&self, enc: &mut CommandEncoder, i: u32) {
+        if self.using.is_some() {
+            enc.write_timestamp(&self.set, i);
+        }
+    }
+    pub fn end(&self, enc: &mut CommandEncoder) {
+        if let Some(i) = self.using {
+            self.mark(enc, MARKS - 1);
+            enc.resolve_query_set(&self.set, 0..MARKS, &self.gather, 0);
+            enc.copy_buffer_to_buffer(&self.gather, 0, &self.slots[i].0, 0, MARKS as u64 * 8);
+        }
+    }
+    /// After the frame has been handed over.
+    pub fn sent(&mut self) {
+        use std::sync::atomic::Ordering::*;
+        if let Some(i) = self.using.take() {
+            let st = self.slots[i].1.clone();
+            st.store(1, Release);
+            self.slots[i].0.map_async(MapMode::Read, .., move |r| st.store(if r.is_ok() { 2 } else { 3 }, Release));
+        }
+    }
 }
 
 impl Gpu {
@@ -38,7 +108,7 @@ impl Gpu {
         }
         let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
             label: Some("spire"),
-            required_features: Features::DEPTH32FLOAT_STENCIL8,
+            required_features: Features::DEPTH32FLOAT_STENCIL8 | (adapter.features() & CLOCK),
             required_limits: Limits::default(),
             ..Default::default()
         }))

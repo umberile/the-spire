@@ -338,7 +338,10 @@ impl Sim {
                 b.still = 0.0;
             }
         }
-        let mat = Mat::from_u32(self.player.ground as u32);
+        let mut mat = Mat::from_u32(self.player.ground as u32);
+        if let (Mat::Ground, Some(f)) = (mat, w.areas[self.player.area].underfoot) {
+            mat = f(self.player.pos.x, self.player.pos.z);
+        }
         if m.jumped {
             self.events.push(Event::Jump);
         }
@@ -609,6 +612,24 @@ impl Sim {
             eat(w.lit as u32);
         }
         h
+    }
+}
+
+impl Sim {
+    /// What the use key would do now, in words, and where to put the words
+    /// (in the traveller's own place).
+    pub fn offer(&self) -> Option<(String, Vec3)> {
+        let (f, at, via) = self.focus?;
+        let words = match f {
+            Focus::Thing(i) => {
+                let area = self.world.trace_area(&self.player, &via);
+                self.world.areas[area].interacts[i].prompt.to_string()
+            }
+            Focus::Lift(i) => format!("Pick up the {}", self.world.bodies[i].name),
+            Focus::Kindle(_) => "Light it".into(),
+            Focus::Cold(_) => "Touch the wick".into(),
+        };
+        Some((words, via.inv().point(at)))
     }
 }
 

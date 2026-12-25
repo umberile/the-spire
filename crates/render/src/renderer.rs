@@ -61,6 +61,8 @@ pub struct Stats {
     pub lights: u32,
     pub views: u32,
     pub vram_mb: f32,
+    /// Shadows, world, finish: milliseconds on the card, if it can say.
+    pub gpu_ms: Option<[f32; 3]>,
 }
 
 #[repr(C)]
@@ -237,6 +239,7 @@ struct View {
 pub struct Renderer {
     pub gpu: Gpu,
     pub ui: Ui,
+    clock: Option<crate::gpu::Clock>,
     pub stats: Stats,
     pub quality: Quality,
     out: TextureFormat,
@@ -693,6 +696,7 @@ impl Renderer {
             texture_binding_view_dimension: None,
         });
         Renderer {
+            clock: crate::gpu::Clock::new(&gpu),
             view_buf: buf("views", SLOT * SLOTS as u64, BufferUsages::UNIFORM),
             light_buf: buf("lights", (MAX_LIGHTS * size_of::<LightU>()) as u64, BufferUsages::STORAGE),
             cluster_buf: buf("clusters", (MAX_INDEX * 4) as u64, BufferUsages::STORAGE),
@@ -947,7 +951,10 @@ impl Renderer {
     /// Draw a frame, and the interface over it, into `out`.
     pub fn render(&mut self, out: &TextureView, w: u32, h: u32, frame: Option<&Frame>) {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        self.stats = Stats::default();
+        self.stats = Stats { gpu_ms: self.stats.gpu_ms, ..Default::default() };
+        if let Some(c) = &mut self.clock {
+            self.stats.gpu_ms = c.begin(&mut enc).or(self.stats.gpu_ms);
+        }
         let has = frame.is_some() && self.world.is_some();
         if let (true, Some(f)) = (has, frame) {
             let (rw, rh) = (((w as f32 * self.quality.scale) as u32).max(1), ((h as f32 * self.quality.scale) as u32).max(1));
@@ -958,10 +965,22 @@ impl Renderer {
                 self.make_bind();
             }
             self.world_passes(&mut enc, f);
+            if let Some(c) = &self.clock {
+                c.mark(&mut enc, 2);
+            }
             self.post_passes(&mut enc, out, w, h, f);
+        } else if let Some(c) = &self.clock {
+            c.mark(&mut enc, 1);
+            c.mark(&mut enc, 2);
         }
         self.ui_pass(&mut enc, out, w, h, !has);
+        if let Some(c) = &self.clock {
+            c.end(&mut enc);
+        }
         self.gpu.queue.submit([enc.finish()]);
+        if let Some(c) = &mut self.clock {
+            c.sent();
+        }
         let t = self.targets.as_ref().map_or(0, |t| t.bytes);
         let s = self.quality.shadow as u64;
         let fixed = 512 * 512 * 4 * 2 * 20 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
@@ -1399,6 +1418,9 @@ impl Renderer {
             }
         }
 
+        if let Some(c) = &self.clock {
+            c.mark(enc, 1);
+        }
         {
             let (view, resolve, store) = match &t.color {
                 Some(c) => (c, Some(&t.resolve), StoreOp::Discard),

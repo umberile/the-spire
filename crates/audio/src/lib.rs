@@ -1,1 +1,385 @@
+//! Every sound in the game, made from arithmetic.
+//!
+//! The mixer needs no sound card: it fills a buffer of stereo samples when
+//! asked, so the same code runs on a speaker's thread and in a test.
 
+mod synth;
+
+pub use synth::Bank;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Stone,
+    Earth,
+    Grass,
+    Wood,
+    Metal,
+    Cloth,
+}
+pub const SURFACES: [Surface; 6] = [Surface::Stone, Surface::Earth, Surface::Grass, Surface::Wood, Surface::Metal, Surface::Cloth];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cue {
+    Step(Surface),
+    Land(Surface),
+    Knock(Surface),
+    /// Strike pitch in hertz.
+    Bell(f32),
+    Kindle,
+    Cast,
+    Page,
+    Take,
+    Put,
+    Cross,
+    /// Stone moving, somewhere.
+    Settle,
+    /// The faint ring of old magic.
+    Ring,
+    Tick,
+}
+
+/// Where a sound comes from, worked out by whoever knows where the ears are.
+#[derive(Clone, Copy, Debug)]
+pub struct At {
+    pub gain: f32,
+    /// -1 left, 1 right.
+    pub pan: f32,
+    /// 0 near and clear, 1 far away or behind a wall.
+    pub dull: f32,
+}
+impl At {
+    pub const HERE: At = At { gain: 1.0, pan: 0.0, dull: 0.0 };
+}
+
+/// What the air is doing.
+#[derive(Clone, Copy, Debug)]
+pub struct Scene {
+    /// Wind heard, 0..1.
+    pub wind: f32,
+    /// 0 open field, 1 cathedral.
+    pub echo: f32,
+    pub fire: f32,
+    pub fire_pan: f32,
+    /// Master volume, 0..1.
+    pub volume: f32,
+    pub paused: bool,
+}
+impl Default for Scene {
+    fn default() -> Self {
+        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, volume: 0.8, paused: false }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Msg {
+    Play(Cue, At),
+    Scene(Scene),
+}
+
+struct Voice {
+    clip: usize,
+    pos: f64,
+    rate: f64,
+    left: f32,
+    right: f32,
+    /// One-pole low-pass amount and state.
+    k: f32,
+    z: f32,
+    send: f32,
+}
+
+pub struct Mixer {
+    rate: f32,
+    bank: Bank,
+    voices: Vec<Voice>,
+    scene: Scene,
+    now: Scene,
+    rng: Rng,
+    wind: [Wind; 2],
+    fire: Fire,
+    hall: Hall,
+    duck: f32,
+    settle_in: f32,
+    ring_in: f32,
+    last: usize,
+}
+
+/// A small fast random source, private to the sound.
+#[derive(Clone)]
+pub struct Rng(u32);
+impl Rng {
+    pub fn new(s: u32) -> Rng {
+        Rng(s.wrapping_mul(2654435761).max(1))
+    }
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+    /// 0..1
+    pub fn f(&mut self) -> f32 {
+        (self.next() >> 8) as f32 / (1 << 24) as f32
+    }
+    /// -1..1
+    pub fn s(&mut self) -> f32 {
+        self.f() * 2.0 - 1.0
+    }
+    pub fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.f()
+    }
+}
+
+/// A two-pole filter that can be swept without clicking.
+#[derive(Clone, Copy, Default)]
+pub struct Svf {
+    a: f32,
+    b: f32,
+}
+impl Svf {
+    /// Returns (low, band, high).
+    pub fn run(&mut self, x: f32, hz: f32, q: f32, rate: f32) -> (f32, f32, f32) {
+        let g = (std::f32::consts::PI * (hz / rate).min(0.45)).tan();
+        let k = 1.0 / q;
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let v3 = x - self.b;
+        let v1 = a1 * self.a + g * a1 * v3;
+        let v2 = self.b + g * a1 * self.a + g * g * a1 * v3;
+        self.a = 2.0 * v1 - self.a;
+        self.b = 2.0 * v2 - self.b;
+        (v2, v1 * k, x - k * v1 - v2)
+    }
+}
+
+/// Wind over rough ground: two bands of noise that wander.
+struct Wind {
+    low: Svf,
+    high: Svf,
+    gust: f32,
+    gust_to: f32,
+    left: f32,
+    hz: f32,
+    rng: Rng,
+}
+impl Wind {
+    fn new(seed: u32) -> Wind {
+        Wind { low: Svf::default(), high: Svf::default(), gust: 0.4, gust_to: 0.6, left: 1.0, hz: 320.0, rng: Rng::new(seed) }
+    }
+    fn next(&mut self, amount: f32, rate: f32) -> f32 {
+        self.left -= 1.0 / rate;
+        if self.left <= 0.0 {
+            self.left = self.rng.range(1.2, 4.5);
+            self.gust_to = self.rng.f().powf(1.6);
+        }
+        self.gust += (self.gust_to - self.gust) * (0.7 / rate);
+        let g = 0.25 + 0.75 * self.gust;
+        self.hz += (190.0 + 420.0 * self.gust * amount.max(0.3) - self.hz) * (1.1 / rate);
+        let n = self.rng.s();
+        let body = self.low.run(n, self.hz, 0.9, rate).1;
+        let whistle = self.high.run(n, self.hz * 3.3 + 160.0, 5.0, rate).1;
+        (body * 0.58 * g + whistle * 0.055 * g * g) * amount
+    }
+}
+
+/// A fire: a low mutter, and wood giving way.
+struct Fire {
+    hum: Svf,
+    pops: [(f32, f32, Svf); 3],
+    flicker: f32,
+    rng: Rng,
+}
+impl Fire {
+    fn next(&mut self, rate: f32) -> f32 {
+        self.flicker += (self.rng.s() - self.flicker * 0.02) * (14.0 / rate);
+        let n = self.rng.s();
+        let hum = self.hum.run(n, 210.0, 0.8, rate).0 * (0.55 + 0.45 * (self.flicker * 3.0).tanh());
+        let mut out = hum * 0.55;
+        for p in &mut self.pops {
+            if p.0 < 0.0005 && self.rng.f() < 3.4 / rate {
+                *p = (self.rng.f().powi(3) * 0.9 + 0.06, self.rng.range(900.0, 4200.0), Svf::default());
+            }
+            let e = p.0;
+            p.0 *= 1.0 - 210.0 / rate;
+            out += p.2.run(n * e, p.1, 3.0, rate).1 * 2.4;
+        }
+        out
+    }
+}
+
+/// Echo: eight delay lines feeding one another.
+struct Hall {
+    line: Vec<Vec<f32>>,
+    at: [usize; 8],
+    damp: [f32; 8],
+}
+impl Hall {
+    fn new(rate: f32) -> Hall {
+        let ms = [31.7f32, 37.9, 43.3, 53.1, 61.7, 71.9, 83.3, 97.1];
+        Hall { line: ms.iter().map(|m| vec![0.0; (m * 0.001 * rate) as usize + 1]).collect(), at: [0; 8], damp: [0.0; 8] }
+    }
+    fn next(&mut self, x: f32, echo: f32, rate: f32) -> (f32, f32) {
+        // Seconds for the echo to die away.
+        let secs = 0.25 + 4.2 * echo * echo;
+        let mut v = [0.0f32; 8];
+        let mut sum = 0.0;
+        for i in 0..8 {
+            v[i] = self.line[i][self.at[i]];
+            sum += v[i];
+        }
+        let bright = 0.62 - 0.27 * echo;
+        for i in 0..8 {
+            let n = self.line[i].len();
+            let fb = 10f32.powf(-3.0 * n as f32 / rate / secs);
+            // Householder mixing keeps every line equally loud.
+            let y = (v[i] - sum * 0.25) * fb;
+            self.damp[i] += (y - self.damp[i]) * bright;
+            self.line[i][self.at[i]] = x * 0.35 + self.damp[i] + 1e-20;
+            self.at[i] = (self.at[i] + 1) % n;
+        }
+        ((v[0] - v[2] + v[4] - v[6]) * 0.5, (v[1] - v[3] + v[5] - v[7]) * 0.5)
+    }
+}
+
+impl Mixer {
+    pub fn new(rate: u32) -> Mixer {
+        let r = rate as f32;
+        Mixer {
+            rate: r,
+            bank: Bank::new(r),
+            voices: Vec::with_capacity(64),
+            scene: Scene::default(),
+            now: Scene { volume: 0.0, ..Scene::default() },
+            rng: Rng::new(77),
+            wind: [Wind::new(5), Wind::new(91)],
+            fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
+            hall: Hall::new(r),
+            duck: 1.0,
+            settle_in: 22.0,
+            ring_in: 55.0,
+            last: usize::MAX,
+        }
+    }
+
+    pub fn send(&mut self, m: Msg) {
+        match m {
+            Msg::Scene(s) => self.scene = s,
+            Msg::Play(c, at) => self.play(c, at),
+        }
+    }
+
+    fn play(&mut self, c: Cue, at: At) {
+        if at.gain < 0.002 || self.voices.len() >= 48 {
+            return;
+        }
+        let r = self.bank.find(c);
+        // Never the same recording twice running.
+        let mut clip = r.0 + (self.rng.f() * r.1 as f32) as usize % r.1;
+        if clip == self.last && r.1 > 1 {
+            clip = r.0 + (clip - r.0 + 1) % r.1;
+        }
+        self.last = clip;
+        let (pitch, level) = match c {
+            Cue::Bell(hz) => (hz / synth::BELL_HZ, 1.0),
+            Cue::Step(_) | Cue::Land(_) | Cue::Knock(_) => (self.rng.range(0.93, 1.08), self.rng.range(0.85, 1.0)),
+            Cue::Tick => (1.0, 1.0),
+            _ => (self.rng.range(0.96, 1.05), 1.0),
+        };
+        let g = at.gain * level;
+        let a = (at.pan.clamp(-1.0, 1.0) * 0.8 + 1.0) * std::f32::consts::FRAC_PI_4;
+        let hz = 16000.0 * (0.03f32).powf(at.dull.clamp(0.0, 1.0));
+        self.voices.push(Voice {
+            clip,
+            pos: 0.0,
+            rate: pitch as f64,
+            left: g * a.cos() * 1.2,
+            right: g * a.sin() * 1.2,
+            k: 1.0 - (-std::f32::consts::TAU * hz / self.rate).exp(),
+            z: 0.0,
+            send: match c {
+                Cue::Tick => 0.0,
+                Cue::Bell(_) | Cue::Ring | Cue::Settle => 1.0,
+                _ => 0.55 + 0.45 * at.dull,
+            },
+        });
+    }
+
+    /// Fill a buffer with left, right, left, right...
+    pub fn render(&mut self, out: &mut [f32]) {
+        let dt = 1.0 / self.rate;
+        for f in out.chunks_exact_mut(2) {
+            let (n, s) = (&mut self.now, &self.scene);
+            let k = dt * 2.2;
+            n.wind += (s.wind - n.wind) * k;
+            n.echo += (s.echo - n.echo) * k;
+            n.fire += (s.fire - n.fire) * k * 2.0;
+            n.fire_pan += (s.fire_pan - n.fire_pan) * k * 3.0;
+            n.volume += (s.volume - n.volume) * dt * 12.0;
+            self.duck += (if s.paused { 0.12 } else { 1.0 } - self.duck) * dt * 7.0;
+            let now = *n;
+
+            let mut l = self.wind[0].next(now.wind, self.rate);
+            let mut r = self.wind[1].next(now.wind, self.rate);
+            // Most of the wind is the same in both ears.
+            let m = (l + r) * 0.5;
+            (l, r) = (m + (l - m) * 0.7, m + (r - m) * 0.7);
+            let mut echo = 0.0;
+            if now.fire > 1e-4 {
+                let x = self.fire.next(self.rate) * now.fire;
+                l += x * (1.0 - now.fire_pan * 0.6) * 0.8;
+                r += x * (1.0 + now.fire_pan * 0.6) * 0.8;
+                echo += x * 0.3;
+            }
+            for v in &mut self.voices {
+                let c = &self.bank.clips[v.clip];
+                let i = v.pos as usize;
+                let t = (v.pos - i as f64) as f32;
+                let a = c.get(i).copied().unwrap_or(0.0);
+                let b = c.get(i + 1).copied().unwrap_or(0.0);
+                v.z += (a + (b - a) * t - v.z) * v.k;
+                v.pos += v.rate;
+                l += v.z * v.left;
+                r += v.z * v.right;
+                echo += v.z * (v.left + v.right) * 0.5 * v.send;
+            }
+            let (a, b) = self.hall.next(echo, now.echo, self.rate);
+            let wet = 0.10 + 0.75 * now.echo;
+            l += a * wet;
+            r += b * wet;
+            let g = now.volume * now.volume * self.duck * 1.15;
+            f[0] = soft(l * g);
+            f[1] = soft(r * g);
+        }
+        let bank = &self.bank;
+        self.voices.retain(|v| (v.pos as usize) < bank.clips[v.clip].len());
+
+        if !self.scene.paused {
+            let secs = out.len() as f32 * 0.5 * dt;
+            self.settle_in -= secs;
+            self.ring_in -= secs;
+            if self.settle_in < 0.0 {
+                self.settle_in = self.rng.range(28.0, 80.0);
+                let at = At { gain: self.rng.range(0.10, 0.28) + 0.25 * self.scene.echo, pan: self.rng.s() * 0.8, dull: 0.35 };
+                self.play(Cue::Settle, at);
+            }
+            if self.ring_in < 0.0 {
+                self.ring_in = self.rng.range(70.0, 170.0);
+                let at = At { gain: 0.10, pan: self.rng.s() * 0.6, dull: 0.1 };
+                self.play(Cue::Ring, at);
+            }
+        }
+    }
+
+    pub fn voices(&self) -> usize {
+        self.voices.len()
+    }
+}
+
+/// Straight up to about two thirds, then a soft ceiling just below 1.
+fn soft(x: f32) -> f32 {
+    let a = x.abs();
+    if a < 0.65 {
+        x
+    } else {
+        x.signum() * (0.65 + 0.33 * ((a - 0.65) / 0.33).tanh())
+    }
+}

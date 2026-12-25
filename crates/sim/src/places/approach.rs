@@ -106,6 +106,17 @@ fn cover(x: f32, z: f32, slope: f32) -> [f32; 3] {
     [(grass * (1.0 - rock) * (1.0 - court * 0.8)).clamp(0.0, 1.0), rock, pave * (1.0 - rock)]
 }
 
+fn underfoot(x: f32, z: f32) -> Mat {
+    let [grass, rock, pave] = cover(x, z, 0.0);
+    if pave > 0.45 || rock > 0.5 {
+        Mat::Cobble
+    } else if grass > 0.55 {
+        Mat::Grass
+    } else {
+        Mat::Earth
+    }
+}
+
 struct Site {
     b: AreaBuilder,
     land: Land,
@@ -166,6 +177,7 @@ pub fn build() -> World {
     let mut b = AreaBuilder::new("approach", "The Approach");
     b.a.open_sky = true;
     b.a.floor = -20.0;
+    b.a.underfoot = Some(underfoot);
     b.a.env = Env {
         sun_dir: v3(-0.80, 0.27, 0.54).normalize(),
         sun: v3(1.0, 0.52, 0.22) * 8.0,

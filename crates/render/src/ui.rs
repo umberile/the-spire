@@ -17,6 +17,17 @@ pub struct Ui {
     pub verts: Vec<UiVert>,
     pub w: f32,
     pub h: f32,
+    /// Where every plate and line of words went, so a test can check that
+    /// words stay on their plates.
+    pub marks: Vec<Mark>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Mark {
+    /// Left, top, right, bottom.
+    pub rect: [f32; 4],
+    /// None for a plate.
+    pub text: Option<String>,
 }
 
 pub type Rgba = [f32; 4];
@@ -36,10 +47,11 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { fonts: Fonts::new(), atlas: Atlas::new(2048), verts: vec![], w: 1.0, h: 1.0 }
+        Ui { fonts: Fonts::new(), atlas: Atlas::new(2048), verts: vec![], w: 1.0, h: 1.0, marks: vec![] }
     }
     pub fn begin(&mut self, w: f32, h: f32) {
         self.verts.clear();
+        self.marks.clear();
         (self.w, self.h) = (w, h);
     }
     fn quad(&mut self, p: [f32; 4], uv: [f32; 4], color: Rgba, rect: [f32; 4]) {
@@ -48,6 +60,7 @@ impl Ui {
     }
     /// A plate with rounded corners whose edge fades over `soft` pixels.
     pub fn plate(&mut self, x: f32, y: f32, w: f32, h: f32, corner: f32, soft: f32, color: Rgba) {
+        self.marks.push(Mark { rect: [x, y, x + w, y + h], text: None });
         let (a, b) = (w * 0.5 + soft, h * 0.5 + soft);
         self.quad(
             [x - soft, y - soft, x + w + soft, y + h + soft],
@@ -68,6 +81,7 @@ impl Ui {
             Align::Center => x - w * 0.5,
             Align::Right => x - w,
         };
+        self.marks.push(Mark { rect: [pen, y - px * 0.72, pen + w, y + px * 0.24], text: Some(s.to_string()) });
         let mut prev = None;
         for c in s.chars() {
             if let Some(p) = prev {

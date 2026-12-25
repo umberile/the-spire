@@ -95,7 +95,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for v in rest {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
-        let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO);
+        let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
         f.exposure = f.exposure_at(v.area, v.pos);
