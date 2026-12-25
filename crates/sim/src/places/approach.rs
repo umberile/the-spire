@@ -68,10 +68,17 @@ fn height(u: f32, z: f32) -> f32 {
     };
     // Buttresses and clefts, which only ever make it steeper.
     let sd = if u < 0.0 { 3.0 } else { 8.0 };
-    w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52);
+    w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52) + 2.4 * noise2(p / 12.5, 57);
     let d = a - w;
-    let side = (d * 1.95).max(0.0);
-    let side = crate::sdf::smin(side, lip + (d * 1.95 - lip).max(0.0) * 0.06, 9.0).max(0.0);
+    let run = (d * 1.95).max(0.0);
+    // Beds of rock: a steep face, then a slope still too steep to stand on.
+    let bed = 6.4;
+    let tilt = 2.6 * noise2(v2(z / 41.0, sd), 53) + 0.9 * noise2(p / 7.0, 54);
+    let t = (run + tilt) / bed;
+    let ledges = run + 0.30 * bed / TAU * (t * TAU).sin() * smooth(0.0, 4.0, run);
+    // The crest is broken into crags, never a smooth line.
+    let crag = 6.5 * noise2(p / 13.0, 55).abs() + 3.2 * noise2(p / 5.6, 56);
+    let side = crate::sdf::smin(ledges, lip + crag * smooth(0.0, 8.0, d) + (run - lip).max(0.0) * 0.06, 2.5).max(0.0);
     let back = ((z - 575.0) * 1.95).clamp(0.0, 27.0);
     h += side.max(back);
     // Country beyond, seen but never reached.
@@ -197,7 +204,7 @@ pub fn build() -> World {
         mist_base: 3.0,
         air: 3400.0,
         air_pow: 1.45,
-        shafts: 0.0030,
+        shafts: 0.0011,
         shaft_range: 120.0,
         exposure: 1.45,
         shadow_range: 260.0,
@@ -1204,7 +1211,7 @@ fn wild(s: &mut Site, _w: &mut World) {
     let mut r = Rng::new(909);
     let put = |s: &mut Site, r: &mut Rng, x: f32, z: f32, k: f32| {
         let (t, c) = &trees[r.int(5)];
-        let at = Affine3A::from_scale_rotation_translation(Vec3::splat(k), Quat::from_rotation_y(r.f() * TAU), v3(x, s.land.low(x, z, 0.5 * k) - 0.15, z));
+        let at = Affine3A::from_scale_rotation_translation(Vec3::splat(k), Quat::from_rotation_y(r.f() * TAU), v3(x, s.land.low(x, z, 0.5 * k).min(s.land.low(x, z, 1.15 * k)) - 0.12, z));
         s.b.solid("dead tree", Support::Rests, |g| g.with(at, |g| g.add(t)));
         s.b.ghost("dead branches", Support::Fixed, |g| g.with(at, |g| g.add(c)));
         s.taken.push((x, z, 1.6 * k));

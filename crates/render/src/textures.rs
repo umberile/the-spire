@@ -172,9 +172,12 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
             let strata = ((v * 9.0 + w * 2.4) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
             let r = 1.0 - (fbm(u, v, 5, 5, 72) * 2.0 - 1.0).abs();
             let g = fbm(u, v, 40, 3, 73);
-            let crack = smooth(0.90, 0.985, r);
-            let k = 0.50 + 0.20 * w + 0.12 * strata + 0.14 * g - 0.22 * crack;
-            t([0.96, 0.92, 0.87], k, 0.35 * w + 0.16 * strata + 0.12 * g + 0.25 - 0.3 * crack, 0.93)
+            let crack = smooth(0.95, 0.995, r);
+            // Split into blocks along its beds, each lying at its own depth.
+            let (near, next, id) = cells(u + w * 0.06, v * 2.0 + w * 0.10, 6, 74, 0.95);
+            let joint = smooth(0.10, 0.0, next - near);
+            let k = 0.44 + 0.18 * w + 0.13 * strata + 0.15 * g + 0.16 * (id - 0.5) - 0.07 * crack - 0.10 * joint;
+            t([0.96, 0.92, 0.87], k, 0.30 * w + 0.16 * strata + 0.12 * g + 0.30 * id + 0.12 - 0.12 * crack - 0.16 * joint, 0.93)
         }
         Mat::Wood => {
             // Boards run along u, six to the tile.
@@ -195,7 +198,7 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
             let r = noise(u * 26.0 + w * 5.0, v * 5.0, 26, 92);
             let g = fbm(u, v, 40, 2, 93);
             let e = smooth(0.25, 0.6, r);
-            t([0.92, 0.86, 0.80], 0.30 + 0.34 * e + 0.18 * g, e * 0.8 + g * 0.15, 0.96)
+            t([0.92, 0.86, 0.80], 0.42 + 0.13 * e + 0.18 * g, e * 0.8 + g * 0.15, 0.96)
         }
         Mat::Bronze => {
             let g = fbm(u, v, 6, 5, 101);

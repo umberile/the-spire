@@ -1077,7 +1077,7 @@ mod tests {
         let ids: Vec<&'static str> = words::DOCS.iter().map(|d| d.id).collect();
         g.sim.as_mut().unwrap().journal = ids.iter().map(|s| s.to_string()).collect();
         let mut ui = Ui::new();
-        for size in [(1920, 1080), (1280, 720), (800, 600), (2560, 1080), (1024, 1366), (3840, 2160)] {
+        for size in [(1920, 1080), (1280, 720), (640, 400), (800, 600), (2560, 1080), (1024, 1366), (3840, 2160)] {
             for text in [0.8, 1.0, 1.6] {
                 g.size = size;
                 g.set.text = text;
@@ -1144,7 +1144,7 @@ mod tests {
                 }
             }
             for s in all {
-                for size in [(1280, 720), (800, 600)] {
+                for size in [(1280, 720), (640, 400)] {
                     g.size = size;
                     g.set.text = 1.6;
                     g.say(&s);

@@ -367,16 +367,22 @@ impl ApplicationHandler for App {
         if self.game.set.monitor >= self.game.monitors.len() {
             self.game.set.monitor = 0;
         }
+        // As large as 1280 x 720, or as the screen comfortably allows.
+        let want = LogicalSize::<f64>::new(1280.0, 720.0);
+        let want = self.monitor(el).map_or(want, |m| {
+            let s: LogicalSize<f64> = m.size().to_logical(m.scale_factor());
+            LogicalSize::new(want.width.min(s.width * 0.9), want.height.min(s.height * 0.85))
+        });
         let at = Window::default_attributes()
             .with_title("The Spire")
-            .with_inner_size(LogicalSize::new(1280.0, 720.0))
-            .with_min_inner_size(LogicalSize::new(640.0, 400.0))
+            .with_inner_size(want)
+            .with_min_inner_size(LogicalSize::new(480.0, 300.0))
             .with_window_icon(icon())
             .with_visible(false)
             .with_fullscreen(self.fullscreen(el));
         match el.create_window(at) {
             Ok(w) => {
-                self.windowed.0 = LogicalSize::new(1280.0, 720.0).to_physical(w.scale_factor());
+                self.windowed.0 = want.to_physical(w.scale_factor());
                 self.window = Some(Arc::new(w));
                 self.build_screen(el);
             }

@@ -186,6 +186,22 @@ struct GpuArea {
     gate_sun: Vec<f32>,
 }
 
+/// A far slice of sun shadow, drawn once and kept until the traveller has
+/// walked out of the middle of it.
+#[derive(Clone, Copy)]
+struct Kept {
+    area: usize,
+    /// Where the eye was, and how far it may stray.
+    at: Vec3,
+    slack: f32,
+    reach: f32,
+    vp: Mat4,
+    texel: f32,
+    /// Movable things as they lay.
+    things: u32,
+    drawn: u32,
+}
+
 struct GpuWorld {
     areas: Vec<GpuArea>,
     meshes: Vec<GpuMesh>,
@@ -262,6 +278,11 @@ pub struct Renderer {
     albedo: TextureView,
     surface: TextureView,
     noise: TextureView,
+    kept: [[Option<Kept>; 2]; 2],
+    /// The flame each page of the lamp shadow map was drawn for: place,
+    /// position, and how the movable things near it lay.
+    lamps: [Option<(usize, Vec3, u32)>; POINT_SHADOWS],
+    frame: u32,
     sun_map: Texture,
     sun_view: TextureView,
     point_map: Texture,
@@ -709,6 +730,9 @@ impl Renderer {
             albedo: arr(&ta),
             surface: arr(&ts),
             noise: tn.create_view(&Default::default()),
+            kept: Default::default(),
+            lamps: [None; POINT_SHADOWS],
+            frame: 0,
             sun_map: sun_tex,
             sun_view,
             point_map,
@@ -748,6 +772,7 @@ impl Renderer {
         }
         if q.shadow != self.quality.shadow {
             (self.sun_map, self.sun_view) = sun_map(&self.gpu, q.shadow);
+            self.kept = Default::default();
             self.bind = None;
         }
         self.quality = q;
@@ -770,6 +795,8 @@ impl Renderer {
 
     /// Send a whole world to the graphics card.
     pub fn set_world(&mut self, w: &World) {
+        self.kept = Default::default();
+        self.lamps = [None; POINT_SHADOWS];
         let mut bytes = 0u64;
         let fonts = Fonts::new();
         let mut atlas = Atlas::new(2048);
@@ -781,7 +808,7 @@ impl Renderer {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
-                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(40.0, 90.0, 40.0) };
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
                     cells.entry((p.far, !p.far, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
@@ -1096,6 +1123,9 @@ impl Renderer {
         // Sun shadows for the first two places that have a sun.
         let mut slots: Vec<ViewU> = vec![];
         let mut sun_sets: Vec<(usize, [Mat4; 4], Vec4, Vec4)> = vec![];
+        self.frame = self.frame.wrapping_add(1);
+        // Which slices of the shadow map must be drawn again.
+        let mut stale = [[true; 4]; 2];
         for v in views.iter_mut() {
             let env = &w.areas[v.area].env;
             if env.sun == Vec3::ZERO || env.sun_dir.y <= 0.0 {
@@ -1106,7 +1136,34 @@ impl Renderer {
                 v.shadow = sun_sets.len() as i32 * 4;
                 let r = env.shadow_range;
                 let splits = Vec4::new((r * 0.045).max(3.5), (r * 0.15).max(12.0), r * 0.42, r);
-                let (m, texel) = cascades(&v.cam, tx, ty, splits, env.sun_dir, self.quality.shadow);
+                let (mut m, mut texel) = cascades(&v.cam, tx, ty, splits, env.sun_dir, self.quality.shadow);
+                let si = sun_sets.len();
+                let mut busy = false;
+                for i in [2usize, 3] {
+                    // Wide enough for every way the eye could turn.
+                    let need = splits[i] * (1.0 + tx * tx + ty * ty).sqrt();
+                    let slack = (need * 0.06).max(2.0);
+                    // Things close by are in the near slices; things far off are too small to see.
+                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.0 == v.area && t.1.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
+                        let q = (t.1.p * 40.0).round().as_ivec3();
+                        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
+                    }) };
+                    let old = self.kept[si][i - 2];
+                    let fits = old.is_some_and(|k| k.area == v.area && k.reach == need && k.at.distance(v.cam.p) < k.slack);
+                    let tired = old.is_some_and(|k| k.things != things && self.frame.wrapping_sub(k.drawn) > 4);
+                    // Look ahead a little so that both never fall due at once.
+                    let soon = old.is_some_and(|k| k.at.distance(v.cam.p) > k.slack * 0.7) && !busy;
+                    if !fits || tired || soon {
+                        let (vp, t) = slice(v.cam.p, need + slack, env.sun_dir, self.quality.shadow);
+                        self.kept[si][i - 2] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame });
+                        busy = true;
+                    } else {
+                        stale[si][i] = false;
+                    }
+                    let k = self.kept[si][i - 2].unwrap();
+                    m[i] = k.vp;
+                    texel[i] = k.texel;
+                }
                 sun_sets.push((v.area, m, splits, texel));
             }
         }
@@ -1131,12 +1188,41 @@ impl Renderer {
                     .filter(|v| v.area == l.area && sees(&v.planes, l.pos - l.radius, l.pos + l.radius))
                     .map(|v| v.cam.p.distance(l.pos))
                     .min_by(f32::total_cmp)
+                    // Further off, nobody can tell.
+                    .filter(|d| *d < l.radius * 4.0 + 8.0)
                     .map(|d| (d, i))
             })
             .collect();
         casters.sort_by(|a, b| a.0.total_cmp(&b.0));
         casters.truncate(POINT_SHADOWS);
-        let cube_of = |i: usize| casters.iter().position(|c| c.1 == i).map_or(-1.0, |v| v as f32);
+        // Each keeps its own page of the map for as long as it can, and the page
+        // is only drawn again when the flame or something near it has moved.
+        let mut pages: [Option<usize>; POINT_SHADOWS] = [None; POINT_SHADOWS];
+        let mut new = vec![];
+        for (_, i) in &casters {
+            let l = &f.lights[*i];
+            match (0..POINT_SHADOWS).find(|p| pages[*p].is_none() && self.lamps[*p].is_some_and(|k| k.0 == l.area && k.1 == l.pos)) {
+                Some(p) => pages[p] = Some(*i),
+                None => new.push(*i),
+            }
+        }
+        for i in new {
+            let p = (0..POINT_SHADOWS).filter(|p| pages[*p].is_none()).min_by_key(|p| self.lamps[*p].is_some()).unwrap();
+            pages[p] = Some(i);
+            self.lamps[p] = None;
+        }
+        let mut redraw = [false; POINT_SHADOWS];
+        for (p, i) in pages.iter().enumerate() {
+            let Some(l) = i.map(|i| &f.lights[i]) else { continue };
+            let near = f.things.iter().filter(|t| t.0 == l.area && t.1.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
+                let (q, r) = ((t.1.p * 200.0).round().as_ivec3(), (t.1.q.xyz() * 200.0).round().as_ivec3());
+                h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22) as u32)
+            });
+            let now = Some((l.area, l.pos, near));
+            redraw[p] = self.lamps[p] != now;
+            self.lamps[p] = now;
+        }
+        let cube_of = |i: usize| pages.iter().position(|c| *c == Some(i)).map_or(-1.0, |v| v as f32);
 
         // Per-view tables: doorways, lights, light grid, glows.
         let mut lights: Vec<LightU> = vec![];
@@ -1318,6 +1404,9 @@ impl Renderer {
         let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>)> = vec![];
         for (si, (area, m, _, _)) in sun_sets.iter().enumerate() {
             for (k, vp) in m.iter().enumerate() {
+                if !stale[si][k] {
+                    continue;
+                }
                 let mut u = slots[views.iter().position(|v| v.shadow == si as i32 * 4).unwrap()];
                 u.vp = *vp;
                 let view = self.sun_map.create_view(&TextureViewDescriptor {
@@ -1330,8 +1419,8 @@ impl Renderer {
                 slots.push(u);
             }
         }
-        for (ci, (_, li)) in casters.iter().enumerate() {
-            let l = &f.lights[*li];
+        for (ci, li) in pages.iter().enumerate() {
+            let Some(l) = li.filter(|_| redraw[ci]).map(|i| &f.lights[i]) else { continue };
             for (fi, (d, up)) in [
                 (Vec3::X, Vec3::Y),
                 (Vec3::NEG_X, Vec3::Y),
@@ -1781,37 +1870,39 @@ fn screen_box(cam: &Iso, tx: f32, ty: f32, c: &[Vec3; 4], w: u32, h: u32, within
     [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
 }
 
-fn cascades(cam: &Iso, tx: f32, ty: f32, splits: Vec4, sun: Vec3, res: u32) -> ([Mat4; 4], Vec4) {
-    let mut out = [Mat4::IDENTITY; 4];
-    let mut texel = Vec4::ZERO;
+/// The sun's view of a ball of the world.
+fn slice(c: Vec3, r: f32, sun: Vec3, res: u32) -> (Mat4, f32) {
     let up = if sun.y.abs() > 0.98 { Vec3::X } else { Vec3::Y };
     let side = (-sun).cross(up).normalize();
     let view = axes(side, side.cross(-sun), sun, Vec3::ZERO);
+    let t = 2.0 * r / res as f32;
+    let mut l = view.transform_point3(c);
+    // Whole texels only, or shadow edges would crawl as you walk.
+    l.x = (l.x / t).round() * t;
+    l.y = (l.y / t).round() * t;
+    let back = (r * 3.0).max(420.0);
+    let proj = Mat4::from_cols(
+        Vec4::new(1.0 / r, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, 1.0 / r, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, -1.0 / (back + r), 0.0),
+        Vec4::new(-l.x / r, -l.y / r, (l.z + back) / (back + r), 1.0),
+    );
+    (proj * view, t)
+}
+
+/// The two near slices, which follow the eye closely.
+fn cascades(cam: &Iso, tx: f32, ty: f32, splits: Vec4, sun: Vec3, res: u32) -> ([Mat4; 4], Vec4) {
+    let mut out = [Mat4::IDENTITY; 4];
+    let mut texel = Vec4::ZERO;
     let mut near = 0.05;
-    for i in 0..4 {
+    for i in 0..2 {
         let far = splits[i];
         // Smallest ball round this slice of what the eye can see: it doesn't
         // change size as you turn, so shadow edges stay put.
         let k2 = tx * tx + ty * ty;
-        let mut z = 0.5 * (near + far) * (1.0 + k2);
-        if z > far {
-            z = far;
-        }
+        let z = (0.5 * (near + far) * (1.0 + k2)).min(far);
         let r = ((far - z).powi(2) + far * far * k2).sqrt().max(((z - near).powi(2) + near * near * k2).sqrt());
-        let c = cam.p + cam.q * Vec3::new(0.0, 0.0, -z);
-        let t = 2.0 * r / res as f32;
-        let mut l = view.transform_point3(c);
-        l.x = (l.x / t).round() * t;
-        l.y = (l.y / t).round() * t;
-        let back = (r * 3.0).max(420.0);
-        let proj = Mat4::from_cols(
-            Vec4::new(1.0 / r, 0.0, 0.0, 0.0),
-            Vec4::new(0.0, 1.0 / r, 0.0, 0.0),
-            Vec4::new(0.0, 0.0, -1.0 / (back + r), 0.0),
-            Vec4::new(-l.x / r, -l.y / r, (l.z + back) / (back + r), 1.0),
-        );
-        out[i] = proj * view;
-        texel[i] = t;
+        (out[i], texel[i]) = slice(cam.p + cam.q * Vec3::new(0.0, 0.0, -z), r, sun, res);
         near = far;
     }
     (out, texel)

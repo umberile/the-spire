@@ -73,7 +73,7 @@ fn ease(age: f32, left: f32) -> f32 {
 
 pub fn draw(g: &mut Game, ui: &mut Ui) {
     let (w, h) = (g.size.0 as f32, g.size.1 as f32);
-    let unit = (h / 1080.0).min(w / 1500.0);
+    let unit = (h / 1080.0).min(w / 1500.0).max(0.5);
     let mut p = Pen { ui, w, h, s: unit * g.set.text, dark: g.set.plates };
     g.hot.clear();
     match g.pages.last().cloned() {
@@ -229,7 +229,12 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let lh = px * 1.42;
     let x = if first { (p.w * 0.07).min(p.w - pw - 4.0).max(2.0) } else { (p.w - pw) * 0.5 };
     let y = if first { ((p.h - ph) * 0.62).max(2.0) } else { (p.h - ph) * 0.5 };
-    p.plate(x, y, pw, ph, if first { 0.72 } else { 1.0 });
+    if first {
+        let soft = px * 4.5;
+        p.ui.plate(x, y, pw, ph, px * 3.0, soft, [0.006, 0.006, 0.008, p.dark * 0.80]);
+    } else {
+        p.plate(x, y, pw, ph, 1.0);
+    }
     let left = x + px * 1.2;
     let right = x + pw - px * 1.2;
     let mut at = y + px * 0.7 + head * 0.85;

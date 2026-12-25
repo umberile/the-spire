@@ -110,7 +110,7 @@ mod tests {
         for t in g.mesh.idx.chunks_exact(3) {
             let v = [0, 1, 2].map(|i| g.mesh.verts[t[i] as usize].p());
             assert!((v[1] - v[0]).cross(v[2] - v[0]).y > 0.0);
-            let m = (v[0] * 0.5 + v[1] * 0.3 + v[2] * 0.2);
+            let m = v[0] * 0.5 + v[1] * 0.3 + v[2] * 0.2;
             assert!((l.at(m.x, m.z) - m.y).abs() < 1e-3, "{m} {}", l.at(m.x, m.z));
         }
     }
