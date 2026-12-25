@@ -602,6 +602,9 @@ impl Geo {
                 let (a, b) = (clip(w[0]), clip(w[1]));
                 let (a, b) = (v2(a.x + o.x, a.y), v2(b.x + o.x, b.y));
                 let (ta, tb) = (top(a.x + 1e-4), top(b.x - 1e-4));
+                if a.y >= ta - 1e-3 && b.y >= tb - 1e-3 {
+                    continue; // broken away down into the opening
+                }
                 strip(self, a, b, ta, tb);
                 self.quad(v3(a.x, ta, h), v3(b.x, tb, h), v3(b.x, tb, -h), v3(a.x, ta, -h));
                 // Underside of the arch.

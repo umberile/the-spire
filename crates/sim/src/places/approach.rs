@@ -36,7 +36,7 @@ fn grade(z: f32) -> f32 {
 }
 
 /// Half-width of the valley floor. `u` only says which side.
-fn width(u: f32, z: f32) -> f32 {
+pub fn width(u: f32, z: f32) -> f32 {
     let side = if u < 0.0 { 11 } else { 23 };
     let open = 74.0 + 13.0 * noise2(v2(z / 47.0, 0.0), side);
     let w = mix(open, 13.0 + 2.0 * noise2(v2(z / 13.0, 5.0), side), smooth(438.0, 536.0, z));
@@ -68,7 +68,7 @@ fn height(u: f32, z: f32) -> f32 {
     };
     // Buttresses and clefts, which only ever make it steeper.
     let sd = if u < 0.0 { 3.0 } else { 8.0 };
-    w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52) + 0.05 * (a - w).clamp(0.0, 40.0) * noise2(v2(z / 5.0, a / 9.0), 53) * 2.0;
+    w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52);
     let d = a - w;
     let side = (d * 1.95).max(0.0);
     let side = crate::sdf::smin(side, lip + (d * 1.95 - lip).max(0.0) * 0.06, 9.0).max(0.0);
@@ -280,7 +280,7 @@ fn the_front(s: &mut Site) {
             });
         });
     }
-    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 27.0, 62.0, false, STONE)));
+    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 32.0, 62.0, false, STONE)));
     b.solid("porch", Support::Rests, |g| g.at(sill, |g| front::porch(g, STONE)));
     // Walls either side, running into the rock.
     for x in [-1.0f32, 1.0] {
@@ -310,7 +310,12 @@ fn the_front(s: &mut Site) {
     // The tower. Its foot is solid; the rest is only ever looked at.
     let ts = tower::tiers(62.0);
     let mid = v3(0.0, DOOR_Y, -103.0);
-    b.solid("foot of the spire", Support::Rests, |g| g.at(mid - v3(0.0, 6.0, 0.0), |g| g.mat(Mat::Ashlar, STONE).at(v3(0.0, 6.0, 0.0), |g| tower::tier(g, &ts[0], 0, true))));
+    b.solid("foot of the spire", Support::Rests, |g| {
+        g.mat(Mat::Ashlar, STONE);
+        g.at(mid, |g| tower::tier(g, &ts[0], 0, true));
+        // What it all stands on, out of sight.
+        g.boxy(v3(-118.0, PAD - 24.0, mid.z - 118.0), v3(118.0, DOOR_Y, -5.5));
+    });
     let far = b.ghost("the spire", Support::Floats, |g| {
         g.at(mid, |g| {
             for (i, t) in ts.iter().enumerate().skip(1) {
@@ -490,7 +495,7 @@ fn pass_and_road(s: &mut Site) {
         }
     }
     // A cart that got this far.
-    s.stand("cart", 5.6, 420.0, 0.5, 1.2, 0.05, |g| {
+    s.stand("cart", 5.6, 420.0, 0.5, 2.2, 0.10, |g| {
         let wood = [0.38, 0.30, 0.23];
         g.place(v3(0.0, 0.62, 0.0), Quat::from_rotation_z(-0.22), |g| {
             g.mat(Mat::Wood, wood);
@@ -505,8 +510,8 @@ fn pass_and_road(s: &mut Site) {
             }
             wheel(g, v3(-0.95, -0.03, 0.0), Quat::from_rotation_z(FRAC_PI_2));
         });
-        wheel(g, v3(1.35, 0.10, 0.5), Quat::from_rotation_z(0.16));
     });
+    s.stand("cart wheel", 7.3, 419.2, 0.0, 0.6, 0.06, |g| wheel(g, v3(0.0, 0.10, 0.0), Quat::IDENTITY));
 }
 
 fn wheel(g: &mut Geo, at: Vec3, q: Quat) {

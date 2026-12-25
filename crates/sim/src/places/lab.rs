@@ -201,7 +201,7 @@ pub fn build() -> World {
     });
 
     // A quiet corner on the ceiling.
-    b.solid("ceiling table", Support::Rests, |g| {
+    b.solid("ceiling table", Support::Hangs, |g| {
         g.place(v3(2.4, H, 2.6), Quat::from_rotation_x(PI), |g| {
             props::table(g, 1.3, 0.7, 0.76);
             g.at(v3(0.35, 0.76, 0.0), |g| {

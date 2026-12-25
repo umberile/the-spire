@@ -145,11 +145,50 @@ pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn 
             }
         }
     }
-    mesh
+    drop_crumbs(mesh)
 }
 
 /// Sculpt directly into a builder.
 pub fn sculpt_into(g: &mut Geo, lo: Vec3, hi: Vec3, cell: f32, f: &(dyn Fn(Vec3) -> f32 + Sync)) {
     let m = sculpt(lo, hi, cell, g.mat, g.tint, f);
     g.add(&m);
+}
+
+/// Cutting and roughening can leave crumbs hanging in the air. Keep only the
+/// parts that are a fair size next to the largest.
+fn drop_crumbs(mesh: Mesh) -> Mesh {
+    let mut root: Vec<u32> = (0..mesh.verts.len() as u32).collect();
+    fn find(r: &mut [u32], mut i: u32) -> u32 {
+        while r[i as usize] != i {
+            r[i as usize] = r[r[i as usize] as usize];
+            i = r[i as usize];
+        }
+        i
+    }
+    for t in mesh.idx.chunks_exact(3) {
+        for k in 1..3 {
+            let (a, b) = (find(&mut root, t[0]), find(&mut root, t[k]));
+            root[a as usize] = b;
+        }
+    }
+    let mut size = vec![0u32; mesh.verts.len()];
+    for t in mesh.idx.chunks_exact(3) {
+        size[find(&mut root, t[0]) as usize] += 1;
+    }
+    let big = size.iter().copied().max().unwrap_or(0);
+    let mut out = Mesh::default();
+    let mut to = vec![u32::MAX; mesh.verts.len()];
+    for t in mesh.idx.chunks_exact(3) {
+        if size[find(&mut root, t[0]) as usize] * 12 < big {
+            continue;
+        }
+        for &i in t {
+            if to[i as usize] == u32::MAX {
+                to[i as usize] = out.verts.len() as u32;
+                out.verts.push(mesh.verts[i as usize]);
+            }
+            out.idx.push(to[i as usize]);
+        }
+    }
+    out
 }

@@ -113,11 +113,11 @@ pub fn tier(g: &mut Geo, t: &Tier, i: usize, skip: bool) {
                 continue;
             }
             g.turn(ang, |g| {
-                g.at(v3(0.0, y, t.r + r * 0.7), |g| {
+                g.at(v3(0.0, y, t.r + r * 0.25), |g| {
                     g.mat(Mat::Ashlar, times(STONE, 0.9));
                     g.lathe(&[v2(0.0, -r * 2.6), v2(r * 0.35, -r * 2.0), v2(r, 0.0), v2(r, tall), v2(r * 1.16, tall + 0.4), v2(r * 1.16, tall + 1.8)], 10);
                     g.mat(Mat::Slate, [0.26, 0.27, 0.30]);
-                    g.lathe(&[v2(r * 1.3, tall + 1.6), v2(r * 0.55, tall + r * 2.6), v2(0.0, tall + r * 5.6)], 10);
+                    g.lathe(&[v2(r * 0.9, tall + 1.2), v2(r * 1.3, tall + 1.2), v2(r * 0.55, tall + r * 2.6), v2(0.0, tall + r * 5.6)], 10);
                     g.mat(Mat::Wax, DARK);
                     for k in 0..3 {
                         let q = tall * (0.2 + 0.27 * k as f32);
@@ -237,7 +237,11 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
         if detail < 2 {
             g.mat(Mat::Carved, stone);
             let (y, s) = (h * b, d * 0.30);
-            g.quad(v3(-ww, y, dd), v3(ww, y, dd), v3(ww, y + s * 1.6, dd - s), v3(-ww, y + s * 1.6, dd - s));
+            let t = y + s * 1.6;
+            g.quad(v3(-ww, y, dd), v3(ww, y, dd), v3(ww, t, dd - s), v3(-ww, t, dd - s));
+            g.quad(v3(ww, y, dd - s), v3(-ww, y, dd - s), v3(-ww, t, dd - s), v3(ww, t, dd - s));
+            g.tri(v3(ww, y, dd), v3(ww, y, dd - s), v3(ww, t, dd - s));
+            g.tri(v3(-ww, y, dd - s), v3(-ww, y, dd), v3(-ww, t, dd - s));
             g.boxy(v3(-ww - 0.5, y - 1.2, dd - 2.0), v3(ww + 0.5, y, dd + 0.5));
             g.mat(Mat::Ashlar, times(stone, 0.97));
         }
