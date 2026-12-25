@@ -1,0 +1,213 @@
+struct Zone { c: vec4f, h: vec4f, p: vec4f, fill: vec4f }
+struct Gate { r: vec4f, u: vec4f, n: vec4f, o: vec4f, sun_dir: vec4f, sun_col: vec4f }
+struct View {
+    vp: mat4x4f,
+    cam: vec4f,        // position, time
+    right: vec4f,      // camera axes; w: tan of half the field of view
+    up: vec4f,
+    back: vec4f,       // w: near plane
+    clip: vec4f,       // keep points on the positive side
+    sun_dir: vec4f,    // w: strength of visible beams
+    sun_col: vec4f,    // w: first shadow layer, or -1
+    zenith: vec4f,     // w: cloud cover
+    horizon: vec4f,    // w: weathering
+    glow: vec4f,       // w: wind
+    ground: vec4f,     // w: 1 when there is a sky
+    cloud_lit: vec4f,  // w: how far beams are traced
+    cloud_dark: vec4f, // w: height of the mist's floor
+    amb_up: vec4f,
+    amb_down: vec4f,
+    mist: vec4f,       // w: density
+    air: vec4f,        // mist height, air distance, air power, motes
+    casc: array<mat4x4f, 4>,
+    splits: vec4f,
+    texel: vec4f,
+    zones: array<Zone, 8>,
+    gates: array<Gate, 4>,
+    counts: vec4u,     // zones, gates, first light, first cluster
+    screen: vec4f,     // width, height, beam steps, shadow map size
+}
+struct Light { pos: vec4f, col: vec4f, gate: vec4f }
+
+@group(0) @binding(0) var<uniform> V: View;
+@group(0) @binding(1) var<storage, read> lights: array<Light>;
+@group(0) @binding(2) var<storage, read> clusters: array<u32>;
+@group(0) @binding(3) var sun_map: texture_depth_2d_array;
+@group(0) @binding(4) var point_map: texture_depth_cube_array;
+@group(0) @binding(5) var samp_cmp: sampler_comparison;
+@group(0) @binding(6) var samp: sampler;
+@group(0) @binding(7) var tex_albedo: texture_2d_array<f32>;
+@group(0) @binding(8) var tex_surface: texture_2d_array<f32>;
+@group(0) @binding(9) var tex_noise: texture_2d<f32>;
+@group(0) @binding(10) var tex_glyph: texture_2d<f32>;
+@group(0) @binding(11) var samp_clamp: sampler;
+
+const PI = 3.14159265;
+const CX = 16u; const CY = 9u; const CZ = 24u;
+
+fn sq(x: f32) -> f32 { return x * x; }
+fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))); }
+fn hash21(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.547); }
+
+fn cloud_density(q: vec2f) -> f32 {
+    let t = V.cam.w * V.glow.w * 0.0009;
+    let a = textureSampleLevel(tex_noise, samp, q * 0.021 + vec2f(t, t * 0.4), 0.0).r;
+    let b = textureSampleLevel(tex_noise, samp, q * 0.067 + vec2f(t * 1.8, -t) + a * 0.11, 0.0).g;
+    let c = textureSampleLevel(tex_noise, samp, q * 0.19 + vec2f(-t * 1.4, t * 2.2) + b * 0.09, 0.0).b;
+    let d = textureSampleLevel(tex_noise, samp, q * 0.53 + b * 0.05, 0.0).a;
+    return a * 0.52 + b * 0.27 + c * 0.14 + d * 0.07;
+}
+
+/// The sky in a direction, without mist. Distant things fade to exactly this.
+fn sky(d: vec3f) -> vec3f {
+    let y = d.y;
+    let up = clamp(y, 0.0, 1.0);
+    let s = max(dot(d, V.sun_dir.xyz), 0.0);
+    var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
+    // The low light gathers along the horizon beneath the sun.
+    let flat_d = normalize(vec2f(d.x, d.z) + vec2f(1e-5));
+    let flat_s = normalize(vec2f(V.sun_dir.x, V.sun_dir.z) + vec2f(1e-5));
+    let side = max(dot(flat_d, flat_s), 0.0);
+    let band = exp(-abs(y - V.sun_dir.y * 0.35) * 5.5);
+    c += V.glow.rgb * (pow(side, 3.0) * band * 0.75 + pow(s, 6.0) * 0.30 + pow(s, 48.0) * 0.55);
+    if (V.zenith.w > 0.001 && y > 0.0) {
+        let q = d.xz / (y + 0.16) * 6.0;
+        let n = cloud_density(q);
+        let edge = 1.0 - V.zenith.w;
+        let m = smoothstep(edge - 0.10, edge + 0.16, n);
+        let toward = flat_s * 1.1;
+        let n2 = cloud_density(q + toward);
+        let lit = clamp(0.5 + (n - n2) * 4.5, 0.0, 1.0);
+        let warm = pow(s, 2.0) * 0.75 + 0.25 * side * (1.0 - up);
+        var cc = mix(V.cloud_dark.rgb, V.cloud_lit.rgb, clamp(lit * (0.20 + warm), 0.0, 1.0));
+        cc *= 0.80 + 0.45 * (1.0 - smoothstep(edge, edge + 0.35, n));
+        c = mix(c, cc, m * smoothstep(0.0, 0.16, y) * 0.94);
+    }
+    let disc = smoothstep(0.99985, 0.99994, dot(d, V.sun_dir.xyz));
+    c += V.sun_col.rgb * disc * 2.2 * smoothstep(-0.01, 0.02, y);
+    c = mix(c, V.ground.rgb, smoothstep(0.0, -0.10, y));
+    return c;
+}
+
+/// Sky without clouds or fine detail, for reflections and nearby haze.
+fn sky_soft(d: vec3f) -> vec3f {
+    let up = clamp(d.y, 0.0, 1.0);
+    let s = max(dot(d, V.sun_dir.xyz), 0.0);
+    var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
+    c = mix(c, V.cloud_dark.rgb * 1.3, V.zenith.w * 0.7 * smoothstep(0.0, 0.3, up));
+    c += V.glow.rgb * (pow(s, 6.0) * 0.4);
+    return mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y));
+}
+
+fn sun_shadow_tap(p: vec3f, layer: i32, i: i32) -> f32 {
+    let q = V.casc[i] * vec4f(p, 1.0);
+    let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || q.z > 1.0) { return 1.0; }
+    return textureSampleCompareLevel(sun_map, samp_cmp, uv, layer + i, q.z);
+}
+
+fn cascade_of(depth: f32) -> i32 {
+    var i = 3;
+    if (depth < V.splits.x) { i = 0; } else if (depth < V.splits.y) { i = 1; } else if (depth < V.splits.z) { i = 2; }
+    return i;
+}
+
+/// How much sun reaches a point: 0..1, softened.
+fn sun_shadow(p: vec3f, n: vec3f, depth: f32, frag: vec2f) -> f32 {
+    if (V.sun_col.w < 0.0) { return 1.0; }
+    if (depth > V.splits.w) { return 1.0; }
+    let i = cascade_of(depth);
+    let texel = V.texel[i];
+    let slope = clamp(1.0 - dot(n, V.sun_dir.xyz), 0.0, 1.0);
+    let q = V.casc[i] * vec4f(p + n * texel * (1.0 + 2.2 * slope), 1.0);
+    let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+    let layer = i32(V.sun_col.w) + i;
+    let a = ign(frag) * 6.2831;
+    let rot = mat2x2f(cos(a), sin(a), -sin(a), cos(a));
+    var s = 0.0;
+    let r = (1.35 + 0.35 * f32(i == 0)) / V.screen.w;
+    for (var k = 0; k < 8; k++) {
+        let t = (f32(k) + 0.5) / 8.0;
+        let b = f32(k) * 2.39996;
+        let o = rot * (vec2f(cos(b), sin(b)) * sqrt(t)) * r;
+        s += textureSampleCompareLevel(sun_map, samp_cmp, uv + o, layer, q.z - 0.00004);
+    }
+    return mix(s / 8.0, 1.0, smoothstep(V.splits.w * 0.85, V.splits.w, depth));
+}
+
+/// Slow patches of shade from clouds passing over.
+fn cloud_shade(p: vec3f) -> f32 {
+    if (V.zenith.w < 0.001) { return 1.0; }
+    let t = V.cam.w * V.glow.w * 0.0022;
+    let q = (p.xz - V.sun_dir.xz / max(V.sun_dir.y, 0.15) * p.y) * 0.0011 + vec2f(t, t * 0.3);
+    let n = textureSampleLevel(tex_noise, samp, q, 0.0).r;
+    return mix(1.0, smoothstep(0.30, 0.58, n), clamp(V.zenith.w * 0.8, 0.0, 0.75));
+}
+
+struct Amb { sky: f32, fill: vec3f }
+/// Indoors, less of the sky gets in.
+fn zones_at(p: vec3f) -> Amb {
+    var a = Amb(1.0, vec3f(0.0));
+    for (var i = 0u; i < V.counts.x; i++) {
+        let z = V.zones[i];
+        let d = p - z.c.xyz;
+        let l = vec3f(d.x * z.p.z - d.z * z.p.y, d.y, d.x * z.p.y + d.z * z.p.z);
+        let e = z.h.xyz - abs(l);
+        let m = smoothstep(-z.h.w, z.h.w * 0.2, min(e.x, min(e.y, e.z)));
+        a.sky = mix(a.sky, z.p.x, m);
+        a.fill += z.fill.rgb * m;
+    }
+    return a;
+}
+
+struct Air { through: f32, add: vec3f }
+
+/// What the air does to light over a distance: ground mist, then the long haze
+/// that swallows the tower into whatever sky is behind it.
+fn air(pos: vec3f, d: vec3f, dist: f32, behind: vec3f) -> Air {
+    let h0 = V.cam.y - V.cloud_dark.w;
+    let k = 1.0 / V.air.x;
+    let e0 = exp(-clamp(h0 * k, -4.0, 40.0));
+    let dy = d.y * k;
+    var opt = dist;
+    if (abs(dy) > 1e-5) { opt = (1.0 - exp(-clamp(dy * dist, -30.0, 60.0))) / dy; }
+    let tm = exp(-clamp(V.mist.w * e0 * opt, 0.0, 30.0));
+    let ta = exp(-pow(dist / V.air.y, V.air.z));
+    let s = max(dot(d, V.sun_dir.xyz), 0.0);
+    let mc = V.mist.rgb + V.glow.rgb * (0.34 * pow(s, 4.0) + 0.42 * pow(s, 24.0)) * smoothstep(-0.12, 0.10, d.y + 0.08);
+    var a: Air;
+    a.through = ta * tm;
+    a.add = behind * (1.0 - ta) * tm + mc * (1.0 - tm);
+    return a;
+}
+
+/// Sunbeams made visible by dust: march the view ray through the shadow map.
+fn beams(d: vec3f, dist: f32, frag: vec2f) -> vec3f {
+    if (V.sun_dir.w <= 0.0 || V.sun_col.w < 0.0 || V.screen.z < 1.0) { return vec3f(0.0); }
+    let n = i32(V.screen.z);
+    let far = min(dist, V.cloud_lit.w);
+    let j = ign(frag + 13.7);
+    var s = 0.0;
+    let fwd = max(-dot(d, V.back.xyz), 0.05);
+    for (var k = 0; k < n; k++) {
+        let t = far * (f32(k) + j) / f32(n);
+        let p = V.cam.xyz + d * t;
+        let i = cascade_of(t * fwd);
+        s += sun_shadow_tap(p, i32(V.sun_col.w), i);
+    }
+    let c = dot(d, V.sun_dir.xyz);
+    let g = 0.62;
+    let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25 + 0.10;
+    return V.sun_col.rgb * (s / f32(n)) * (1.0 - exp(-far * V.sun_dir.w)) * phase;
+}
+
+fn gate_hit(g: Gate, p: vec3f, d: vec3f, soft: f32) -> f32 {
+    let dn = dot(d, g.n.xyz);
+    let t = dot(g.o.xyz - p, g.n.xyz) / select(dn, 1e-6, abs(dn) < 1e-6);
+    if (t <= 0.0) { return 0.0; }
+    let q = p + d * t - g.o.xyz;
+    let x = abs(dot(q, g.r.xyz));
+    let y = dot(q, g.u.xyz);
+    let e = min(g.r.w - x, min(y, g.u.w - y));
+    return smoothstep(-soft, soft, e);
+}

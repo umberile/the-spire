@@ -1789,7 +1789,6 @@ dependencies = [
  "fontdue",
  "glam",
  "log",
- "png",
  "pollster",
  "spire-sim",
  "wgpu",
@@ -1802,7 +1801,6 @@ dependencies = [
  "bytemuck",
  "glam",
  "serde",
- "serde_json",
 ]
 
 [[package]]

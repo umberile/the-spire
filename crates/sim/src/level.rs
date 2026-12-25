@@ -1,0 +1,460 @@
+//! Places: what they are made of, how they are lit, and how they join.
+
+use crate::bvh::{Bvh, Tri};
+use crate::geo::{Geo, Mat, Mesh};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+
+/// A rigid move: turn, then shift.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Iso {
+    pub q: Quat,
+    pub p: Vec3,
+}
+
+impl Default for Iso {
+    fn default() -> Self {
+        Iso::ID
+    }
+}
+
+impl Iso {
+    pub const ID: Iso = Iso { q: Quat::IDENTITY, p: Vec3::ZERO };
+    pub fn new(p: Vec3, q: Quat) -> Iso {
+        Iso { q, p }
+    }
+    pub fn yaw(p: Vec3, a: f32) -> Iso {
+        Iso { q: Quat::from_rotation_y(a), p }
+    }
+    pub fn point(&self, v: Vec3) -> Vec3 {
+        self.q * v + self.p
+    }
+    pub fn dir(&self, v: Vec3) -> Vec3 {
+        self.q * v
+    }
+    pub fn inv(&self) -> Iso {
+        let q = self.q.inverse();
+        Iso { q, p: -(q * self.p) }
+    }
+    pub fn then(&self, next: &Iso) -> Iso {
+        Iso { q: (next.q * self.q).normalize(), p: next.point(self.p) }
+    }
+    pub fn mat4(&self) -> Mat4 {
+        Mat4::from_rotation_translation(self.q, self.p)
+    }
+}
+
+/// What a piece of the world stands on. Checked automatically.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Support {
+    /// Rests on whatever is beneath it.
+    Rests,
+    /// Hangs from whatever is above it.
+    Hangs,
+    /// Fixed to something beside it.
+    Fixed,
+    /// Meant to float.
+    Floats,
+    /// The ground, a wall or a shell: holds other things up.
+    Shell,
+}
+
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub name: String,
+    pub support: Support,
+    /// False only where someone wrote `ghost`: grass, smoke, distant towers.
+    pub solid: bool,
+    pub first: u32,
+    pub count: u32,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub plumb: bool,
+    /// Distant scenery: drawn in one go and given no shadow.
+    pub far: bool,
+}
+
+/// A doorway onto somewhere else. Stands at `pose.p` (middle of its threshold),
+/// faces along +z of `pose`, and is `w` wide and `h` high.
+#[derive(Clone, Debug)]
+pub struct Portal {
+    pub name: String,
+    pub pose: Iso,
+    pub w: f32,
+    pub h: f32,
+    pub to_area: usize,
+    pub to_portal: usize,
+    /// Moves points of this place into the other.
+    pub xf: Iso,
+}
+
+impl Portal {
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        self.pose.inv().point(p)
+    }
+    pub fn normal(&self) -> Vec3 {
+        self.pose.q * Vec3::Z
+    }
+    pub fn inside(&self, l: Vec3, grow: f32) -> bool {
+        l.x.abs() < self.w * 0.5 + grow && l.y > -grow && l.y < self.h + grow
+    }
+    /// Where a move from a to b passes through from the front: 0..1.
+    pub fn crossing(&self, a: Vec3, b: Vec3) -> Option<f32> {
+        let inv = self.pose.inv();
+        let (la, lb) = (inv.point(a), inv.point(b));
+        if la.z < 0.0 || lb.z >= 0.0 {
+            return None;
+        }
+        let t = la.z / (la.z - lb.z).max(1e-9);
+        self.inside(la.lerp(lb, t), 0.0).then_some(t)
+    }
+    pub fn corners(&self) -> [Vec3; 4] {
+        let h = self.w * 0.5;
+        [(-h, 0.0), (h, 0.0), (h, self.h), (-h, self.h)].map(|(x, y)| self.pose.point(Vec3::new(x, y, 0.0)))
+    }
+}
+
+/// Sun, sky and air of one place.
+#[derive(Clone, Debug)]
+pub struct Env {
+    /// Towards the sun.
+    pub sun_dir: Vec3,
+    pub sun: Vec3,
+    /// Whether there is a sky to see. Closed rooms use `ambient` alone.
+    pub sky: bool,
+    pub zenith: Vec3,
+    pub horizon: Vec3,
+    pub glow: Vec3,
+    pub ground: Vec3,
+    pub cloud_lit: Vec3,
+    pub cloud_dark: Vec3,
+    pub cloud_cover: f32,
+    pub ambient_up: Vec3,
+    pub ambient_down: Vec3,
+    /// Mist lying on the ground: colour, density, height it fades over, base.
+    pub mist: Vec3,
+    pub mist_density: f32,
+    pub mist_height: f32,
+    pub mist_base: f32,
+    /// Distance over which clear air swallows things into the sky, and how
+    /// sharply. This is what hides the top of the tower.
+    pub air: f32,
+    pub air_pow: f32,
+    /// Strength of visible sunbeams, and how far they are traced.
+    pub shafts: f32,
+    pub shaft_range: f32,
+    pub exposure: f32,
+    /// How far sun shadows reach.
+    pub shadow_range: f32,
+    pub wind: f32,
+    /// Echo of the place: 0 open field, 1 cathedral.
+    pub echo: f32,
+    /// How much rain, soot and moss the stone has taken.
+    pub weather: f32,
+    /// Dust or ash in the air.
+    pub motes: f32,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Env {
+            sun_dir: Vec3::new(0.3, 0.8, 0.2).normalize(),
+            sun: Vec3::ZERO,
+            sky: false,
+            zenith: Vec3::ZERO,
+            horizon: Vec3::ZERO,
+            glow: Vec3::ZERO,
+            ground: Vec3::splat(0.05),
+            cloud_lit: Vec3::ZERO,
+            cloud_dark: Vec3::ZERO,
+            cloud_cover: 0.0,
+            ambient_up: Vec3::splat(0.05),
+            ambient_down: Vec3::splat(0.03),
+            mist: Vec3::ZERO,
+            mist_density: 0.0,
+            mist_height: 10.0,
+            mist_base: 0.0,
+            air: 5000.0,
+            air_pow: 1.0,
+            shafts: 0.0,
+            shaft_range: 60.0,
+            exposure: 1.0,
+            shadow_range: 60.0,
+            wind: 0.0,
+            echo: 0.2,
+            weather: 0.0,
+            motes: 0.3,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Light {
+    pub pos: Vec3,
+    pub color: Vec3,
+    pub radius: f32,
+    pub shadow: bool,
+    pub flicker: f32,
+}
+
+/// A box, turned about y, where the light and echo differ (indoors, a cave).
+#[derive(Clone, Debug)]
+pub struct Zone {
+    pub name: &'static str,
+    pub center: Vec3,
+    pub half: Vec3,
+    pub yaw: f32,
+    /// Share of the open sky's light that gets in.
+    pub sky: f32,
+    pub echo: f32,
+    /// Light of its own, added inside.
+    pub fill: Vec3,
+    pub soft: f32,
+}
+
+impl Zone {
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        Quat::from_rotation_y(-self.yaw) * (p - self.center)
+    }
+    pub fn contains(&self, p: Vec3) -> bool {
+        self.local(p).abs().cmple(self.half).all()
+    }
+}
+
+/// Words that come to you when you first enter a volume.
+#[derive(Clone, Debug)]
+pub struct Trigger {
+    pub id: &'static str,
+    pub center: Vec3,
+    pub half: Vec3,
+    pub text: &'static str,
+    /// Saves the game too.
+    pub checkpoint: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Verb {
+    /// Opens a document from `text`.
+    Read(&'static str),
+    /// Someone or something says the next of these lines.
+    Listen(&'static [&'static str]),
+    /// Swings the node with this index and sounds its note.
+    Ring { node: usize, note: f32 },
+    /// Finish the milestone.
+    Finish,
+}
+
+/// Something you can look at and press E on.
+#[derive(Clone, Debug)]
+pub struct Interact {
+    pub id: &'static str,
+    pub verb: Verb,
+    pub prompt: &'static str,
+    /// The thing itself: where the prompt appears and what you must look at.
+    pub pos: Vec3,
+    pub size: f32,
+    pub reach: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Fuel {
+    Candle,
+    Torch,
+    Brazier,
+    Campfire,
+}
+
+impl Fuel {
+    /// Light colour, reach, flame height.
+    pub fn light(self) -> (Vec3, f32, f32) {
+        match self {
+            Fuel::Candle => (Vec3::new(1.0, 0.56, 0.22) * 1.5, 7.0, 0.055),
+            Fuel::Torch => (Vec3::new(1.0, 0.50, 0.17) * 5.0, 13.0, 0.26),
+            Fuel::Brazier => (Vec3::new(1.0, 0.48, 0.16) * 9.0, 17.0, 0.55),
+            Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
+        }
+    }
+    /// How far its flame can kindle something else.
+    pub fn reach(self) -> f32 {
+        match self {
+            Fuel::Candle => 0.16,
+            Fuel::Torch => 0.35,
+            Fuel::Brazier | Fuel::Campfire => 0.7,
+        }
+    }
+}
+
+/// Something that can burn, fixed in place or riding on a movable body.
+#[derive(Clone, Debug)]
+pub struct WickDef {
+    pub id: String,
+    pub area: usize,
+    pub pos: Vec3,
+    pub body: Option<usize>,
+    pub fuel: Fuel,
+    pub lit: bool,
+    pub shadow: bool,
+}
+
+/// A small movable thing.
+#[derive(Clone, Debug)]
+pub struct BodyDef {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub area: usize,
+    pub pose: Iso,
+    pub half: Vec3,
+    pub mass: f32,
+    pub mesh: usize,
+    pub sound: Mat,
+}
+
+/// A part that moves by itself (a bell on its headstock).
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub name: &'static str,
+    pub area: usize,
+    pub pose: Iso,
+    /// Swing axis, local.
+    pub axis: Vec3,
+    pub mesh: usize,
+}
+
+/// A mesh repeated many times and never collided with: grass, papers, birds.
+#[derive(Clone, Debug)]
+pub struct Scatter {
+    pub name: &'static str,
+    pub mesh: usize,
+    /// xyz, yaw / scale, lean x, lean z, tint
+    pub inst: Vec<[Vec4; 2]>,
+    pub range: f32,
+}
+
+/// Thin sheets of cloud that drift across the tower.
+#[derive(Clone, Debug)]
+pub struct Veil {
+    pub center: Vec3,
+    pub size: Vec2,
+    pub yaw: f32,
+    pub density: f32,
+    pub seed: f32,
+}
+
+/// A way through that must stay clear. Checked by walking a player down it.
+#[derive(Clone, Debug)]
+pub struct Opening {
+    pub name: String,
+    pub path: Vec<Vec3>,
+}
+
+/// Writing on something in the world: checked to fit its plate.
+#[derive(Clone, Debug)]
+pub struct Sign {
+    pub text: &'static str,
+    /// Middle of the face it is written on, facing +z of the pose.
+    pub pose: Iso,
+    pub w: f32,
+    pub h: f32,
+    pub size: f32,
+    pub ink: [f32; 3],
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Area {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub env: Env,
+    pub mesh: Mesh,
+    pub pieces: Vec<Piece>,
+    pub bvh: Bvh,
+    pub lights: Vec<Light>,
+    pub zones: Vec<Zone>,
+    pub triggers: Vec<Trigger>,
+    pub portals: Vec<Portal>,
+    pub interacts: Vec<Interact>,
+    pub scatter: Vec<Scatter>,
+    pub veils: Vec<Veil>,
+    pub openings: Vec<Opening>,
+    pub signs: Vec<Sign>,
+    pub spawn: Iso,
+    /// Below this, things have fallen out of the world and are brought back.
+    pub floor: f32,
+    /// Roofless places let rays escape upwards.
+    pub open_sky: bool,
+}
+
+#[derive(Default)]
+pub struct AreaBuilder {
+    pub a: Area,
+}
+
+impl AreaBuilder {
+    pub fn new(name: &'static str, title: &'static str) -> Self {
+        AreaBuilder { a: Area { name, title, spawn: Iso::ID, floor: -50.0, ..Default::default() } }
+    }
+
+    fn push(&mut self, name: &str, support: Support, solid: bool, m: Mesh) -> &mut Piece {
+        let base = self.a.mesh.verts.len() as u32;
+        let first = self.a.mesh.idx.len() as u32;
+        let (lo, hi) = m.bounds();
+        let count = m.idx.len() as u32;
+        self.a.mesh.verts.extend_from_slice(&m.verts);
+        self.a.mesh.idx.extend(m.idx.iter().map(|i| i + base));
+        self.a.pieces.push(Piece {
+            name: name.to_string(),
+            support,
+            solid,
+            first,
+            count,
+            lo,
+            hi,
+            plumb: false,
+            far: false,
+        });
+        self.a.pieces.last_mut().unwrap()
+    }
+
+    /// A solid piece: the same triangles are drawn and collided with.
+    pub fn solid(&mut self, name: &str, support: Support, f: impl FnOnce(&mut Geo)) -> &mut Piece {
+        let mut g = Geo::default();
+        f(&mut g);
+        self.push(name, support, true, g.mesh)
+    }
+
+    /// A piece you can walk through. Say so on purpose.
+    pub fn ghost(&mut self, name: &str, support: Support, f: impl FnOnce(&mut Geo)) -> &mut Piece {
+        let mut g = Geo::default();
+        f(&mut g);
+        self.push(name, support, false, g.mesh)
+    }
+
+    pub fn portal(&mut self, name: &str, pose: Iso, w: f32, h: f32) {
+        self.a.portals.push(Portal {
+            name: name.into(),
+            pose,
+            w,
+            h,
+            to_area: usize::MAX,
+            to_portal: usize::MAX,
+            xf: Iso::ID,
+        });
+    }
+
+    pub fn opening(&mut self, name: &str, path: &[Vec3]) {
+        self.a.openings.push(Opening { name: name.into(), path: path.to_vec() });
+    }
+
+    pub fn finish(mut self) -> Area {
+        let mut tris = Vec::new();
+        for (pi, p) in self.a.pieces.iter().enumerate() {
+            if !p.solid {
+                continue;
+            }
+            for t in self.a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| self.a.mesh.verts[i as usize]);
+                tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb));
+            }
+        }
+        self.a.bvh = Bvh::build(tris);
+        self.a
+    }
+}
