@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = ["crates/sim", "crates/render", "crates/audio", "crates/spire"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+glam = { version = "0.34", features = ["bytemuck", "serde"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
+winit = "0.30"
+cpal = "0.18"
+png = "0.18"
+fontdue = "0.9"
+pollster = "1"
+
+spire-sim = { path = "crates/sim" }
+spire-render = { path = "crates/render" }
+spire-audio = { path = "crates/audio" }
+
+# Debug builds still have to simulate, bake and software-render at a usable
+# speed, so everything is optimised; only checks and debug info differ.
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 8
+strip = true
+panic = "unwind"

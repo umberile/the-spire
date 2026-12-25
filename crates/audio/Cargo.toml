@@ -1,0 +1,9 @@
+[package]
+name = "spire-audio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The Spire: sound synthesis and mixing. Pure code; no sound device needed."
+
+[dependencies]
+glam.workspace = true

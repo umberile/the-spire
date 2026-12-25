@@ -1,0 +1,20 @@
+[package]
+name = "spire"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The Spire: the game itself."
+
+[dependencies]
+spire-sim.workspace = true
+spire-render.workspace = true
+spire-audio.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+winit.workspace = true
+wgpu.workspace = true
+cpal.workspace = true
+png.workspace = true
+pollster.workspace = true
+log.workspace = true
