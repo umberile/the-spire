@@ -1,5 +1,7 @@
 # Plays the finished program on Windows with real key presses and mouse movement,
 # and checks that it did what a player would expect.
+# It waits for each thing to happen, up to a limit, because a machine without a graphics
+# card may need a second or more for every picture, and the game slows its clock to match.
 #   powershell -File tools/windows_hands.ps1 "path\to\The Spire.exe" out-folder
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -43,6 +45,8 @@ function Wait-For([scriptblock]$done, [int]$seconds) {
     while (((Get-Date) - $t).TotalSeconds -lt $seconds) { if (& $done) { return $true }; Start-Sleep -Milliseconds 100 }
     return $false
 }
+function In-Log([string]$what) { @(Select-String -Path $log -Pattern $what -SimpleMatch).Count }
+function Since($t) { "{0:n1} s" -f ((Get-Date) - $t).TotalSeconds }
 # F4 writes a report that says where the player stands and which way they look.
 function Where-Am-I([string]$say) {
     $dir = Join-Path $data 'reports'
@@ -73,17 +77,35 @@ try {
     Tap 0x1C # Return: Begin
     Start-Sleep 4
     $a = Where-Am-I 'arrived'
-    [Hands]::Key(0x11, $false); Start-Sleep -Milliseconds 2000; [Hands]::Key(0x11, $true); Start-Sleep -Milliseconds 500
-    $b = Where-Am-I 'held W for 2 s'
-    $went = [math]::Sqrt([math]::Pow($a.x - $b.x, 2) + [math]::Pow($a.z - $b.z, 2))
-    if ($went -lt 2) { $faults += "holding W moved the player only $went m" }
+    $t = Get-Date
+    [Hands]::Key(0x11, $false)
+    try {
+        do {
+            Start-Sleep -Milliseconds 2000
+            $b = Where-Am-I 'holding W'
+            $went = [math]::Sqrt([math]::Pow($a.x - $b.x, 2) + [math]::Pow($a.z - $b.z, 2))
+        } while ($went -lt 2 -and ((Get-Date) - $t).TotalSeconds -lt 60)
+    } finally { [Hands]::Key(0x11, $true) }
+    Write-Host ("walked {0:n2} m in {1}" -f $went, (Since $t))
+    if ($went -lt 2) { $faults += "holding W for a minute moved the player only $went m" }
+    Start-Sleep 1
+    $b = Where-Am-I 'let go of W'
     for ($i = 0; $i -lt 10; $i++) { [Hands]::Move(20, 0); Start-Sleep -Milliseconds 30 }
     Start-Sleep -Milliseconds 500
     $c = Where-Am-I 'moved the mouse 200 to the right'
     $turn = (($b.yaw - $c.yaw + 540) % 360) - 180
     if ($turn -lt 5) { $faults += "moving the mouse right turned the view by $turn degrees" }
+    $t = Get-Date
     Tap 0x58 # F12: a picture
-    Tap 0x57; Start-Sleep 2; Tap 0x57; Start-Sleep 2 # F11 there and back
+    $saved = Wait-For { Get-ChildItem (Join-Path $data 'pictures\*.png') -ErrorAction SilentlyContinue | Where-Object Length -gt 0 } 60
+    if ($saved) { Write-Host "F12 saved a picture in $(Since $t)" } else { $faults += 'F12 saved no picture in a minute' }
+    foreach ($to in 'Borderless', 'Windowed') { # F11 there and back
+        $t = Get-Date
+        $n = In-Log "display: $to"
+        Tap 0x57
+        if (Wait-For { (In-Log "display: $to") -gt $n } 30) { Write-Host "F11 to $to in $(Since $t)" } else { $faults += "F11 did not change to $to" }
+        Start-Sleep 2
+    }
     Tap 0x01 # Escape: pause
     Tap 0x3F # F5 does nothing here; the menu must not mind
     $d = Where-Am-I 'paused, after full screen and back'
@@ -99,6 +121,9 @@ try {
     if (-not $game.HasExited) { $game.Kill() }
     Write-Host "`n--- the game's own log"
     if (Test-Path $log) { Get-Content $log | Write-Host }
+    Write-Host "`n--- its last report"
+    $last = Get-ChildItem (Join-Path $data 'reports') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime, Name | Select-Object -Last 1
+    if ($last) { foreach ($l in Get-Content $last.FullName) { if ($l -eq 'Log:') { break }; Write-Host $l } }
 }
 if ($faults) { Write-Host "`nFAULTS:"; $faults | ForEach-Object { Write-Host "  $_" }; exit 1 }
 Write-Host "`nPlayed on Windows with real keys and mouse: all as expected."

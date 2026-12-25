@@ -6,6 +6,7 @@ use crate::store::{Display, Store};
 use crate::{oops, pages, shot};
 use spire_render::{gpu, wgpu, Quality, Renderer};
 use spire_sim::world::World;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -24,6 +25,29 @@ struct Screen {
     /// The world the card has been given.
     given: Option<Arc<World>>,
     lost: Arc<AtomicBool>,
+    /// Frames the card has been asked for and may not have finished, oldest first.
+    asked: VecDeque<wgpu::SubmissionIndex>,
+}
+
+impl Screen {
+    /// Is the card ready for another frame? Never more than two are left unfinished.
+    ///
+    /// The library means to see to this itself, but on DirectX 12 it stops waiting after a
+    /// second and queues another frame regardless. A card slower than that would fall further
+    /// and further behind the player's hands. Waiting here in short turns also keeps the
+    /// world and the controls going while a slow card catches up.
+    fn ready(&mut self) -> bool {
+        while self.asked.len() >= 2 {
+            let oldest = wgpu::PollType::Wait { submission_index: self.asked.front().cloned(), timeout: Some(Duration::from_millis(50)) };
+            match self.r.gpu.device.poll(oldest) {
+                Err(wgpu::PollError::Timeout) => return false,
+                Err(e) => log::warn!("waiting for the card: {e}"),
+                Ok(_) => {}
+            }
+            self.asked.pop_front();
+        }
+        true
+    }
 }
 
 pub struct App {
@@ -33,6 +57,8 @@ pub struct App {
     ears: Speakers,
     began: Instant,
     last: Instant,
+    /// When the last picture was begun.
+    drawn: Instant,
     shown: bool,
     focused: bool,
     hidden: bool,
@@ -102,7 +128,7 @@ fn screen(w: &Arc<Window>, q: Quality, vsync: bool) -> Result<Screen, String> {
             }
         }));
         log::info!("graphics: {} ({:?}), {} {}, {:?}", g.info.name, g.info.backend, g.info.driver, g.info.driver_info, fmt);
-        return Ok(Screen { surface, cfg, r: Renderer::new(g, fmt, q), given: None, lost });
+        return Ok(Screen { surface, cfg, r: Renderer::new(g, fmt, q), given: None, lost, asked: VecDeque::new() });
     }
     Err(format!("The game could not start the graphics card.\n\n{why}\n\nInstalling the newest driver for your graphics card usually puts this right."))
 }
@@ -259,12 +285,6 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
-        if self.focused && !self.hidden {
-            self.game.frames.push_back(dt * 1000.0);
-            while self.game.frames.len() > 600 {
-                self.game.frames.pop_front();
-            }
-        }
         self.game.update(dt);
         for w in std::mem::take(&mut self.game.wants) {
             match w {
@@ -325,6 +345,9 @@ impl App {
                 log::info!("{} handed to the card in {:.2} s", sim.world.name, t.elapsed().as_secs_f32());
             }
         }
+        if !s.ready() {
+            return;
+        }
         use wgpu::CurrentSurfaceTexture as T;
         let tex = match s.surface.get_current_texture() {
             T::Success(t) | T::Suboptimal(t) => t,
@@ -339,7 +362,7 @@ impl App {
                 return;
             }
         };
-        self.hidden = false;
+        let back = std::mem::take(&mut self.hidden);
         let t = Instant::now();
         s.r.ui.begin(size.width as f32, size.height as f32);
         pages::draw(&mut self.game, &mut s.r.ui);
@@ -348,6 +371,15 @@ impl App {
         self.game.stats = s.r.stats;
         w.pre_present_notify();
         s.r.gpu.queue.present(tex);
+        s.asked.extend(s.r.gpu.queue.submit([]));
+        // Time from picture to picture, leaving out time spent out of sight.
+        let before = std::mem::replace(&mut self.drawn, t);
+        if self.focused && self.shown && !back {
+            self.game.frames.push_back((t - before).as_secs_f32() * 1000.0);
+            while self.game.frames.len() > 600 {
+                self.game.frames.pop_front();
+            }
+        }
         if !self.shown {
             self.shown = true;
             w.set_visible(true);
@@ -534,6 +566,7 @@ pub fn run(store: Store) -> Result<(), String> {
         ears: Speakers::open(),
         began,
         last: began,
+        drawn: began,
         shown: false,
         focused: true,
         hidden: false,

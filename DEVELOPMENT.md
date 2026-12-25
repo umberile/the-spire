@@ -60,7 +60,7 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - The hall is quieter than the pass, steps can be heard over wind, nothing clips.
 - Saves come back the same; damaged saves are kept and explained.
 
-The workflow (`.github/workflows/windows.yml`) also runs all of this on Windows and then plays the finished program with real key presses. It runs when a pull request is opened, or by hand. Never on a push.
+The workflow (`.github/workflows/windows.yml`) also runs all of this on Windows and then plays the finished program with real key presses. The last report the game wrote is printed in the log. It runs when a pull request is opened, or by hand. Never on a push.
 
 ## Why each library is here
 
@@ -78,6 +78,7 @@ The workflow (`.github/workflows/windows.yml`) also runs all of this on Windows 
 ## Known problems
 
 - **Speed on a real graphics card has never been measured.** All drawing so far was in software. Frames stay near 1.2 million triangles and 300 draw calls at most in the views checked; walking into range of the camp fires redraws their shadows and can cost several million triangles for one frame.
+- The first run on real Windows (GitHub's machine, no graphics card, DirectX 12 in software) built the game and passed every test, but the real-key check failed twice over. Its two-second walk was too short for a machine that slow, so it now waits for things to happen. F12 also left the game stuck for at least 30 seconds. The likely cause is that `wgpu` ignores a timeout on DirectX 12 and lets unfinished frames pile up; the game now allows only two (`Screen::ready`). Wine does not show the fault, so **that fix is unproven until the workflow runs again**.
 - Nobody has listened to the sound. It has only been measured.
 - Under Wine with software drawing, keys arrive many seconds late, because Wine only looks for them when the program is idle. Windows does not work that way.
 - The program file has no icon of its own in Explorer; its window does.
