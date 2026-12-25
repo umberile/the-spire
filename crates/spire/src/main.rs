@@ -35,7 +35,7 @@ fn weigh(args: &[String]) -> Result<(), String> {
 
 const HELP: &str = "\
 spire                      play
-spire --graphics=dx12      play, using DirectX 12 (or =vulkan)
+spire --graphics=dx12      play, using DirectX 12 (or =vulkan); works with the tools below too
 spire shots <world> <folder> <WxH> [q0|q1|q2] name:area:x,y,z:yaw:pitch[:fov[:roll]] ...
 spire weigh <world>        list where the triangles go
 Worlds: lab, approach";
@@ -55,9 +55,9 @@ fn play() -> Result<(), String> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let tool = args.first().is_some_and(|a| !a.starts_with("--graphics="));
-    if !tool {
+    // `--graphics=` may stand anywhere; `app::ways` reads it.
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--graphics=")).collect();
+    if args.is_empty() {
         if let Err(e) = play() {
             if !e.is_empty() {
                 oops::tell("The Spire could not start", &e);

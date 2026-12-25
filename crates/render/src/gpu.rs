@@ -90,30 +90,48 @@ impl Clock {
 }
 
 impl Gpu {
-    /// Ask for the strongest card that can do what the game needs.
-    pub fn new(instance: Instance, surface: Option<&Surface<'_>>) -> Result<Gpu, String> {
-        let opts = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: surface,
-            ..Default::default()
+    /// The strongest card that can do what the game needs and agrees to start.
+    ///
+    /// Laptops often have two, and drivers can be broken, so each is tried in turn.
+    /// Cards drawn in software are only looked at when `soft` is set.
+    pub fn new(instance: Instance, backends: Backends, surface: Option<&Surface<'_>>, soft: bool) -> Result<Gpu, String> {
+        let rank = |t: DeviceType| match t {
+            DeviceType::DiscreteGpu => 0,
+            DeviceType::IntegratedGpu => 1,
+            DeviceType::VirtualGpu => 2,
+            DeviceType::Other => 3,
+            DeviceType::Cpu => 4,
         };
-        let adapter = pollster::block_on(instance.request_adapter(&opts))
-            .map_err(|e| format!("No usable graphics card was found.\n\n{e}"))?;
-        let info = adapter.get_info();
-        if !adapter.features().contains(Features::DEPTH32FLOAT_STENCIL8) {
-            return Err(format!(
-                "The graphics card \"{}\" cannot do 32-bit depth with stencil, which this game's doorways need.",
-                info.name
-            ));
+        let mut cards = pollster::block_on(instance.enumerate_adapters(backends));
+        cards.retain(|a| (a.get_info().device_type == DeviceType::Cpu) == soft);
+        cards.sort_by_key(|a| rank(a.get_info().device_type));
+        let mut why = vec![];
+        for adapter in cards {
+            let info = adapter.get_info();
+            let mut no = |m: String| {
+                log::warn!("\"{}\" ({:?}) passed over: {m}", info.name, info.backend);
+                why.push(format!("\"{}\" {m}", info.name));
+            };
+            if surface.is_some_and(|s| !adapter.is_surface_supported(s)) {
+                no("cannot draw to this screen.".into());
+                continue;
+            }
+            if !adapter.features().contains(Features::DEPTH32FLOAT_STENCIL8) {
+                no("cannot do 32-bit depth with stencil, which this game's doorways need.".into());
+                continue;
+            }
+            let made = pollster::block_on(adapter.request_device(&DeviceDescriptor {
+                label: Some("spire"),
+                required_features: Features::DEPTH32FLOAT_STENCIL8 | (adapter.features() & CLOCK),
+                required_limits: Limits::default(),
+                ..Default::default()
+            }));
+            match made {
+                Ok((device, queue)) => return Ok(Gpu { instance, adapter, device, queue, info }),
+                Err(e) => no(format!("refused to start: {e}")),
+            }
         }
-        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
-            label: Some("spire"),
-            required_features: Features::DEPTH32FLOAT_STENCIL8 | (adapter.features() & CLOCK),
-            required_limits: Limits::default(),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("The graphics driver for \"{}\" refused to start.\n\n{e}", info.name))?;
-        Ok(Gpu { instance, adapter, device, queue, info })
+        Err(if why.is_empty() { "No graphics card was found.".into() } else { why.join("\n") })
     }
 
     pub fn buffer(&self, label: &str, usage: BufferUsages, data: &[u8]) -> Buffer {

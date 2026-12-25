@@ -44,25 +44,31 @@ pub struct App {
     windowed: (PhysicalSize<u32>, Option<PhysicalPosition<i32>>),
 }
 
-fn screen(w: &Arc<Window>, q: Quality, vsync: bool) -> Result<Screen, String> {
+/// Ways of reaching the graphics card, best first: every real card by every way,
+/// and only then drawing in software.
+pub fn ways() -> Vec<(wgpu::Backends, bool)> {
     let ask = std::env::args().find_map(|a| a.strip_prefix("--graphics=").map(str::to_lowercase));
     let order: &[wgpu::Backends] = match ask.as_deref() {
         Some("dx12") => &[wgpu::Backends::DX12],
         Some("vulkan") => &[wgpu::Backends::VULKAN],
         _ => &[wgpu::Backends::VULKAN, wgpu::Backends::DX12],
     };
-    let mut why = String::new();
-    for b in order {
-        if !wgpu::Instance::enabled_backend_features().contains(*b) {
-            continue;
-        }
-        let inst = gpu::instance(*b);
-        let made = inst.create_surface(w.clone()).map_err(|e| e.to_string()).and_then(|s| Ok((gpu::Gpu::new(inst, Some(&s))?, s)));
+    let here = wgpu::Instance::enabled_backend_features();
+    [false, true].iter().flat_map(|soft| order.iter().filter(|b| here.contains(**b)).map(|b| (*b, *soft))).collect()
+}
+
+fn screen(w: &Arc<Window>, q: Quality, vsync: bool) -> Result<Screen, String> {
+    let mut why = String::from("No graphics card was found.");
+    for (b, soft) in ways() {
+        let inst = gpu::instance(b);
+        let made = inst.create_surface(w.clone()).map_err(|e| e.to_string()).and_then(|s| Ok((gpu::Gpu::new(inst, b, Some(&s), soft)?, s)));
         let (g, surface) = match made {
             Ok(v) => v,
             Err(e) => {
-                log::warn!("{b:?}: {e}");
-                why = e;
+                log::info!("{b:?}{}: {e}", if soft { " in software" } else { "" });
+                if !e.starts_with("No graphics card") {
+                    why = e;
+                }
                 continue;
             }
         };
@@ -170,6 +176,15 @@ impl App {
         self.grabbed = want;
     }
 
+    /// Out of sight first: putting everything away can take a second.
+    fn leave(&mut self, el: &ActiveEventLoop) {
+        if let Some(w) = &self.window {
+            let _ = w.set_cursor_grab(CursorGrabMode::None);
+            w.set_visible(false);
+        }
+        el.exit();
+    }
+
     fn build_screen(&mut self, el: &ActiveEventLoop) {
         let Some(w) = self.window.clone() else { return };
         self.screen = None;
@@ -253,7 +268,7 @@ impl App {
         self.game.update(dt);
         for w in std::mem::take(&mut self.game.wants) {
             match w {
-                Want::Quit => el.exit(),
+                Want::Quit => self.leave(el),
                 Want::Display => self.apply_display(el),
                 Want::Quality => {
                     if let Some(s) = &mut self.screen {
@@ -380,6 +395,11 @@ impl ApplicationHandler for App {
             .with_window_icon(icon())
             .with_visible(false)
             .with_fullscreen(self.fullscreen(el));
+        #[cfg(windows)]
+        let at = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            at.with_taskbar_icon(icon())
+        };
         match el.create_window(at) {
             Ok(w) => {
                 self.windowed.0 = want.to_physical(w.scale_factor());
@@ -398,7 +418,7 @@ impl ApplicationHandler for App {
         match e {
             WindowEvent::CloseRequested => {
                 self.game.save(false);
-                el.exit();
+                self.leave(el);
             }
             WindowEvent::RedrawRequested => self.frame(el),
             WindowEvent::Focused(f) => {

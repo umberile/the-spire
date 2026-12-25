@@ -15,3 +15,9 @@ The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DE
 Everything rests on something, hangs from something, or is meant to float. Every room is sealed. Every opening is clear. Every solid thing is solid. Text always fits. Silhouette first, surface detail second. Never answer the questions listed in the brief under "Leave these open".
 
 A scripted player must finish each area with the real controls. Setting flags proves nothing.
+
+## Commands
+- Test everything: `cargo test --workspace` (about a minute; needs a Vulkan driver, software is fine).
+- Draw a view to a file: `cargo run -p spire -- shots approach out 1280x720 name:0:r0,+1.64,470:0:14:80`. The format is explained in `DEVELOPMENT.md`.
+- Windows zip from Linux: see `DEVELOPMENT.md`. Try the `.exe` under Wine with `TMPDIR` unset (Ubuntu's Wine crashes otherwise), and say "Wine", not "Windows".
+- Look at new pictures before calling a place finished. Tests don't see ugliness.

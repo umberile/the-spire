@@ -1,0 +1,61 @@
+# Builds the game on Windows, tests it there, and attaches a zip that is ready to play.
+#
+# Actions minutes are kept for another project, so this runs only when a pull request
+# is opened, or when somebody presses "Run workflow". Never on a push.
+name: Windows
+on:
+  pull_request:
+    types: [opened]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build
+        run: cargo build --release --locked -p spire
+      - name: Make the zip
+        run: |
+          python tools/pack.py target/release/spire.exe dist/TheSpire-windows.zip
+          python -m zipfile -e dist/TheSpire-windows.zip play
+      # Handed over before the tests, so that a failed check still leaves something to play.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TheSpire-windows
+          path: play
+          retention-days: 90
+      - name: Tests
+        run: cargo test --release --locked --workspace
+      - name: Play it with real keys and mouse
+        if: always() && hashFiles('play/**/*.exe') != ''
+        shell: powershell
+        run: tools/windows_hands.ps1 -Exe "play\The Spire\The Spire.exe" -Out hands
+      - name: Pictures
+        if: always() && hashFiles('play/**/*.exe') != ''
+        run: |
+          "play/The Spire/The Spire.exe" shots approach pictures 960x540 q2 \
+            pass:0:r0,+1.64,470:0:14:80 camp:0:r17,+1.64,128:-40:-12:70 door:0:0,+1.64,30:0:14:80 2>&1 | cat
+          test -s pictures/door.png
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-evidence
+          path: |
+            pictures
+            hands
+          if-no-files-found: ignore
+          retention-days: 14

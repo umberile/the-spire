@@ -231,7 +231,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let y = if first { ((p.h - ph) * 0.62).max(2.0) } else { (p.h - ph) * 0.5 };
     if first {
         let soft = px * 4.5;
-        p.ui.plate(x, y, pw, ph, px * 3.0, soft, [0.006, 0.006, 0.008, p.dark * 0.80]);
+        p.ui.plate(x, y, pw, ph, px * 3.0, soft, [0.006, 0.006, 0.008, p.dark * 0.62]);
     } else {
         p.plate(x, y, pw, ph, 1.0);
     }

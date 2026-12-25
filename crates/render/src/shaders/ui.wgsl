@@ -24,6 +24,9 @@ struct UO { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1)
         let q = abs(i.uv) - i.box.xy + i.box.z;
         let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - i.box.z;
         a *= 1.0 - smoothstep(-i.box.w, 0.5, d);
+        // Blending happens in linear light, where three quarters black over white is
+        // still a mid grey. This makes a plate as dark as its number says to the eye.
+        a = 1.0 - pow(1.0 - clamp(a, 0.0, 1.0), 2.2);
     } else {
         a *= pow(t, 0.85);
     }

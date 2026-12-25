@@ -17,8 +17,15 @@ pub fn save_png(path: &Path, w: u32, h: u32, px: &[u8]) -> Result<(), String> {
 }
 
 pub fn renderer(q: Quality) -> Result<Renderer, String> {
-    let g = gpu::Gpu::new(gpu::instance(wgpu::Backends::PRIMARY), None)?;
-    Ok(Renderer::new(g, wgpu::TextureFormat::Rgba8UnormSrgb, q))
+    let mut why = String::from("No graphics card was found.");
+    for (b, soft) in crate::app::ways() {
+        match gpu::Gpu::new(gpu::instance(b), b, None, soft) {
+            Ok(g) => return Ok(Renderer::new(g, wgpu::TextureFormat::Rgba8UnormSrgb, q)),
+            Err(e) if e.starts_with("No graphics card") => {}
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
 }
 
 pub struct View {
