@@ -200,7 +200,7 @@ impl Fire {
             }
             let e = p.0;
             p.0 *= 1.0 - 210.0 / rate;
-            out += p.2.run(n * e, p.1, 3.0, rate).1 * 2.4;
+            out += p.2.run(n * e, p.1, 3.0, rate).1 * 1.8;
         }
         out
     }

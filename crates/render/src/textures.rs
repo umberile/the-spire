@@ -151,12 +151,14 @@ fn texel(m: Mat, u: f32, v: f32) -> Texel {
         Mat::Earth => {
             let g = fbm(u, v, 8, 6, 51);
             let f = fbm(u, v, 64, 2, 52);
-            let (d, _, id) = cells(u, v, 22, 53, 0.9);
-            let stone = smooth(0.30, 0.18, d) * smooth(0.62, 0.66, id);
+            // Small stones, few, of all sizes, some half buried.
+            let (d, _, id) = cells(u + f * 0.012, v + g * 0.02, 17, 53, 1.0);
+            let big = 0.10 + 0.24 * ((id - 0.80) * 5.0).clamp(0.0, 1.0);
+            let stone = smooth(big, big * 0.7, d) * smooth(0.80, 0.82, id) * (0.35 + 0.65 * smooth(0.4, 0.6, g));
             let k = 0.42 + 0.36 * g + 0.14 * f;
             let c = [0.80, 0.68, 0.54].map(|x| x * k);
-            let s = 0.50 + 0.3 * id;
-            Texel { c: [0, 1, 2].map(|i| c[i] * (1.0 - stone) + [0.86, 0.82, 0.76][i] * s * stone), h: g * 0.6 + f * 0.12 + stone * 0.35, rough: 0.96 }
+            let s = 0.38 + 0.25 * ((id * 37.0).fract());
+            Texel { c: [0, 1, 2].map(|i| c[i] * (1.0 - stone) + [0.80, 0.73, 0.64][i] * s * stone), h: g * 0.6 + f * 0.12 + stone * 0.35, rough: 0.96 }
         }
         Mat::Grass => {
             let g = fbm(u, v, 6, 5, 61);

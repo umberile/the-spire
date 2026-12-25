@@ -95,6 +95,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for v in rest {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
+        // `name@candle` brings a movable thing along; `name@some-flag` sets a flag.
+        if let Some((_, with)) = v.name.split_once('@') {
+            if let Some(i) = world.bodies.iter().position(|b| b.id == with) {
+                let q = Quat::from_rotation_y(v.yaw.to_radians());
+                sim.bodies[i].area = v.area;
+                sim.bodies[i].pos = v.pos + q * Vec3::new(0.32, -0.30, -0.62);
+                sim.bodies[i].rot = q;
+                sim.prev_bodies[i] = sim.bodies[i];
+            } else {
+                sim.flags.insert(with.to_string());
+            }
+        }
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
@@ -109,4 +121,81 @@ pub fn run(args: &[String]) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draw a world from many places and look for faults a person would see at once:
+    /// a blank picture, a black one, or single dead pixels in a lit surface (which is
+    /// what arithmetic gone wrong in a shader looks like).
+    fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
+        let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
+        let mut r = match renderer(Quality::level(quality)) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        println!("{name}: drawing with {} ({:?})", r.gpu.info.name, r.gpu.info.backend);
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for _ in 0..60 {
+            sim.tick(&Default::default());
+        }
+        let mut bad = vec![];
+        for (area, p, looks) in views {
+            let road = if name == "approach" && *area == 0 { spire_sim::places::approach::axis(p[2]) } else { 0.0 };
+            let top = Vec3::new(p[0] + road, if road == 0.0 && name == "lab" { 2.0 } else { 300.0 }, p[2]);
+            let y = if *area == 0 && name == "approach" {
+                top.y - world.areas[0].bvh.ray(top, Vec3::NEG_Y, 900.0, true).unwrap().0 + p[1]
+            } else {
+                p[1]
+            };
+            for (yaw, pitch) in *looks {
+                let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
+                let q = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
+                let pos = Vec3::new(top.x, y, p[2]);
+                f.cam = Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() };
+                f.exposure = f.exposure_at(*area, pos);
+                let px = r.snapshot(w, h, Some(&f));
+                let at = |x: u32, y: u32| {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i] as i32 + px[i + 1] as i32 + px[i + 2] as i32
+                };
+                let say = format!("{name} area {area} at {p:?} looking {yaw}, {pitch}");
+                let all: Vec<i32> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| at(x, y)).collect();
+                let mean = all.iter().sum::<i32>() as f32 / all.len() as f32 / 3.0;
+                let spread = (all.iter().map(|v| (*v as f32 / 3.0 - mean).powi(2)).sum::<f32>() / all.len() as f32).sqrt();
+                if mean < 4.0 || spread < 3.0 {
+                    bad.push(format!("{say}: nothing to see (brightness {mean:.0}, contrast {spread:.0})"));
+                }
+                for y in 3..h - 3 {
+                    for x in 3..w - 3 {
+                        let near = [at(x - 3, y), at(x + 3, y), at(x, y - 3), at(x, y + 3)];
+                        if at(x, y) < 9 && near.iter().all(|v| *v > 150) {
+                            bad.push(format!("{say}: a dead pixel at {x},{y}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
+    }
+
+    const ROUND: &[(f32, f32)] = &[(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (-90.0, 0.0), (-130.0, -10.0), (45.0, 30.0)];
+
+    #[test]
+    fn the_test_room_draws_cleanly() {
+        // Full size: the first fault this was written for showed at one spot in one view.
+        look_over("lab", 2, (1280, 720), &[(0, [3.5, 1.64, 2.6], ROUND), (0, [0.0, 1.64, 0.0], ROUND)]);
+    }
+    #[test]
+    fn the_valley_draws_cleanly() {
+        look_over("approach", 2, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0), (0.0, 45.0), (180.0, 0.0)]), (0, [-46.0, 1.64, 165.0], ROUND), (0, [0.0, 1.64, 120.0], &[(0.0, 10.0), (90.0, 0.0), (-90.0, 0.0)])]);
+    }
+    #[test]
+    fn low_quality_draws_cleanly() {
+        look_over("approach", 0, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0)]), (0, [-15.0, 1.64, 130.0], &[(60.0, -3.0), (-40.0, 0.0)]), (0, [0.0, 1.64, 12.0], &[(0.0, 10.0), (180.0, 0.0)])]);
+    }
 }

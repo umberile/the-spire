@@ -203,3 +203,73 @@ impl Speakers {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec2;
+    use spire_sim::level::Iso;
+    use spire_sim::places;
+    use spire_sim::player::{Input, Player};
+
+    fn db(x: f32) -> f32 {
+        20.0 * x.max(1e-9).log10()
+    }
+    /// Play the world from somewhere and measure it: average and peak, dB.
+    fn listen(sim: &mut Sim, secs: f32, inp: Input) -> (f32, f32) {
+        let mut m = Mixer::new(48_000);
+        let mut out = vec![];
+        let mut buf = [0.0f32; 1600];
+        let warm = 180;
+        for i in 0..warm + (secs * 60.0) as i32 {
+            sim.tick(&if i < warm { Input::default() } else { inp });
+            let ev = std::mem::take(&mut sim.events);
+            for (c, at) in ev.iter().filter_map(|e| cue(sim, e)) {
+                m.send(Msg::Play(c, at));
+            }
+            m.send(Msg::Scene(scene(sim, 0.8, false)));
+            m.render(&mut buf);
+            if i >= warm {
+                out.extend_from_slice(&buf);
+            }
+        }
+        let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+        (db(rms), db(out.iter().fold(0.0, |m, v| m.max(v.abs()))))
+    }
+    fn stand(sim: &mut Sim, area: usize, at: Vec3) {
+        let a = &sim.world.areas[area];
+        let d = a.bvh.ray(at, Vec3::NEG_Y, 400.0, true).expect("ground below").0;
+        sim.player = Player::new(area, Iso::new(at - Vec3::Y * d, glam::Quat::IDENTITY));
+        sim.prev = sim.player;
+    }
+
+    #[test]
+    fn the_places_sound_as_they_should() {
+        let w = Arc::new(places::by_name("approach").unwrap());
+        let mut s = Sim::new(w.clone());
+        let pass = listen(&mut s, 6.0, Input::default());
+        let mut s = Sim::new(w.clone());
+        let walk = listen(&mut s, 6.0, Input { mv: Vec2::Y, ..Default::default() });
+        let mut s = Sim::new(w.clone());
+        let hall = w.areas.iter().position(|a| a.name == "threshold").unwrap();
+        stand(&mut s, hall, w.areas[hall].spawn.p + Vec3::Y * 1.5);
+        let inside = listen(&mut s, 6.0, Input::default());
+        let fire = w.wicks.iter().find(|k| matches!(k.fuel, Fuel::Campfire)).unwrap();
+        let mut s = Sim::new(w.clone());
+        stand(&mut s, fire.area, fire.pos + Vec3::new(1.6, 40.0, 1.0));
+        let camp = listen(&mut s, 6.0, Input::default());
+        println!("pass {pass:.0?}, walking {walk:.0?}, hall {inside:.0?}, by a fire {camp:.0?} (average, peak dB)");
+        assert!(pass.0 > -44.0 && pass.0 < -26.0, "wind in the pass");
+        assert!(walk.1 > pass.1 + 3.0, "footsteps are lost in the wind");
+        assert!(inside.0 < pass.0 - 8.0, "the hall is no quieter than the pass");
+        assert!(camp.0 > pass.0 - 3.0, "a fire at arm's length cannot be heard");
+        for p in [pass, walk, inside, camp] {
+            assert!(p.1 < -1.0, "too loud: {p:?}");
+        }
+        // The bell carries a long way, and fades.
+        let near = hear(&s, fire.area, s.player.eye() + Vec3::X * 3.0, 28.0);
+        let far = hear(&s, fire.area, s.player.eye() + Vec3::X * 200.0, 28.0);
+        assert!(near.gain > 0.8 && far.gain > 0.02 && far.gain < 0.15 && far.dull > 0.5);
+        assert!(near.pan > 0.9, "a sound on the right is heard at {}", near.pan);
+    }
+}

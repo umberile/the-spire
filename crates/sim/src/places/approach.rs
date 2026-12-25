@@ -9,7 +9,7 @@ use super::land::{spread, Land};
 use super::{front, props, tower};
 use crate::geo::*;
 use crate::level::*;
-use crate::rng::{fbm2, mix, noise2, smooth, Rng};
+use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
 use crate::words;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
@@ -699,37 +699,28 @@ fn colossus(s: &mut Site) {
 
     // The sleeve, hollow, with room for one. You have to go in on your knees.
     let at = s.stand("fallen sleeve", 9.6, 196.0, -FRAC_PI_2, 1.6, 0.12, |g| {
-        // Mouth at +z, running back along -z.
-        let n = 14;
-        let l = 4.6;
-        let ring = |r: Vec2, i: usize| {
-            let a = PI * i as f32 / n as f32;
-            v2(a.cos() * r.x, a.sin() * r.y)
+        // Mouth at +z, running back along -z. A torn end of cloth, in stone.
+        let f = |p: Vec3| {
+            let t = (0.5 - p.z / 4.6).clamp(0.0, 1.0);
+            let q = v2(p.x, p.y);
+            let a = q.y.atan2(q.x);
+            // Folds run its length, deeper towards the hem, and wander.
+            let lean = 0.35 * noise2(v2(p.z * 0.5, 1.0), 77);
+            let fold = (a * 7.0 + lean).sin() * 0.6 + (a * 12.0 - lean * 2.0 + 1.0).sin() * 0.4;
+            let out = v2(2.25 - 0.55 * t, 2.05 - 0.45 * t);
+            let inn = v2(1.55 - 0.35 * t, 1.42 - 0.12 * t);
+            let oval = |r: Vec2| ((q / r).length() - 1.0) * r.min_element();
+            let shell = oval(out) - fold * (0.11 - 0.05 * t);
+            let hollow = oval(inn) - fold * 0.03;
+            // A rolled hem at the mouth; a broken end behind.
+            let hem = 2.18 + 0.10 * (a * 3.0 + 0.6).sin();
+            let ends = (p.z - hem).max(-2.45 + 0.16 * fbm3(p * 2.3, 2) - p.z);
+            let d = crate::sdf::smax(shell, ends, 0.16);
+            let d = crate::sdf::smax(d, -hollow.max(-1.95 - p.z), 0.10);
+            d.max(-0.45 - p.y)
         };
-        let out = |t: f32| v2(2.25 - 0.55 * t, 2.05 - 0.45 * t);
-        let inn = |t: f32| v2(1.55 - 0.35 * t, 1.42 - 0.12 * t);
         g.mat(Mat::Carved, scorched);
-        let m = 6;
-        let p = |r: Vec2, i: usize, t: f32| {
-            let q = ring(r, i);
-            let fold = 1.0 + 0.035 * ((i as f32) * 1.9).sin();
-            v3(q.x * fold, q.y * fold, l * (0.5 - t))
-        };
-        for j in 0..m {
-            let (t0, t1) = (j as f32 / m as f32, (j + 1) as f32 / m as f32);
-            for i in 0..n {
-                g.quad(p(out(t0), i, t0), p(out(t1), i, t1), p(out(t1), i + 1, t1), p(out(t0), i + 1, t0));
-                g.quad(p(inn(t0), i + 1, t0), p(inn(t1), i + 1, t1), p(inn(t1), i, t1), p(inn(t0), i, t0));
-            }
-        }
-        for i in 0..n {
-            g.quad(p(inn(0.0), i, 0.0), p(out(0.0), i, 0.0), p(out(0.0), i + 1, 0.0), p(inn(0.0), i + 1, 0.0));
-        }
-        // The broken end, closed.
-        for i in 0..n {
-            g.tri(v3(0.0, 0.0, l * -0.5), p(out(1.0), i + 1, 1.0), p(out(1.0), i, 1.0));
-            g.tri(v3(0.0, 0.0, l * -0.5 + 0.06), p(inn(0.98), i, 0.98), p(inn(0.98), i + 1, 0.98));
-        }
+        crate::sdf::sculpt_into(g, v3(-2.6, -0.5, -2.75), v3(2.6, 2.4, 2.5), 0.085, &f);
     });
     s.b.solid("sleeve floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Earth, [0.44, 0.38, 0.32]);

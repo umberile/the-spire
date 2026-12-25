@@ -11,10 +11,10 @@ struct VIn {
 }
 struct VOut {
     @builtin(position) clip: vec4f,
-    @location(0) pos: vec3f,
-    @location(1) normal: vec3f,
-    @location(2) uv: vec2f,
-    @location(3) color: vec4f,
+    @location(0) @interpolate(perspective, centroid) pos: vec3f,
+    @location(1) @interpolate(perspective, centroid) normal: vec3f,
+    @location(2) @interpolate(perspective, centroid) uv: vec2f,
+    @location(3) @interpolate(perspective, centroid) color: vec4f,
     @location(4) @interpolate(flat) mat: u32,
 }
 
@@ -74,7 +74,7 @@ fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
     let k = a * 0.5;
     let g = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
     let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    let f = f0 + (1.0 - f0) * pow(saturate(1.0 - vh), 5.0);
     let diff = s.base * (1.0 - s.metal) / PI;
     return (diff + min(d * g, 40.0) * f) * rad * nl;
 }
@@ -238,7 +238,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // Metals and wet stone need something to reflect.
     let r = reflect(dir, n);
     let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - max(dot(n, -dir), 0.0), 5.0);
+    let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
     ambient += sky_soft(r) * fr * z.sky * open * cav * (1.0 - s.rough * 0.55) * V.ground.w;
     ambient += hemi * f0 * s.metal * 0.6;
 
@@ -273,7 +273,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (q > rad * rad) { continue; }
         let di = sqrt(q);
         let ld = d / di;
-        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02);
+        // A flame is not a point: held against a wall it does not burn it white.
+        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0));
         if (l.gate.x >= 0.0) {
             let ga = V.gates[u32(l.gate.x)];
             if (l.gate.y > 0.5) {
