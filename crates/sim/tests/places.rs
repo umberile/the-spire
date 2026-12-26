@@ -20,7 +20,7 @@ fn areas() -> impl Iterator<Item = (&'static World, &'static Area)> {
     worlds().iter().flat_map(|w| w.areas.iter().map(move |a| (&**w, a)))
 }
 fn report(what: &str, bad: Vec<String>) {
-    assert!(bad.is_empty(), "{} {what}:\n  {}", bad.len(), bad.iter().take(30).cloned().collect::<Vec<_>>().join("\n  "));
+    assert!(bad.is_empty(), "{} {what}:\n  {}", bad.len(), bad.iter().take(60).cloned().collect::<Vec<_>>().join("\n  "));
 }
 
 /// Split a place into separate lumps of touching triangles, then follow the
@@ -543,4 +543,184 @@ fn his_notes_are_paragraphs_of_their_own() {
         }
     }
     report("stray marks in documents", bad);
+}
+
+/// Words nobody can see might as well not be there. From straight in front of
+/// them there must be nothing in the way.
+#[test]
+fn all_writing_is_in_plain_view() {
+    let (mut bad, mut n) = (vec![], 0);
+    for (w, a) in areas() {
+        for s in &a.signs {
+            n += 1;
+            let out = s.pose.dir(Vec3::Z);
+            let far = if a.name == "approach" { 0.5 } else { 1.0 };
+            let mut hid = BTreeMap::new();
+            for i in 0..11 {
+                for j in 0..3 {
+                    let p = s.pose.point(v3((i as f32 / 10.0 - 0.5) * s.w * 0.8, (j as f32 - 1.0) * s.h * 0.3, 0.0));
+                    if let Some((_, t)) = a.bvh.ray(p + out * far, -out, far - 0.02, true) {
+                        *hid.entry(a.pieces[t.piece as usize].name.clone()).or_insert(0) += 1;
+                    }
+                }
+            }
+            let c: i32 = hid.values().sum();
+            if c > 1 {
+                bad.push(format!("{} / {}: {:?} at {:.2}: {c} of 33 behind {hid:?}", w.name, a.name, s.text, s.pose.p));
+            }
+        }
+    }
+    assert!(n > 60, "only {n} signs found");
+    report("signs with something in front of them", bad);
+}
+
+/// Where two separate things pass through each other, somebody has to have
+/// looked and found it right: a bracket let into its wall, glass in its bars.
+/// A board hung across an arch is not on the list.
+const LET_IN: &[(&str, &str)] = &[
+    ("plumb strip", "strip haunches"),
+    // Glass in its stone.
+    ("vestibule mouldings", "vestibule glass"),
+    ("library stonework", "library glass"),
+    ("laboratory mouldings", "laboratory glass"),
+    ("chamber ribs", "chamber glass"),
+    // Irons bolted through mouldings, and chains round what they hold.
+    ("vestibule mouldings", "statue's chains"),
+    ("chained statue", "statue's chains"),
+    ("statue plinth", "chained statue"),
+    ("library stonework", "banner bracket"),
+    ("library stonework", "sconces"),
+    ("library stonework", "the eye"),
+    ("bookcases", "sconces"),
+    ("chamber ribs", "rollers"),
+    ("chamber ribs", "hanging bowl"),
+    ("furnace", "copper drum"),
+    ("copper drum", "cast skin"),
+    // Books lying on sloping stands, coats on their hangers, a foot between bars.
+    ("lectern", "primer"),
+    ("vox lectern", "vox primer"),
+    ("manus lectern", "manus primer"),
+    ("coat racks", "coats, to the touch"),
+    ("brazier behind bars", "bars"),
+    // Standing on two shelves at once is what gives these their height.
+    ("workbenches", "glassware"),
+];
+
+#[test]
+fn nothing_cuts_through_anything() {
+    let mut bad = vec![];
+    for (w, a) in areas() {
+        // Rocks and roots grow through each other out there.
+        if a.open_sky {
+            continue;
+        }
+        let mut met: BTreeMap<(u32, u32), (Vec3, Vec3)> = BTreeMap::new();
+        for t in &a.bvh.tris {
+            let me = &a.pieces[t.piece as usize];
+            if me.support == Support::Shell || !me.solid {
+                continue;
+            }
+            for (p, q) in [(t.a, t.b), (t.b, t.c), (t.c, t.a)] {
+                let l = p.distance(q);
+                if l < 1e-4 {
+                    continue;
+                }
+                let d = (q - p) / l;
+                a.bvh.overlap(p.min(q), p.max(q), |o| {
+                    let it = &a.pieces[o.piece as usize];
+                    if o.piece == t.piece || it.support == Support::Shell || !it.solid {
+                        return;
+                    }
+                    if let Some(h) = o.ray(p, d, l, true) {
+                        let at = p + d * h;
+                        let e = met.entry((t.piece.min(o.piece), t.piece.max(o.piece))).or_insert((at, at));
+                        *e = (e.0.min(at), e.1.max(at));
+                    }
+                });
+            }
+        }
+        for ((i, k), (lo, hi)) in met {
+            let (n, m) = (a.pieces[i as usize].name.as_str(), a.pieces[k as usize].name.as_str());
+            // Standing a little way into what is underneath is only good footing.
+            if hi.y - lo.y > 0.04 && !LET_IN.contains(&(n, m)) {
+                bad.push(format!("{} / {}: (\"{n}\", \"{m}\"), {:.2} across and {:.2} high, about {:.2}", w.name, a.name, (hi - lo).with_y(0.0).length(), hi.y - lo.y, (lo + hi) * 0.5));
+            }
+        }
+    }
+    report("pairs of things pass through each other", bad);
+}
+
+/// Two surfaces in one plane, facing the same way, flicker as the eye moves.
+/// A door that slides into a wall has to go all the way in.
+#[test]
+fn nothing_that_moves_stops_level_with_a_wall() {
+    let mut bad = vec![];
+    for w in worlds() {
+        for p in &w.parts {
+            let Some(area) = w.areas.get(p.area) else { continue };
+            let mesh = &w.meshes[p.mesh];
+            for x in [0.0f32, 1.0] {
+                let at = p.pose_at(x);
+                let mut hits: BTreeMap<String, (usize, Vec3)> = BTreeMap::new();
+                for t in mesh.idx.chunks(3) {
+                    let v = |i: usize| at.point(Vec3::from(mesh.verts[t[i] as usize].pos));
+                    let (a, b, c) = (v(0), v(1), v(2));
+                    let n = (b - a).cross(c - a);
+                    if n.length() < 0.004 {
+                        continue;
+                    }
+                    let n = n.normalize();
+                    for (i, j) in [(1, 1), (1, 3), (3, 1), (2, 2), (1, 5), (5, 1)] {
+                        let q = a + (b - a) * (i as f32 / 7.0) + (c - a) * (j as f32 / 7.0);
+                        area.bvh.overlap(q - 0.002, q + 0.002, |o| {
+                            if o.n.dot(n) > 0.9999 && o.closest(q).distance(q) < 0.0012 {
+                                let e = hits.entry(area.pieces[o.piece as usize].name.clone()).or_insert((0, q));
+                                e.0 += 1;
+                            }
+                        });
+                    }
+                }
+                for (name, (k, q)) in hits {
+                    bad.push(format!("{} / {}: {} at {x} lies in one plane with {name}, {k} places, e.g. {q:.2}", w.name, area.name, p.id));
+                }
+            }
+        }
+    }
+    report("moving things stop level with something", bad);
+}
+
+/// The chamber cannot see the library's wall, and used to get its own sun in
+/// through the doorway. Out in the valley the hall's door is another matter.
+#[test]
+fn no_sun_through_a_wall_next_door() {
+    for (w, a) in areas() {
+        for p in a.portals.iter().filter(|p| p.lid) {
+            println!("{} / {}: {} keeps the sun out", w.name, a.name, p.name);
+        }
+    }
+    let w = worlds().iter().find(|w| w.name == "approach").unwrap();
+    let a = w.areas.iter().find(|a| a.name == "chamber").unwrap();
+    // The library on one side, and the lift's shaft overhead.
+    assert!(a.portals.iter().all(|p| p.lid));
+}
+
+/// One wrong number can send a sliver of something a hundred metres out
+/// through the back wall, where nobody sees more than a hair of it.
+#[test]
+fn nothing_sticks_out_of_its_room() {
+    let mut bad = vec![];
+    for (w, a) in areas().filter(|(_, a)| !a.open_sky) {
+        let shell: Vec<_> = a.pieces.iter().filter(|p| p.support == Support::Shell).collect();
+        if shell.is_empty() || a.name == "lab" {
+            continue;
+        }
+        let lo = shell.iter().fold(Vec3::MAX, |m, p| m.min(p.lo)) - 0.6;
+        let hi = shell.iter().fold(Vec3::MIN, |m, p| m.max(p.hi)) + 0.6;
+        for p in &a.pieces {
+            if p.lo.cmplt(lo).any() || p.hi.cmpgt(hi).any() {
+                bad.push(format!("{} / {}: {} runs from {:.1} to {:.1}, and the room from {lo:.1} to {hi:.1}", w.name, a.name, p.name, p.lo, p.hi));
+            }
+        }
+    }
+    report("things stick out of their rooms", bad);
 }

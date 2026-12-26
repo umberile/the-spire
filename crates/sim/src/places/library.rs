@@ -435,11 +435,13 @@ fn bookcases(b: &mut AreaBuilder) {
         }
     }
     // Either side of the doors at both ends.
-    for (z, f, x0, x1) in [(-LONG, 1.0f32, -GX + 0.45, -2.62f32), (-LONG, 1.0, 2.62, GX - 0.60), (0.0, -1.0, -GX + 0.45, -3.55), (0.0, -1.0, 4.95, GX - 0.45)] {
+    for (z, f, x0, x1) in [(-LONG, 1.0f32, -GX + 0.45, -2.62f32), (-LONG, 1.0, 2.62, GX - 0.60), (0.0, -1.0, -GX + 0.45, -4.95), (0.0, -1.0, 4.95, GX - 0.45)] {
         seed += 1;
         run(v3(0.0, 0.0, z), v3(0.0, 0.0, f), x0, x1, low, seed);
     }
-    // The ends of the presses, each with its letter.
+    // The ends of the presses, each with its letter on both sides of the post
+    // that stands in front of it.
+    const LETTER: f32 = 0.33;
     for s in [-1.0f32, 1.0] {
         for k in 1..N {
             let at = facing(v3(s * (GX + 0.36), 0.0, -BAY * k as f32), v3(-s, 0.0, 0.0));
@@ -451,11 +453,15 @@ fn bookcases(b: &mut AreaBuilder) {
                     g.bevel(v3(-0.34, y0, 0.04), v3(0.34, y1, 0.066), 0.014);
                 }
                 g.mat(Mat::Gilt, shade(props::BRASS, 0.8));
-                g.bevel(v3(-0.13, 1.52, 0.04), v3(0.13, 1.90, 0.058), 0.008);
+                for x in [-LETTER, LETTER] {
+                    g.bevel(v3(x - 0.13, 1.52, 0.04), v3(x + 0.13, 1.90, 0.058), 0.008);
+                }
             });
             let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L"];
             let i = (k - 1) * 2 + (s > 0.0) as usize;
-            b.a.signs.push(Sign { text: letters[i], pose: Iso::new(at.point(v3(0.0, 1.71, 0.0595)), at.q), w: 0.22, h: 0.32, size: 0.22, ink: [0.10, 0.07, 0.05], sung: false });
+            for x in [-LETTER, LETTER] {
+                b.a.signs.push(Sign { text: letters[i], pose: Iso::new(at.point(v3(x, 1.71, 0.0595)), at.q), w: 0.22, h: 0.32, size: 0.22, ink: [0.10, 0.07, 0.05], sung: false });
+            }
         }
     }
     b.solid("bookcases", Support::Rests, |q| *q = g);
@@ -500,21 +506,22 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     // The chart, beside the door.
-    let c = facing(v3(-HX + 0.02, 2.12, LAMPS_AT - 2.42), v3(1.0, 0.0, 0.0));
+    let c = facing(v3(-HX + 0.02, 2.12, LAMPS_AT - 2.34), v3(1.0, 0.0, 0.0));
     b.solid("star chart", Support::Fixed, |g| g.place(c.p, c.q, |g| {
-        let (hw, hh) = (0.98, 0.86);
+        let (hw, hh) = (0.82, 0.80);
         g.mat(Mat::Panel, shade(OAK, 0.8));
-        g.bevel(v3(-hw - 0.36, -2.10, -0.03), v3(hw + 0.36, 2.0, 0.02), 0.01);
+        g.bevel(v3(-hw - 0.09, -2.10, -0.03), v3(hw + 0.09, 2.0, 0.02), 0.01);
         g.mat(Mat::Paper, [0.10, 0.14, 0.24]);
         g.boxy(v3(-hw, -hh, 0.0), v3(hw, hh, 0.045));
         g.mat(Mat::Gilt, shade(props::BRASS, 0.9));
         for (a, e) in [(v3(-hw - 0.09, hh, 0.0), v3(hw + 0.09, hh + 0.09, 0.09)), (v3(-hw - 0.09, -hh - 0.09, 0.0), v3(hw + 0.09, -hh, 0.09)), (v3(-hw - 0.09, -hh, 0.0), v3(-hw, hh, 0.09)), (v3(hw, -hh, 0.0), v3(hw + 0.09, hh, 0.09))] {
             g.bevel(a, e, 0.022);
         }
-        let at = |k: usize| (STARS[k] * 0.305 + v2(-0.01, 0.0)).extend(0.0475);
+        let scale = 0.275;
+        let at = |k: usize| (STARS[k] * scale).extend(0.0475);
         g.mat(Mat::Gilt, [0.78, 0.70, 0.50]);
         // Rings for the hours, then the figure.
-        for r in [0.36f32, 0.62, 0.84] {
+        for r in [0.33f32, 0.57, 0.78] {
             for i in 0..72 {
                 let (a, e) = (TAU * i as f32 / 72.0, TAU * (i as f32 + 0.5) / 72.0);
                 let q = |a: f32, r: f32| v3(a.cos() * r, a.sin() * r, 0.0462);
@@ -535,7 +542,7 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
         }
         let mut r = Rng::new(4);
         for _ in 0..46 {
-            let p = v3(r.range(-0.93, 0.93), r.range(-0.80, 0.70), 0.0465);
+            let p = v3(r.range(-0.78, 0.78), r.range(-0.74, 0.64), 0.0465);
             g.at(p, |g| stacks::star(g, 0.007 + 0.007 * r.f(), 4));
         }
         // Scored through, over and over, down to the bare board.
@@ -544,7 +551,7 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
             let across = i % 5 == 4;
             let a = if across { 2.35 } else { 0.72 } + 0.10 * r.s();
             let (d, l) = (Vec2::from_angle(a), r.range(0.10, 0.155));
-            let o = STARS[STRUCK] * 0.305 + v2(-0.01, 0.0) + d.perp() * if across { r.s() * 0.05 } else { -0.085 + 0.0085 * i as f32 };
+            let o = STARS[STRUCK] * scale + d.perp() * if across { r.s() * 0.05 } else { -0.085 + 0.0085 * i as f32 };
             let (p, q) = (o - d * l, o + d * l * r.range(0.75, 1.0));
             let e = d.perp() * r.range(0.0035, 0.0065);
             let z = 0.0500 + 0.0001 * (i % 3) as f32;
@@ -552,7 +559,7 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
             g.tri((p - e * 0.3).extend(z), (o + e).extend(z), (p + e * 0.3).extend(z));
         }
     }));
-    b.a.signs.push(Sign { text: "TOWARDS THE DOOR", pose: Iso::new(c.point(v3(0.0, 0.775, 0.047)), c.q), w: 1.3, h: 0.10, size: 0.066, ink: [0.75, 0.66, 0.44], sung: false });
+    b.a.signs.push(Sign { text: "TOWARDS THE DOOR", pose: Iso::new(c.point(v3(0.0, 0.715, 0.047)), c.q), w: 1.3, h: 0.10, size: 0.066, ink: [0.75, 0.66, 0.44], sung: false });
     b.interact(Interact::new("star-chart", "Look at the chart", Verb::Read("star-chart"), c.point(v3(0.0, 0.0, 0.06)), 0.85, 3.2));
     b.interact(Interact::new("lamp-door", "Try the door", Verb::Listen(&[
         "Locked, and no keyhole. Seven lamps stand about in front of it, and there is a chart on the wall.",
@@ -764,7 +771,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
     b.a.beacons.push(Beacon { flag: "eye-open", pos: c + v3(0.0, 0.0, 0.98), size: 0.9, color: v3(1.0, 0.72, 0.34) * 0.8 });
     w.rules.push(Rule { flag: "great-door", when: vec![When::Flag("eye-open")], text: "The eye looks at you for some time. Under it, the great door goes back.", keeps: true });
     for (id, s) in [("great-door-l", -1.0f32), ("great-door-r", 1.0)] {
-        part(w, id, 0, Iso::new(v3(s * GREAT_DOOR.w * 0.25, 0.0, -LONG - END * 0.5), Quat::IDENTITY), great_leaf(s), Motion::Slide(v3(s * 1.80, 0.0, 0.0)), Drive::Flag("great-door"), 0.17, Noise::Stone);
+        part(w, id, 0, Iso::new(v3(s * GREAT_DOOR.w * 0.25, 0.0, -LONG - END * 0.5), Quat::IDENTITY), great_leaf(s), Motion::Slide(v3(s * 1.90, 0.0, 0.0)), Drive::Flag("great-door"), 0.17, Noise::Stone);
     }
     b.interact(Interact::new("great-door", "Try the great door", Verb::Listen(&[
         "It has no handle on this side. Over it there is an eye, shut.",
@@ -1083,7 +1090,7 @@ fn lesson(b: &mut AreaBuilder) {
     b.solid("ring of voice", Support::Fixed, |g| g.at(c, |g| gothic::learning_ring(g, 1.05)));
     b.a.signs.push(Sign { text: "VOX", pose: Iso::new(c + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], sung: false });
     // Read from the ring. Behind it there is only the rail.
-    let desk = facing(c + v3(1.22, 0.0, 1.42), v3(-1.22, 0.0, -1.42));
+    let desk = facing(c + v3(1.10, 0.0, 1.28), v3(-1.10, 0.0, -1.28));
     let tip = Quat::from_rotation_x(props::LECTERN_TIP);
     b.solid("vox lectern", Support::Rests, |g| g.place(desk.p, desk.q, props::lectern));
     let on = |v: Vec3| desk.point(props::LECTERN_TOP + tip * v);
@@ -1109,7 +1116,7 @@ pub fn build() -> World {
         mist_density: 0.0025,
         mist_height: 60.0,
         exposure: 3.7,
-        shafts: 0.0075,
+        shafts: 0.0032,
         shaft_range: 48.0,
         shadow_range: 52.0,
         wind: 0.06,

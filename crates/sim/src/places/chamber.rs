@@ -809,12 +809,13 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         });
     });
     b.solid("engine wrenches", Support::Fixed, |g| {
+        // Inside one of the two blind arches, clear of the moulding round it.
         let s = inward(5.0, A - 0.01, 0.0);
-        g.place(s.p, s.q, |g| {
+        g.place(s.point(v3(-1.02, 0.0, 0.0)), s.q, |g| {
             g.mat(Mat::Panel, shade(OAK, 0.8));
-            g.bevel(v3(-0.95, 1.20, 0.0), v3(0.95, 2.10, 0.05), 0.012);
+            g.bevel(v3(-0.60, 1.20, 0.0), v3(0.60, 2.10, 0.05), 0.012);
             for k in 0..6 {
-                let x = -0.75 + 0.30 * k as f32;
+                let x = -0.475 + 0.19 * k as f32;
                 let l = 0.42 + 0.06 * (k % 3) as f32;
                 g.mat(Mat::Iron, shade([0.36, 0.34, 0.33], 0.8 + 0.08 * k as f32));
                 g.bevel(v3(x - 0.022, 1.92 - l, 0.055), v3(x + 0.022, 1.92, 0.075), 0.006);
@@ -825,7 +826,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     });
     let mut lit = vec![];
     b.solid("chamber sconces", Support::Fixed, |g| {
-        for (k, x) in [(0usize, -2.45f32), (0, 2.45), (5, 1.9), (7, -1.9), (1, 0.0), (11, 0.0)] {
+        for (k, x) in [(0usize, -2.45f32), (0, 2.45), (5, 2.2), (7, -2.2), (1, 0.0), (11, 0.0)] {
             let at = inward(k as f32, A - 0.005, 2.35);
             let at = Iso::new(at.point(v3(x, 0.0, 0.0)), at.q);
             g.place(at.p, at.q, |g| lit.push(at.point(stacks::sconce(g))));
@@ -859,7 +860,7 @@ fn room(w: &mut World) -> AreaBuilder {
         mist_density: 0.0025,
         mist_height: 60.0,
         exposure: 3.6,
-        shafts: 0.011,
+        shafts: 0.0048,
         shaft_range: 40.0,
         shadow_range: 40.0,
         wind: 0.04,

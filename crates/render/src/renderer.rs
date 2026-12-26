@@ -14,7 +14,7 @@ use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Mat, Mesh, Vertex};
+use spire_sim::geo::{Geo, Mat, Mesh, Vertex};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -200,6 +200,9 @@ struct GpuArea {
     sung: Vec<(usize, Vec<SignV>)>,
     /// For each doorway, how much sun stands in it on this side: 0..1.
     gate_sun: Vec<f32>,
+    /// What stands in the doorways to keep the sun out where there is a roof
+    /// beyond. Only the sun ever meets it.
+    lids: Option<(Buffer, Buffer, u32)>,
 }
 
 /// A far slice of sun shadow, drawn once and kept until the traveller has
@@ -938,6 +941,17 @@ impl Renderer {
                     lit as f32 / 25.0
                 })
                 .collect();
+            let mut g = Geo::default();
+            for p in a.portals.iter().filter(|p| p.lid) {
+                // Set back, so that no bias lets a line of light in along the
+                // edge, and wide enough that nothing slants in round it.
+                let x = p.w * 0.5 + 0.6;
+                g.place(p.pose.p, p.pose.q, |g| g.boxy(Vec3::new(-x, -0.6, -0.6), Vec3::new(x, p.h + 0.6, -0.12)));
+            }
+            let lids = (!g.mesh.idx.is_empty()).then(|| {
+                let vb = self.gpu.buffer("lids", BufferUsages::VERTEX, bytemuck::cast_slice(&g.mesh.verts));
+                (vb, self.gpu.buffer("lids", BufferUsages::INDEX, bytemuck::cast_slice(&g.mesh.idx)), g.mesh.idx.len() as u32)
+            });
             bytes += (a.mesh.verts.len() * size_of::<Vertex>() + idx.len() * 4) as u64;
             areas.push(GpuArea {
                 vb: self.gpu.buffer("area", BufferUsages::VERTEX, bytemuck::cast_slice(&a.mesh.verts)),
@@ -947,6 +961,7 @@ impl Renderer {
                 signs: (!sv.is_empty()).then(|| (self.gpu.buffer("signs", BufferUsages::VERTEX, bytemuck::cast_slice(&sv)), sv.len() as u32)),
                 sung,
                 gate_sun,
+                lids,
             });
         }
         let t = self.gpu.device.create_texture(&TextureDescriptor {
@@ -1199,8 +1214,14 @@ impl Renderer {
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
                 let deep = -p.normal() * if close { 0.32 } else { 0.0 };
-                let c = p.outline();
+                let mut c = p.outline();
                 let n = c.len();
+                // A shade too big, tucked in behind the stone all round, or
+                // what is behind this place shows along the edge as a hair of sky.
+                let mid = c.iter().copied().sum::<Vec3>() / n as f32;
+                for v in &mut c {
+                    *v += (*v - mid).normalize_or_zero() * 0.008;
+                }
                 let first = gate_verts.len() as u32;
                 for off in [Vec3::ZERO, deep] {
                     for k in 1..n - 1 {
@@ -1593,6 +1614,7 @@ impl Renderer {
                 slots.push(u);
             }
         }
+        let sun_jobs = shadow_jobs.len();
         for (ci, li) in pages.iter().enumerate() {
             let Some(l) = li.filter(|_| redraw[ci]).map(|i| &f.lights[i]) else { continue };
             for (fi, (d, up)) in [
@@ -1630,7 +1652,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for (slot, view, area, planes) in &shadow_jobs {
+        for (ji, (slot, view, area, planes)) in shadow_jobs.iter().enumerate() {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -1668,6 +1690,11 @@ impl Renderer {
             if let Some((a, b)) = run {
                 p.draw_indexed(a..b, 0, 0..1);
                 st.shadow_draws += 1;
+            }
+            if let Some((vb, ib, n)) = ga.lids.as_ref().filter(|_| ji < sun_jobs) {
+                p.set_vertex_buffer(0, vb.slice(..));
+                p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
+                p.draw_indexed(0..*n, 0, 0..1);
             }
             for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
                 let gm = &gw.meshes[*mesh];

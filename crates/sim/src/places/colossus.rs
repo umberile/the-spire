@@ -188,14 +188,15 @@ pub fn provost(cell: f32) -> Mesh {
         g.mat(Mat::Iron, [0.40, 0.15, 0.08]);
         for s in [-1.0f32, 1.0] {
             for (x, l, w) in [(0.030f32, 0.085f32, 0.0024f32), (0.040, 0.128, 0.0034), (0.050, 0.055, 0.0020)] {
+                // Felt for from in front. It ends where there is no more face.
                 let pts: Vec<Vec3> = (0..12)
-                    .map(|i| {
+                    .map_while(|i| {
                         let y = 0.014 - l * i as f32 / 11.0;
                         let mut q = v3(s * (x + 0.0018 * (i as f32 * 1.1 + x * 90.0).sin()), y, 0.14);
                         for _ in 0..40 {
                             q.z -= mask(q).max(0.0) * 0.8;
                         }
-                        q
+                        (mask(q) < 0.001).then_some(q)
                     })
                     .collect();
                 g.sweep(&ngon(6, w, 0.0), &pts, Vec3::Z, false, true);

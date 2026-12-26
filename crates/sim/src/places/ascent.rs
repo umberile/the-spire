@@ -692,7 +692,7 @@ pub fn forest(w: &mut World) -> AreaBuilder {
         mist_base: WOOD.0,
         air: 110.0,
         air_pow: 1.5,
-        shafts: 0.013,
+        shafts: 0.006,
         shaft_range: 60.0,
         exposure: 2.5,
         shadow_range: 85.0,

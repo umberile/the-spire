@@ -627,7 +627,7 @@ pub fn seclusion(b: &mut AreaBuilder, wall: Iso, o: Hole) {
     let card = Iso::new(wall.point(v3(o.x, slot - 0.122, 0.0465)), wall.q);
     b.a.signs.push(Sign { text: "IN SECLUSION\nBACK IN 300 YEARS", pose: card, w: 0.27, h: 0.13, size: 0.030, ink: [0.12, 0.09, 0.08], sung: false });
     b.solid("milk bottles", Support::Rests, |g| g.place(wall.p, wall.q, |g| {
-        for (x, z) in [(0.30f32, 0.074f32), (0.40, 0.070), (0.505, 0.076), (0.70, 0.072)] {
+        for (x, z) in [(0.30f32, 0.080f32), (0.40, 0.080), (0.505, 0.080), (0.70, 0.080)] {
             g.at(v3(o.x + x - 0.62, 0.62, z), |g| {
                 g.mat(Mat::Marble, [0.62, 0.70, 0.68]);
                 g.lathe(&[v2(0.0, 0.0), v2(0.036, 0.0), v2(0.039, 0.008), v2(0.039, 0.135), v2(0.020, 0.182), v2(0.019, 0.208), v2(0.024, 0.212), v2(0.024, 0.226), v2(0.0, 0.226)], 18);

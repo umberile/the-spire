@@ -205,7 +205,7 @@ pub fn build() -> World {
         mist_base: 3.0,
         air: 3400.0,
         air_pow: 1.45,
-        shafts: 0.0011,
+        shafts: 0.0007,
         shaft_range: 120.0,
         exposure: 1.45,
         shadow_range: 260.0,

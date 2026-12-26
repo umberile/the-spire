@@ -96,6 +96,9 @@ pub struct Portal {
     /// The part on this side that covers it while at rest: from here nothing
     /// shows until that has moved. Empty if it always stands open.
     pub door: &'static str,
+    /// The place beyond is roofed, so this place's sun can't come in by it.
+    /// Neither side can see the other's walls; this is how it knows.
+    pub lid: bool,
 }
 
 impl Portal {
@@ -774,6 +777,7 @@ impl AreaBuilder {
             to_portal: usize::MAX,
             xf: Iso::ID,
             door: "",
+            lid: false,
         });
     }
 

@@ -137,7 +137,9 @@ impl<'a> Frame<'a> {
                 }
             }
             let up = face.dot(a.env.sun_dir);
-            if white(a.env.sun) > 0.0 && up > 0.0 && a.bvh.ray(p + face * 0.03, a.env.sun_dir, 200.0, true).is_none() {
+            if white(a.env.sun) > 0.0 && up > 0.0 && a.bvh.ray(p + face * 0.03, a.env.sun_dir, 200.0, true).is_none()
+                && !a.portals.iter().any(|g| g.lid && g.crossing(p + face * 0.03, p + a.env.sun_dir * 200.0).is_some())
+            {
                 lit += white(a.env.sun) * up / std::f32::consts::PI;
             }
             // The sun of the place beyond an opening, falling in through it.

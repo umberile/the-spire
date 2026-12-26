@@ -27,6 +27,8 @@ const HIGH: f32 = 14.0;
 /// The doorway in from the porter's hall, and the way out at the far end.
 pub const IN: Hole = Hole { x: 0.0, w: 4.4, sill: 0.0, spring: 5.2, rise: 1.55 };
 pub const GATE: Hole = Hole { x: 0.0, w: 5.0, sill: 0.0, spring: 5.4, rise: 1.35 };
+/// The height of the three suns over the gate.
+const SUNS: f32 = 10.20;
 const SNUG: Hole = Hole { x: 0.0, w: 1.7, sill: 0.0, spring: 2.15, rise: 0.5 };
 
 const STONE: Tint = [0.93, 0.87, 0.78];
@@ -177,7 +179,7 @@ fn nave(w: &mut World) -> AreaBuilder {
         mist_density: 0.0035,
         mist_height: 60.0,
         exposure: 2.5,
-        shafts: 0.013,
+        shafts: 0.0055,
         shaft_range: 42.0,
         shadow_range: 46.0,
         wind: 0.10,
@@ -498,7 +500,7 @@ fn nave(w: &mut World) -> AreaBuilder {
     cord(w, &mut b);
     for (i, (id, flag)) in [("warm-near", "warm:near"), ("warm-high", "warm:high"), ("warm-dark", "warm:dark")].into_iter().enumerate() {
         w.rules.push(Rule { flag, when: vec![When::Lit(id)], text: "", keeps: false });
-        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, 9.98, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85 });
+        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, SUNS, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85 });
     }
     w.rules.push(Rule {
         flag: "warm-gate",
@@ -620,10 +622,13 @@ fn furniture(b: &mut AreaBuilder) {
             g.at(v3(0.0, 1.75, 0.0), |g| { props::candle(g, 0.045, 0.10); });
         }));
     }
-    // The gate's three cold suns, on a dark panel over the arch.
-    b.solid("three cold suns", Support::Fixed, |g| g.at(v3(0.0, 9.98, -LONG), |g| {
+    // The gate's three cold suns, on a dark panel over the arch, and what is
+    // written about them.
+    b.solid("three cold suns", Support::Fixed, |g| g.at(v3(0.0, SUNS, -LONG), |g| {
         g.mat(Mat::Marble, [0.13, 0.125, 0.135]);
-        g.bevel(v3(-2.75, -0.50, -0.02), v3(2.75, 0.50, 0.09), 0.02);
+        g.bevel(v3(-2.75, -0.48, -0.02), v3(2.75, 0.86, 0.09), 0.02);
+        g.mat(Mat::Gilt, shade(props::BRASS, 0.95));
+        g.bevel(v3(-2.58, 0.46, 0.07), v3(2.58, 0.80, 0.115), 0.012);
         for k in 0..3 {
             g.place(v3((k as f32 - 1.0) * 1.7, 0.0, 0.09), Quat::from_rotation_x(FRAC_PI_2), |g| {
                 g.mat(Mat::Gilt, shade(props::BRASS, 0.8));
@@ -635,7 +640,7 @@ fn furniture(b: &mut AreaBuilder) {
             }
         }
     }));
-    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, 9.17, -LONG + 0.004), Quat::IDENTITY), w: 4.2, h: 0.42, size: 0.30, ink: [0.30, 0.24, 0.18], sung: false });
+    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], sung: false });
     b.interact(Interact::new("warm-gate", "Put a hand on the gate", Verb::Listen(&[
         "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, all of them out.",
         "Three suns, and somewhere in the hall three things that would burn.",

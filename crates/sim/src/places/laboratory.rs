@@ -412,7 +412,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         for (p, yaw, l) in benches {
             g.place(p + Vec3::Y * 0.24, Quat::from_rotation_y(yaw), |g| {
                 for k in 0..(l / 0.34) as usize {
-                    if r.chance(0.75) {
+                    // Clear of the legs at the far end.
+                    if r.chance(0.75) && 0.34 * (k as f32) < l - 0.56 {
                         g.place(v3(-l * 0.5 + 0.28 + 0.34 * k as f32, 0.0, r.s() * 0.12), Quat::from_rotation_y(r.f() * TAU), |g| g.with(Affine3A::from_scale(Vec3::splat(1.5)), |g| vessel(g, &mut r)));
                     }
                 }

@@ -236,7 +236,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         mist: v3(0.020, 0.019, 0.018),
         mist_density: 0.010,
         mist_height: 30.0,
-        shafts: 0.05,
+        shafts: 0.024,
         shaft_range: 22.0,
         echo: 0.85,
         weather: 0.05,
