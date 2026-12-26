@@ -37,6 +37,7 @@ New-Item -ItemType Directory -Force $data | Out-Null
 $env:SPIRE_DATA = $data
 $env:SPIRE_NO_BOX = '1'
 $log = Join-Path $data 'logs\spire.log'
+$beside = Split-Path -Parent (Resolve-Path $Exe)
 $faults = @()
 
 function Tap([int]$scan) { [Hands]::Key($scan, $false); Start-Sleep -Milliseconds 150; [Hands]::Key($scan, $true); Start-Sleep -Milliseconds 700 }
@@ -119,6 +120,16 @@ try {
         if ($game.ExitCode -ne 0) { $faults += "it left with code $($game.ExitCode)" }
     } else { $faults += 'still running 15 s after its window was closed' }
     foreach ($f in 'settings.json', 'save-approach.json', 'pictures\*.png') { if (-not (Test-Path (Join-Path $data $f))) { $faults += "there is no $f" } }
+    # The performance log: beside the program, finished, and with some play in it.
+    $said = @(Select-String -Path $log -Pattern 'performance log: (.+)$')
+    if (-not $said) { $faults += 'no performance log was begun' } else {
+        $pace = $said[-1].Matches[0].Groups[1].Value.Trim()
+        if ((Split-Path -Parent $pace) -ne $beside) { $faults += "the performance log is not beside the program: $pace" }
+        $text = Get-Content -Raw $pace
+        if ($text -notmatch 'Left cleanly after' -or $text -notmatch '(?m)^approach ') { $faults += 'the performance log is not finished' }
+        Copy-Item $pace (Join-Path $Out 'performance.txt')
+        Write-Host "`n--- the performance log`n$text"
+    }
 } catch { $faults += "$_" } finally {
     if (-not $game.HasExited) { $game.Kill() }
     Write-Host "`n--- the game's own log"

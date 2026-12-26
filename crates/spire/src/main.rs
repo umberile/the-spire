@@ -10,6 +10,7 @@ mod pages;
 #[path = "../../sim/tests/scripts/mod.rs"]
 mod scripts;
 mod shot;
+mod sitting;
 mod sound;
 mod store;
 

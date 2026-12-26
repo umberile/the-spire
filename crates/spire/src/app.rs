@@ -1,6 +1,7 @@
 //! The window, the graphics card, the keys and the clock.
 
 use crate::game::{Btn, Game, Want};
+use crate::sitting::{Frame, Sitting};
 use crate::sound::Speakers;
 use crate::store::{Display, Store};
 use crate::{oops, pages, shot};
@@ -55,6 +56,10 @@ pub struct App {
     window: Option<Arc<Window>>,
     screen: Option<Screen>,
     ears: Speakers,
+    /// How this sitting is running, for the player to send back.
+    sitting: Option<Sitting>,
+    /// The settings it last heard of.
+    told: String,
     began: Instant,
     last: Instant,
     /// When the last picture was begun.
@@ -264,6 +269,9 @@ impl App {
         };
         log::info!("{say}");
         self.game.toast(say);
+        if let Some(l) = &mut self.sitting {
+            l.just("an F4 report");
+        }
     }
 
     fn take_picture(&mut self) {
@@ -271,6 +279,9 @@ impl App {
         s.r.ui.begin(w as f32, h as f32);
         let px = s.r.snapshot(w, h, self.game.frame().as_ref());
         let when = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        if let Some(l) = &mut self.sitting {
+            l.just("saving a picture");
+        }
         let p = self.game.store.dir.join("pictures").join(format!("spire-{when}.png"));
         match shot::save_png(&p, w, h, &px) {
             Ok(()) => self.game.toast("Picture saved"),
@@ -342,6 +353,9 @@ impl App {
                 let t = Instant::now();
                 s.r.set_world(&sim.world);
                 s.given = Some(sim.world.clone());
+                if let Some(l) = &mut self.sitting {
+                    l.just("handing the world to the card");
+                }
                 log::info!("{} handed to the card in {:.2} s", sim.world.name, t.elapsed().as_secs_f32());
             }
         }
@@ -367,6 +381,8 @@ impl App {
         s.r.ui.begin(size.width as f32, size.height as f32);
         pages::draw(&mut self.game, &mut s.r.ui);
         s.r.render(&tex.texture.create_view(&Default::default()), size.width, size.height, self.game.frame().as_ref());
+        // The time since the last picture was begun holds that one's drawing, not this one's.
+        let drew = self.game.draw_ms;
         self.game.draw_ms = t.elapsed().as_secs_f32() * 1000.0;
         self.game.stats = s.r.stats;
         w.pre_present_notify();
@@ -379,6 +395,25 @@ impl App {
             while self.game.frames.len() > 600 {
                 self.game.frames.pop_front();
             }
+        }
+        if let Some(l) = &mut self.sitting {
+            if std::mem::take(&mut self.game.saved) {
+                l.just("saving the game");
+            }
+            let (g, set) = (&self.game, &self.game.set);
+            let now = format!("{} x {}, {:?}, quality {}, vsync {}, field of view {:.0}", size.width, size.height, set.display, set.quality, if set.vsync { "on" } else { "off" }, set.fov);
+            if now != self.told {
+                let hz = w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map_or("unknown".into(), |r| format!("{:.0} Hz", r as f32 / 1000.0));
+                l.about = format!("Card: {}\nProcessor: {} threads\nSound: {}\nScreen: {hz}\nSettings: {now}", g.about, std::thread::available_parallelism().map_or(0, |n| n.get()), self.ears.about);
+                l.note(now.clone());
+                self.told = now;
+            }
+            // Longer than this is a computer that was put to sleep.
+            let ms = (t - before).as_secs_f32() * 1000.0;
+            if self.focused && self.shown && !back && ms < 10_000.0 {
+                l.frame(Frame { ms, sim_ms: g.sim_ms, draw_ms: drew, stats: &g.stats, place: g.place() }, || g.whereabouts());
+            }
+            l.tend();
         }
         if !self.shown {
             self.shown = true;
@@ -559,11 +594,18 @@ fn icon() -> Option<winit::window::Icon> {
 pub fn run(store: Store) -> Result<(), String> {
     let began = Instant::now();
     let el = EventLoop::new().map_err(|e| format!("There is no screen to open a window on.\n\n{e}"))?;
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf()));
+    let sitting = Sitting::begin(beside.as_deref(), &store.dir);
+    if let Some(s) = &sitting {
+        log::info!("performance log: {}", s.path.display());
+    }
     let mut app = App {
         game: Game::new(store),
         window: None,
         screen: None,
         ears: Speakers::open(),
+        sitting,
+        told: String::new(),
         began,
         last: began,
         drawn: began,
@@ -578,6 +620,9 @@ pub fn run(store: Store) -> Result<(), String> {
         windowed: (PhysicalSize::new(1280, 720), None),
     };
     el.run_app(&mut app).map_err(|e| format!("The window stopped working.\n\n{e}"))?;
+    if let Some(s) = app.sitting.take() {
+        s.end(if app.failed { "Stopped by a fault" } else { "Left cleanly" });
+    }
     log::info!("left cleanly after {:.0} s", began.elapsed().as_secs_f32());
     if app.failed {
         return Err(String::new());

@@ -33,6 +33,8 @@ If the picture is wrong or it won't start, try `"The Spire.exe" --graphics=dx12`
 | F4 | write a short report and copy it, ready to paste |
 | F12 | save a picture |
 
+Each time you play, the game writes a file called `performance`, with the date and time, beside `The Spire.exe`. It says how smoothly the game ran in each place, and where it was slowest. It names your graphics card and settings, nothing about you, and it is never sent anywhere: that is up to you. If the game may not write there, the file goes with the saves.
+
 Saves, settings, logs, reports and pictures are in `%APPDATA%\TheSpire` (on Linux, `~/.local/share/the-spire`).
 
 ## Build it

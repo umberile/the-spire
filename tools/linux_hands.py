@@ -47,6 +47,7 @@ def main():
     t = t[:start] + HANDS + t[t.index("'@\n", start) + 3:]
     t = swap(t, "$game.CloseMainWindow()", "(Close-It)")
     t = swap(t, '"quality":0', f'"quality":{a.quality}')
+    t = swap(t, "Split-Path -Parent (Resolve-Path $Exe)", f"'{a.exe.resolve().parent}'")
     t = swap(t, "Played on Windows", "Played on Linux")
     (out / "hands.ps1").write_text(t)
     game = out / "game.sh"
