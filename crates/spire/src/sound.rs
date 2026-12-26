@@ -50,6 +50,13 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
     let here = |g: f32| At { gain: g, ..At::HERE };
     Some(match e {
         Event::Step { mat, loud } => (Cue::Step(surface(*mat)), here(0.30 + 0.45 * loud)),
+        Event::Second { area, pos, mat, loud } => {
+            // As one's own, but softer, and from where one was.
+            let mut a = hear(sim, *area, *pos, 4.0);
+            a.gain *= 0.62 * (0.30 + 0.45 * loud);
+            a.dull = (a.dull + 0.2).min(1.0);
+            (Cue::Step(surface(*mat)), a)
+        }
         Event::Jump => (Cue::Take, here(0.5)),
         Event::Land { mat, speed } => (Cue::Land(surface(*mat)), here((speed / 9.0).clamp(0.25, 1.0))),
         Event::Read(_) | Event::Found(_) => (Cue::Page, here(0.8)),
@@ -280,6 +287,47 @@ mod tests {
         let d = a.bvh.ray(at, Vec3::NEG_Y, 400.0, true).expect("ground below").0;
         sim.player = Player::new(area, Iso::new(at - Vec3::Y * d, glam::Quat::IDENTITY));
         sim.prev = sim.player;
+    }
+
+    /// Heard under one's own feet, and apart from them, and never the louder.
+    #[test]
+    fn someone_a_little_behind() {
+        let w = Arc::new(places::by_name("vestibule").unwrap());
+        let mut sim = Sim::new(w.clone());
+        sim.player = Player::new(w.area_named("lost-property").unwrap(), Iso::yaw(Vec3::new(-3.0, 0.05, -1.6), -std::f32::consts::FRAC_PI_2));
+        sim.prev = sim.player;
+        let mut m = Mixer::new(48_000);
+        let (mut own, mut other, mut out) = (vec![], vec![], vec![]);
+        let mut buf = [0.0f32; 1600];
+        for t in 0..420usize {
+            sim.tick(&Input { mv: if (60..155).contains(&t) { Vec2::Y } else { Vec2::ZERO }, ..Default::default() });
+            for e in std::mem::take(&mut sim.events) {
+                let Some((c, at)) = cue(&sim, &e) else { continue };
+                match e {
+                    Event::Step { .. } => own.push((t, at.gain)),
+                    Event::Second { .. } => other.push((t, at.gain)),
+                    _ => {}
+                }
+                m.send(Msg::Play(c, at));
+            }
+            m.send(Msg::Scene(scene(&sim, 0.8, false)));
+            m.render(&mut buf);
+            out.extend_from_slice(&buf);
+        }
+        let peak = |a: usize, b: usize| db(out[a * 1600..b * 1600].iter().fold(0.0, |m, v| m.max(v.abs())));
+        println!("own {own:.2?}, other {other:.2?}");
+        assert!(own.len() >= 3 && other.len() >= 2, "too few to tell");
+        for (t, g) in &other {
+            // Against the hush just before it falls.
+            let (hush, foot) = (peak(t - 2, *t), peak(*t, t + 3));
+            println!("at {t}: {hush:.0} dB, then {foot:.0} dB");
+            assert!(foot > hush + 6.0, "lost under one's own at {t}");
+            assert!(own.iter().all(|o| *g < o.1 * 0.7), "as loud as one's own");
+        }
+        let yours = own.iter().map(|o| peak(o.0, o.0 + 3)).fold(-99.0, f32::max);
+        let theirs = other.iter().map(|o| peak(o.0, o.0 + 3)).fold(-99.0, f32::max);
+        println!("loudest: own {yours:.1} dB, other {theirs:.1} dB");
+        assert!(theirs < yours - 3.0);
     }
 
     #[test]

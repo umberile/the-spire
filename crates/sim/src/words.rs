@@ -180,6 +180,8 @@ Third row. Hats. One umbrella, wet.
 
 Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I was right about the knee. C.V.
 
+Fifth row. One pair of footsteps, handed in from the stair. No trouble to anyone. They will see you as far as the door.
+
 On the table. One ring, black, on a saucer. Please do not put it on. He gives advice.
 
 By the brazier. One pair of boots, small, valley mud. Not lost. She took them off at the gate and stood them side by side, and went on in her stockings so as not to mark the floor.

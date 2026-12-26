@@ -5,10 +5,11 @@ use crate::body::{self, Body};
 use crate::geo::Mat;
 use crate::level::*;
 use crate::player::{Input, Player};
+use crate::rng::Rng;
 use crate::works::{self, Beam, Moving, Pulse, Shape, Wisp, HEAVY, PART};
 use crate::world::World;
 use glam::{Quat, Vec3};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 pub const DT: f32 = 1.0 / 60.0;
@@ -16,6 +17,8 @@ pub const DT: f32 = 1.0 / 60.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Step { mat: Mat, loud: f32 },
+    /// A footfall, and not the traveller's.
+    Second { area: usize, pos: Vec3, mat: Mat, loud: f32 },
     Jump,
     Land { mat: Mat, speed: f32 },
     /// Open a document.
@@ -80,6 +83,21 @@ pub struct Swing {
     pub vel: f32,
 }
 
+/// Footsteps with nobody in them, a little behind the traveller's own. There
+/// is nothing to see or to bump into, and they never come any nearer.
+#[derive(Clone, Debug, Default)]
+struct Second {
+    area: usize,
+    /// Where the traveller has lately been, oldest first, a hand's breadth apart.
+    trail: VecDeque<Vec3>,
+    /// Footfalls on their way: the wait, what they fall on, how loudly.
+    due: Vec<(f32, Mat, f32)>,
+    /// The traveller's latest, until one more has been taken than that.
+    last: Option<(Mat, f32)>,
+    /// How long the traveller has been standing still.
+    rest: f32,
+}
+
 /// What pressing E would do right now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Focus {
@@ -140,6 +158,7 @@ pub struct Sim {
     pub focus: Option<(Focus, Vec3, Iso)>,
     last: Input,
     touched: f32,
+    second: Second,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -212,6 +231,7 @@ impl Sim {
             focus: None,
             last: Input::default(),
             touched: 0.0,
+            second: Second::default(),
             world,
         };
         for k in 0..sim.parts.len() {
@@ -465,6 +485,47 @@ impl Sim {
         self.events.push(Event::Crossed);
     }
 
+    /// Where a second pair of feet is kept, let it keep up.
+    fn follow(&mut self, step: Option<(Mat, f32)>) {
+        const APART: f32 = 0.1;
+        let (p, s) = (&self.player, &mut self.second);
+        let Some(gap) = self.world.areas[p.area].second else {
+            *s = Second::default();
+            return;
+        };
+        if s.area != p.area || s.trail.back().is_some_and(|b| b.distance(p.pos) > 1.0) {
+            *s = Second { area: p.area, ..Default::default() };
+        }
+        if s.trail.back().is_none_or(|b| b.distance(p.pos) >= APART) {
+            s.trail.push_back(p.pos);
+        }
+        // Nobody falls in behind until there is room to.
+        let long = (gap / APART) as usize + 1;
+        if s.trail.len() < long {
+            return;
+        }
+        s.trail.drain(..s.trail.len() - long);
+        if let Some((mat, loud)) = step {
+            // Nearly in time with yours, and never quite.
+            let late = Rng::new((self.time * 60.0) as u64).range(0.17, 0.23);
+            s.due.push((late, mat, loud));
+            s.last = step;
+        }
+        s.rest = if p.vel.length() < 0.3 { s.rest + DT } else { 0.0 };
+        if s.rest > 0.5 {
+            if let Some((mat, loud)) = s.last.take() {
+                s.due.push((0.0, mat, loud.min(0.65) * 0.8));
+            }
+        }
+        let pos = s.trail[0];
+        for d in &mut s.due {
+            d.0 -= DT;
+        }
+        for (_, mat, loud) in s.due.extract_if(.., |d| d.0 <= 0.0) {
+            self.events.push(Event::Second { area: p.area, pos, mat, loud });
+        }
+    }
+
     pub fn tick(&mut self, inp: &Input) {
         // Nobody walks off in the middle of a thought.
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
@@ -510,13 +571,14 @@ impl Sim {
         if let Some(speed) = m.landed {
             self.events.push(Event::Land { mat, speed });
         }
-        if m.step {
-            let loud = if inp.crouch { 0.35 } else if inp.sprint { 1.0 } else { 0.65 };
+        let step = m.step.then(|| (mat, if inp.crouch { 0.35 } else if inp.sprint { 1.0 } else { 0.65 }));
+        if let Some((mat, loud)) = step {
             self.events.push(Event::Step { mat, loud });
         }
         if let Some(xf) = m.crossed {
             self.came_through(xf);
         }
+        self.follow(step);
 
         // Carrying.
         let mut drive = None;

@@ -690,6 +690,8 @@ pub struct Area {
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.
     pub underfoot: Option<fn(f32, f32) -> Mat>,
+    /// Another pair of footsteps keeps this far behind the traveller here.
+    pub second: Option<f32>,
     /// Rooms with bounced light: the box it is worked out in, and how far
     /// apart the points are at which it is.
     pub probes: Option<(Vec3, Vec3, f32)>,

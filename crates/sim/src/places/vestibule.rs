@@ -893,6 +893,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     b.a.triggers.push(Trigger { id: "lost-property", center: v3(0.0, 1.5, -1.5), half: v3(4.4, 2.0, 1.2), text: "Dark, and close, and full of coats. A light of your own would be a help here.", checkpoint: true });
     b.a.spawn = Iso::yaw(v3(0.0, 0.0, -1.4), 0.0);
     b.a.floor = -5.0;
+    b.a.second = Some(1.7);
     b
 }
 
