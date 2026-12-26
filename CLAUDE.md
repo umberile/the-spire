@@ -8,6 +8,7 @@ The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DE
 - Ask before publishing anything, spending money, changing the premise, or deleting work you didn't make.
 - Be honest about testing: say what ran, what was only looked at, what nobody checked. Never claim Windows works unless it ran on Windows.
 - The repository is public, so GitHub's standard machines are free. The Windows and Linux workflows run on every push; start them by hand whenever useful, without asking. Still build and test here first, and read the result of every run.
+- Claude merges the pull requests; the user doesn't. Merge into `main` only when every check is green on that exact commit and no known fault is unexplained, and say so when it's done. The next milestone still waits for the user to play this one.
 - Custom means custom: no engine, physics, rendering, audio or UI libraries.
 - Commit and push after every working step.
 

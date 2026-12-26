@@ -1,5 +1,7 @@
-# TEMPORARY. The picture tests once crashed on Windows (access violation) in a run whose twin
-# passed. This repeats them many times, side by side and one at a time, to find out where.
+# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418) while
+# the picture tests ran beside the others. The picture tests alone then passed 93 times out of
+# 93. This repeats the whole program exactly, and separately opens and closes the graphics
+# card over and over, which is the suspect.
 name: Hunt
 on:
   workflow_dispatch:
@@ -8,17 +10,25 @@ permissions:
 env:
   RUSTUP_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_RELEASE_DEBUG: "line-tables-only"
 jobs:
   hunt:
-    name: ${{ matrix.threads }} at once, ${{ matrix.part }}
+    name: ${{ matrix.what }} ${{ matrix.part }}
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        threads: [3, 1]
-        part: [a, b, c, d]
+        what: [everything]
+        part: [a, b, c, d, e, f, g, h, i, j]
+        args: [""]
+        include:
+          - { what: cards, part: a, args: "::cards_come_and_go --ignored --nocapture" }
+          - { what: cards, part: b, args: "::cards_come_and_go --ignored --nocapture" }
+          - { what: cards, part: c, args: "::cards_come_and_go --ignored --nocapture" }
+          - { what: one-card, part: a, args: "one_card_at_a_time --ignored --nocapture" }
+          - { what: one-card, part: b, args: "one_card_at_a_time --ignored --nocapture" }
+          - { what: renderers, part: a, args: "renderers_come --ignored --nocapture" }
+          - { what: renderers, part: b, args: "renderers_come --ignored --nocapture" }
     defaults:
       run:
         shell: bash
@@ -27,16 +37,16 @@ jobs:
       - name: Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build
-        run: cargo test --release --locked -p spire --no-run
+        run: cargo test --release --locked --workspace --no-run
       - name: Again and again
         run: |
-          end=$((SECONDS + 1080)); n=0; bad=0
+          end=$((SECONDS + 1200)); n=0; bad=0
           while [ $SECONDS -lt $end ]; do
             n=$((n + 1)); from=$SECONDS
-            if cargo test --release --locked -p spire shot:: -- --nocapture --test-threads=${{ matrix.threads }} > try.txt 2>&1; then
-              echo "try $n: fine, $((SECONDS - from)) s"
+            if timeout 600 cargo test --release --locked --workspace --bin spire -- ${{ matrix.args }} > try.txt 2>&1; then
+              echo "try $n: fine, $((SECONDS - from)) s, $(grep -E '^test result' try.txt | cut -c1-60)"
             else
-              bad=$((bad + 1)); echo "try $n: FAILED after $((SECONDS - from)) s"; tail -150 try.txt
+              bad=$((bad + 1)); echo "try $n: FAILED after $((SECONDS - from)) s"; tail -170 try.txt
             fi
           done
-          echo "RESULT: ${{ matrix.threads }} at once: $bad of $n failed"
+          echo "RESULT: ${{ matrix.what }}: $bad of $n failed"

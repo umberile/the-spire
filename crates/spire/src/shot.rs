@@ -206,4 +206,46 @@ mod tests {
     fn low_quality_draws_cleanly() {
         look_over("approach", 0, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0)]), (0, [-15.0, 1.64, 130.0], &[(60.0, -3.0), (-40.0, 0.0)]), (0, [0.0, 1.64, 12.0], &[(0.0, 10.0), (180.0, 0.0)])]);
     }
+
+    /// Open and close the graphics card over and over from several threads at once, the way
+    /// the game looks for a card when it starts: every way in turn, hardware before software.
+    fn come_and_go(threads: usize, times: usize, whole: bool) {
+        crate::oops::watch();
+        std::thread::scope(|s| {
+            for n in 0..threads {
+                s.spawn(move || {
+                    for i in 0..times {
+                        if whole {
+                            let mut r = renderer(Quality::level(0)).unwrap();
+                            assert_eq!(r.snapshot(64, 64, None).len(), 64 * 64 * 4);
+                        } else {
+                            for soft in [false, true] {
+                                for b in wgpu::Instance::enabled_backend_features().iter() {
+                                    drop(gpu::Gpu::new(gpu::instance(b), b, None, soft));
+                                }
+                            }
+                        }
+                        if i % 10 == 9 {
+                            println!("thread {n}: {} times", i + 1);
+                        }
+                    }
+                });
+            }
+        });
+    }
+    #[test]
+    #[ignore]
+    fn cards_come_and_go() {
+        come_and_go(4, 100, false);
+    }
+    #[test]
+    #[ignore]
+    fn one_card_at_a_time_comes_and_goes() {
+        come_and_go(1, 200, false);
+    }
+    #[test]
+    #[ignore]
+    fn renderers_come_and_go() {
+        come_and_go(3, 10, true);
+    }
 }
