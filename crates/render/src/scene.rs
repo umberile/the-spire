@@ -55,6 +55,8 @@ pub struct Frame<'a> {
     pub sung: Vec<(usize, usize, f32)>,
     /// A note spreading through a place: from where, how far, how loud.
     pub pulse: Option<(usize, Vec3, f32, f32)>,
+    /// Doorways covered from this side, by place and number.
+    pub shut: Vec<(usize, usize)>,
     pub exposure: f32,
     /// 0 clear, 1 black.
     pub fade: f32,
@@ -68,7 +70,7 @@ fn wobble(t: f32, seed: f32) -> f32 {
 
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
-        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], pulse: None, exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
+        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
                 let k = 1.0 + (wobble(time, i as f32) - 1.0) * l.flicker;
@@ -131,6 +133,13 @@ impl<'a> Frame<'a> {
             let q = n.pose.q * Quat::from_axis_angle(n.axis, s.angle);
             f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None });
         }
+        for (area, a) in world.areas.iter().enumerate() {
+            for (i, p) in a.portals.iter().enumerate().filter(|(_, p)| !p.door.is_empty()) {
+                if world.parts.iter().zip(&sim.parts).any(|(d, m)| d.id == p.door && m.x < 0.001) {
+                    f.shut.push((area, i));
+                }
+            }
+        }
         for (k, p) in world.parts.iter().enumerate() {
             let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
             let iso = Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t));
@@ -186,7 +195,7 @@ impl<'a> Frame<'a> {
             let seed = (i as f32 * 0.618).fract() * 10.0;
             let grow = (w.age * 1.6).min(1.0) * if d.fuel == Fuel::Cord { 1.0 - (w.age / d.fuel.life() - 0.7).max(0.0) * 2.0 } else { 1.0 };
             let k = wobble(time, seed) * grow;
-            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * 0.55, color: color * k, steady: color, radius, shadow: d.shadow });
+            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * if d.fuel == Fuel::Brazier { 0.95 } else { 0.55 }, color: color * k, steady: color, radius, shadow: d.shadow });
             let big = if matches!(d.fuel, Fuel::Candle | Fuel::Lamp) { 0.0 } else { 1.0 };
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));
             f.fx.push((area, pos + Vec3::Y * size * 0.6, Fx::Glow { size: size * 6.0 + 0.08, color: color * 0.030 * k }));

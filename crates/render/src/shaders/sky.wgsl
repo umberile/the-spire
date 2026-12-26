@@ -12,7 +12,7 @@ fn full(i: u32) -> vec2f { return vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 
     if (V.ground.w < 0.5) { return vec4f(V.mist.rgb * 0.2, 0.0); }
     let c = sky(d);
     let a = air(V.cam.xyz, d, 1e6, c);
-    return vec4f(a.add + beams(d, 1e6, i.clip.xy), 0.0);
+    return vec4f(a.add + beams(d, 1e6, i.clip.xy, V.screen.z), 0.0);
 }
 
 // Doorway shapes: written to the stencil, then to depth.

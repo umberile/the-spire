@@ -311,6 +311,54 @@ impl Geo {
         }
     }
 
+    /// A smooth sheet of `nu` by `nv` cells: `f` gives each corner's place, the
+    /// way it faces and where the texture lies there.
+    pub fn sheet(&mut self, nu: usize, nv: usize, f: impl Fn(usize, usize) -> (Vec3, Vec3, Vec2)) {
+        let base = self.mesh.verts.len() as u32;
+        let mut at = Vec::with_capacity((nu + 1) * (nv + 1));
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let (p, n, uv) = f(i, j);
+                self.vert(p, n, uv);
+                at.push((p, n));
+            }
+        }
+        let w = nu + 1;
+        for j in 0..nv {
+            for i in 0..nu {
+                let q = j * w + i;
+                for t in [[q, q + 1, q + w + 1], [q, q + w + 1, q + w]] {
+                    let [a, b, c] = t.map(|k| at[k].0);
+                    let nn = (b - a).cross(c - a);
+                    if nn.length_squared() < 1e-14 {
+                        continue;
+                    }
+                    let [a, b, c] = t.map(|k| base + k as u32);
+                    if nn.dot(at[t[0]].1 + at[t[1]].1 + at[t[2]].1) > 0.0 {
+                        self.index3(a, b, c);
+                    } else {
+                        self.index3(a, c, b);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A run of carved moulding from `a` to `b`, `h` high along `up`, facing
+    /// (b - a) x up. Bands: 0 rope, 1 vine, 2 balls, 3 roses.
+    pub fn frieze(&mut self, a: Vec3, b: Vec3, up: Vec3, h: f32, band: usize) {
+        let (v0, v1) = [(0.0, 0.15), (0.15, 0.60), (0.60, 0.825), (0.825, 1.20)][band];
+        let k = (v1 - v0) / h;
+        let l = a.distance(b);
+        let n = (b - a).cross(up).normalize_or(Vec3::Y);
+        let old = std::mem::replace(&mut self.mat, Mat::Frieze);
+        self.sheet(1, 1, |i, j| {
+            let (i, j) = (i as f32, j as f32);
+            (a.lerp(b, i) + up * h * j, n, v2(l * i * k, v0 + (v1 - v0) * (1.0 - j)))
+        });
+        self.mat = old;
+    }
+
     pub fn boxy(&mut self, lo: Vec3, hi: Vec3) {
         let (l, h) = (lo.min(hi), lo.max(hi));
         let p = |x: bool, y: bool, z: bool| {
@@ -513,6 +561,29 @@ impl Geo {
         };
         let rings: Vec<Vec<Vec3>> = (0..n).map(ring).collect();
         let last = if closed { n } else { n - 1 };
+        // Which way each face looks; neighbours that nearly agree are blended.
+        let face = |i: usize, k: usize| -> Vec3 {
+            let (a, b) = (&rings[i], &rings[(i + 1) % n]);
+            let k2 = (k + 1) % m;
+            let (p, q, r, s) = (a[k], a[k2], b[k2], b[k]);
+            let nn = (s - p).cross(q - p);
+            let nn = if nn.length_squared() < 1e-12 { (s - q).cross(r - q) } else { nn };
+            nn.normalize_or_zero()
+        };
+        let faces: Vec<Vec3> = (0..last).flat_map(|i| (0..m).map(move |k| (i, k))).map(|(i, k)| face(i, k)).collect();
+        let soft = |i: usize, k: usize, di: isize, dk: isize| -> Vec3 {
+            let nn = faces[i * m + k];
+            let ks = (k as isize + dk).rem_euclid(m as isize) as usize;
+            let along = i as isize + di;
+            let is = if closed { Some(along.rem_euclid(last as isize) as usize) } else { (0..last as isize).contains(&along).then_some(along as usize) };
+            let mut sum = nn;
+            for f in [Some(i * m + ks), is.map(|i| i * m + k), is.map(|i| i * m + ks)].into_iter().flatten() {
+                if faces[f].dot(nn) > 0.80 {
+                    sum += faces[f];
+                }
+            }
+            sum.normalize_or(nn)
+        };
         let mut len = 0.0;
         for i in 0..last {
             let (a, b) = (&rings[i], &rings[(i + 1) % n]);
@@ -521,15 +592,12 @@ impl Geo {
             for k in 0..m {
                 let k2 = (k + 1) % m;
                 let (p, q, r, s) = (a[k], a[k2], b[k2], b[k]);
-                let nn = (s - p).cross(q - p);
-                let nn = if nn.length_squared() < 1e-12 { (s - q).cross(r - q) } else { nn };
                 let w = p.distance(q);
-                if nn.length_squared() > 1e-12 {
-                    let nn = nn.normalize();
-                    let i0 = self.vert(p, nn, v2(len, around));
-                    let i1 = self.vert(q, nn, v2(len, around + w));
-                    let i2 = self.vert(r, nn, v2(len + step, around + w));
-                    let i3 = self.vert(s, nn, v2(len + step, around));
+                if faces[i * m + k] != Vec3::ZERO {
+                    let i0 = self.vert(p, soft(i, k, -1, -1), v2(len, around));
+                    let i1 = self.vert(q, soft(i, k, -1, 1), v2(len, around + w));
+                    let i2 = self.vert(r, soft(i, k, 1, 1), v2(len + step, around + w));
+                    let i3 = self.vert(s, soft(i, k, 1, -1), v2(len + step, around));
                     self.index3(i0, i2, i1);
                     self.index3(i0, i3, i2);
                 }
@@ -609,7 +677,7 @@ impl Geo {
         for o in &hs {
             let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
             solid(self, x, l, &mut strip);
-            let pts = arch_points(o.w, o.spring, o.rise, 12);
+            let pts = arch_points(o.w, o.spring, o.rise, if o.w < 2.4 { 12 } else { 24 });
             let clip = |p: Vec2| v2(p.x, p.y.min(top(o.x + p.x * 0.999)));
             for w in pts.windows(2) {
                 let (a, b) = (clip(w[0]), clip(w[1]));

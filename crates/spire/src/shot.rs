@@ -99,17 +99,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for _ in 0..90 {
         sim.tick(&Default::default());
     }
+    let n = |v: &str| v.parse::<f32>().map_err(|e| format!("{v}: {e}"));
     for v in rest {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
-        // `name@candle` brings a movable thing along; `name@some-flag` sets a flag.
-        if let Some((_, with)) = v.name.split_once('@') {
+        // `name@candle` brings a movable thing along, `name@some-wick` lights it,
+        // `name@some-part=0.4` puts a part there, and `name@some-flag` sets a flag.
+        for with in v.name.split('@').skip(1) {
             if let Some(i) = world.bodies.iter().position(|b| b.id == with) {
                 let q = Quat::from_rotation_y(v.yaw.to_radians());
                 sim.bodies[i].area = v.area;
                 sim.bodies[i].pos = v.pos + q * Vec3::new(0.32, -0.30, -0.62);
                 sim.bodies[i].rot = q;
                 sim.prev_bodies[i] = sim.bodies[i];
+            } else if let Some(i) = world.wicks.iter().position(|k| k.id == with) {
+                sim.wicks[i].lit = true;
+                sim.wicks[i].age = 3.0;
+            } else if let Some((id, x)) = with.split_once('=') {
+                let k = world.part(id).ok_or_else(|| format!("no part called {id}"))?;
+                sim.put_part(k, n(x)?);
             } else {
                 sim.flags.insert(with.to_string());
             }
@@ -121,7 +129,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         // Reflections come from the picture before.
         r.snapshot(w, h, Some(&f));
         let px = r.snapshot(w, h, Some(&f));
-        let path = Path::new(dir).join(format!("{}.png", v.name));
+        let path = Path::new(dir).join(format!("{}.png", v.name.split('@').next().unwrap()));
         save_png(&path, w, h, &px)?;
         let s = r.stats;
         eprintln!(

@@ -142,6 +142,47 @@ Pell Marable, of the valley. Lamps. Room, none; there is a cupboard.
 Odile, of the steps. To look round. The room is left blank, and the ink has been blotted by somebody careful.
 
 The next line is yours. No name yet, and nothing under purpose. Under room, in a hand you have seen before, it already says 712."),
+    d("statue", "The card", Kind::Letter,
+"THE PROVOST, FROM THE LIFE
+Marble, with ironwork.
+
+The sculptor was asked for a likeness. She said she went by what she had seen on the stairs, and she took eleven years over it.
+
+On the first night it was left alone in here it got as far as the door.
+
+The chains are my own addition. I am told they spoil the line of the arms. C.V."),
+    d("primer-ignis", "A Primer of Ignis", Kind::Letter,
+"For new arrivals. Do not take it out of the hall.
+
+You are warm. I mean that as a measurement. You are the warmest thing in this room, and you have been spending it on the furniture.
+
+Sit down in the ring and stop.
+
+When enough has collected, let a little go, in one direction, at one thing. Decide on the thing first.
+
+Wick burns, and wool, and paper, and tarred rope. Stone does not, and nobody has ever been allowed to try the statue.
+
+Fire will also carry. If the thing you want is out of reach, look at what it hangs from.
+
+~Sir, should there be a line about the east laboratory?
+
+~There is no east laboratory. C.V.
+
+~No, sir. That was the line."),
+    d("property", "Lost property", Kind::Ledger,
+"Articles are held for one year, and then held.
+
+First row. Forty-four coats, left by people who said they would be ten minutes.
+
+Second row. More coats. One has a child's mitten in each pocket, both for the left hand.
+
+Third row. Hats. One umbrella, wet.
+
+Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I was right about the knee. C.V.
+
+By the brazier. One pair of boots, small, valley mud. Not lost. She took them off at the gate and stood them side by side, and went on in her stockings so as not to mark the floor.
+
+~Somebody brought her up properly. Leave them where they are. C.V."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

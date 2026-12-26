@@ -88,6 +88,9 @@ pub struct Portal {
     pub to_portal: usize,
     /// Moves points of this place into the other.
     pub xf: Iso,
+    /// The part on this side that covers it while at rest: from here nothing
+    /// shows until that has moved. Empty if it always stands open.
+    pub door: &'static str,
 }
 
 impl Portal {
@@ -275,6 +278,21 @@ pub struct Interact {
     pub when: &'static str,
     /// ... and only until this one is.
     pub until: &'static str,
+}
+
+impl Interact {
+    pub fn new(id: &'static str, prompt: &'static str, verb: Verb, pos: Vec3, size: f32, reach: f32) -> Interact {
+        Interact { id, verb, prompt, pos, size, reach, dark: false, when: "", until: "" }
+    }
+    pub fn after(self, when: &'static str) -> Interact {
+        Interact { when, ..self }
+    }
+    pub fn until(self, until: &'static str) -> Interact {
+        Interact { until, ..self }
+    }
+    pub fn dark(self) -> Interact {
+        Interact { dark: true, ..self }
+    }
 }
 
 /// A discipline.
@@ -475,6 +493,8 @@ pub enum When {
     Out(&'static str),
     Flag(&'static str),
     Not(&'static str),
+    /// This document has been read.
+    Read(&'static str),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.
@@ -718,7 +738,17 @@ impl AreaBuilder {
             to_area: usize::MAX,
             to_portal: usize::MAX,
             xf: Iso::ID,
+            door: "",
         });
+    }
+
+    /// The last doorway made is covered by this part until it moves.
+    pub fn door(&mut self, part: &'static str) {
+        self.a.portals.last_mut().unwrap().door = part;
+    }
+
+    pub fn interact(&mut self, i: Interact) {
+        self.a.interacts.push(i);
     }
 
     pub fn opening(&mut self, name: &str, path: &[Vec3]) {

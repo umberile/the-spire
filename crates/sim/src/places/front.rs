@@ -274,33 +274,12 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         }
         g.boxy(v3(-hx - 1.0, h, z1 - 1.0), v3(hx + 1.0, h + 0.8, -1.0));
     });
-    b.solid("inner doors", Support::Fixed, |g| {
-        for s in [-1.0f32, 1.0] {
-            g.mat(Mat::Wood, [0.34, 0.23, 0.15]);
-            g.boxy(v3(s * 0.015, 0.01, z1 - 0.62), v3(s * 2.2, 5.2, z1 - 0.42));
-            for k in 0..4 {
-                g.bevel(v3(s * 0.2, 0.25 + 1.25 * k as f32, z1 - 0.45), v3(s * 2.0, 1.3 + 1.25 * k as f32, z1 - 0.36), 0.03);
-            }
-            g.mat(Mat::Iron, [0.3, 0.29, 0.28]);
-            g.bevel(v3(s * 0.1, 1.35, z1 - 0.42), v3(s * 0.28, 1.75, z1 - 0.30), 0.02);
-        }
-        g.mat(Mat::Wood, [0.30, 0.20, 0.13]);
-        g.at(v3(0.0, 0.0, z1 - 0.52), |g| {
-            let o = Hole { x: 0.0, w: 4.4, sill: 0.0, spring: 5.2, rise: 1.55 };
-            g.wall_top(-2.2, 2.2, 5.2, 0.2, &[], &|x| arch_y(&o, x), 14)
-        });
-    });
-    b.a.interacts.push(Interact {
-        id: "inner-doors",
-        verb: Verb::Listen(&["Locked. On the far side somebody has hung a coat over the keyhole."]),
-        prompt: "Try the door",
-        pos: v3(0.2, 1.5, z1 - 0.36),
-        size: 0.45,
-        reach: 2.4,
-        dark: false,
-        when: "",
-        until: "",
-    });
+    // Beyond them is the Vestibule, and so are they.
+    b.portal("vestibule", Iso::yaw(v3(0.0, 0.0, z1 - 1.0), 0.0), super::vestibule::IN);
+    b.opening("inner doors", &[v3(0.0, 0.0, z1 + 4.0), v3(0.0, 0.0, z1 - 0.4), v3(0.0, 0.0, z1 - 2.4)]);
+    let door = |id, prompt, verb| Interact::new(id, prompt, verb, v3(0.30, 1.40, z1 - 0.96), 0.5, 3.0);
+    b.interact(door("inner-doors", "Try the door", Verb::Listen(&["Locked. On the far side somebody has hung a coat over the keyhole."])).until("signed-in"));
+    b.interact(door("inner-doors-open", "Push the doors", Verb::Set("vestibule-doors")).after("signed-in").until("vestibule-doors"));
 
     // The porter's corner.
     let desk = v3(4.9, 0.0, -11.4);
@@ -340,7 +319,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
     }));
     b.a.interacts.push(Interact {
         id: "register",
-        verb: Verb::Finish("register"),
+        verb: Verb::Read("register"),
         prompt: "Read the register",
         pos: on(v3(-0.15, 1.08, 0.0)),
         size: 0.36,

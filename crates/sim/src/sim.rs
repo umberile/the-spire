@@ -278,12 +278,13 @@ impl Sim {
         let far = 4.5;
         let hit = self.cast(p.area, eye, dir, far, false);
         let end = hit.map_or(far, |h| h.dist);
-        // Everything is judged in the place the gaze ends up in.
+        // Things are judged in the place the gaze ends up in, but what is written
+        // for a doorway may belong to this side of it.
         let path = w.trace(p.area, eye, eye + dir * end.max(0.01));
         let from = path.via.point(eye);
         let d2 = path.via.dir(dir);
-        let mut best: Option<(f32, Focus, Vec3)> = None;
-        let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| {
+        let mut best: Option<(f32, Focus, Vec3, Iso)> = None;
+        let mut offer_by = |(from, d2, via): (Vec3, Vec3, Iso), f: Focus, at: Vec3, size: f32, reach: f32| {
             let to = at - from;
             let along = to.dot(d2);
             if along < 0.0 || to.length() > reach + size {
@@ -299,14 +300,19 @@ impl Sim {
             }
             let score = miss / size + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
-                best = Some((score, f, at));
+                best = Some((score, f, at, via));
             }
         };
-        let a = &w.areas[path.area];
-        for (i, t) in a.interacts.iter().enumerate() {
-            if (t.when.is_empty() || self.flags.contains(t.when)) && (t.until.is_empty() || !self.flags.contains(t.until)) {
-                offer(Focus::Thing(i), t.pos, t.size, t.reach);
+        let there = |f: &str, u: &str| (f.is_empty() || self.flags.contains(f)) && (u.is_empty() || !self.flags.contains(u));
+        if path.area != p.area {
+            for (i, t) in w.areas[p.area].interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
+                offer_by((eye, dir, Iso::ID), Focus::Thing(i), t.pos, t.size, t.reach);
             }
+        }
+        let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| offer_by((from, d2, path.via), f, at, size, reach);
+        let a = &w.areas[path.area];
+        for (i, t) in a.interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
+            offer(Focus::Thing(i), t.pos, t.size, t.reach);
         }
         if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.dist < 2.4) {
             let k = (h.body & !PART) as usize;
@@ -342,7 +348,7 @@ impl Sim {
                 }
             }
         }
-        best.map(|(_, f, at)| (f, at, path.via))
+        best.map(|(_, f, at, via)| (f, at, via))
     }
 
     fn drop_held(&mut self, push: Vec3) {
@@ -632,6 +638,7 @@ impl Sim {
                 When::Out(id) => !lit(id),
                 When::Flag(f) => self.flags.contains(f),
                 When::Not(f) => !self.flags.contains(f),
+                When::Read(d) => self.journal.iter().any(|j| j == d),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {

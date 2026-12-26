@@ -3,7 +3,7 @@
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 use spire_sim::level::Iso;
-use spire_sim::places::approach::{self, axis};
+use spire_sim::places::{self, approach::{self, axis}};
 use spire_sim::sim::{Event, Sim};
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ fn beside(b: &mut Bot, id: &str) -> Result<(), String> {
 }
 
 fn play() -> Result<Bot, String> {
-    let mut b = Bot::new(Sim::new(Arc::new(approach::build())));
+    let mut b = Bot::new(Sim::new(Arc::new(places::tower())));
     b.wait(1.0);
     b.sprint = true;
     beside(&mut b, "milestone")?;
@@ -136,9 +136,9 @@ fn play() -> Result<Bot, String> {
             return Err(format!("{d} was never read"));
         }
     }
-    if !b.seen.iter().any(|e| matches!(e, Event::Finished)) {
-        return Err("nothing says the walk is over".into());
-    }
+    b.use_thing("inner-doors-open")?;
+    b.wait(4.0);
+    b.go_through("vestibule")?;
     Ok(b)
 }
 

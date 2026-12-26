@@ -108,6 +108,40 @@ impl Sim {
         self.flags.contains(a.flag())
     }
 
+    /// Open every door and burn every hanging, for checking what is behind them.
+    /// Nothing in the game does this.
+    pub fn open_all(&mut self) {
+        let w = self.world.clone();
+        for (k, p) in w.parts.iter().enumerate() {
+            match (p.motion, p.by) {
+                (Motion::Spin { .. } | Motion::Climb { .. }, _) | (_, Drive::Hand) => continue,
+                (Motion::Burn { .. }, _) => {
+                    self.parts[k].lit = false;
+                    self.flags.insert(format!("burnt:{}", p.id));
+                }
+                (_, Drive::Flag(f)) => {
+                    self.flags.insert(f.into());
+                }
+                (_, Drive::Plate(id)) => self.flags.extend(w.plates.iter().filter(|q| q.id == id).map(|q| q.flag.to_string())),
+                (_, Drive::Eye(id)) => self.flags.extend(w.eyes.iter().filter(|q| q.id == id).map(|q| q.flag.to_string())),
+                _ => {}
+            }
+            (self.parts[k].x, self.parts[k].to) = (1.0, 1.0);
+            self.poses[k] = p.pose_at(1.0);
+            self.reshape(k);
+        }
+        self.prev_poses.clone_from(&self.poses);
+    }
+
+    /// Put one part where it would be at `x`, burning if it is cloth. For pictures.
+    pub fn put_part(&mut self, k: usize, x: f32) {
+        (self.parts[k].x, self.parts[k].to) = (x, x);
+        self.parts[k].lit = matches!(self.world.parts[k].motion, Motion::Burn { .. }) && x < 1.0;
+        self.poses[k] = self.world.parts[k].pose_at(x);
+        self.prev_poses[k] = self.poses[k];
+        self.reshape(k);
+    }
+
     pub fn part_pose(&self, k: usize) -> Iso {
         self.world.parts[k].pose_at(self.parts[k].x)
     }

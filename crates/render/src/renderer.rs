@@ -231,6 +231,8 @@ struct Targets {
     resolve: TextureView,
     depth: TextureView,
     depth_read: TextureView,
+    /// Light shafts at half size, rough and then smooth.
+    beams: [TextureView; 2],
     ao: TextureView,
     ao_size: (u32, u32),
     bloom: Vec<(TextureView, u32, u32)>,
@@ -255,6 +257,7 @@ struct Pipes {
     sign: RenderPipeline,
     sung: RenderPipeline,
     ao: RenderPipeline,
+    beams: RenderPipeline,
     deep: RenderPipeline,
 }
 
@@ -317,7 +320,7 @@ pub struct Renderer {
     ui_tex: Texture,
     pipes: Pipes,
     shadow_pipe: RenderPipeline,
-    post_pipes: [RenderPipeline; 4],
+    post_pipes: [RenderPipeline; 5],
     ui_pipe: RenderPipeline,
     targets: Option<Targets>,
     world: Option<GpuWorld>,
@@ -457,15 +460,18 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: true,
         })
     };
+    let shafts = module(d, "beams", format!("{common}\n{}", include_str!("shaders/beams.wgsl").replace("DEPTH_TYPE", dep)));
+    let bpl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(layout), Some(ao_layout)], immediate_size: 0 });
     let flat = |fs: &str, format: TextureFormat| {
+        let (ao, vs, apl) = if fs == "fs_beams" { (&shafts, "vs_beams", &bpl) } else { (&ao, "vs_ao", &apl) };
         d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(fs),
-            layout: Some(&apl),
-            vertex: VertexState { module: &ao, entry_point: Some("vs_ao"), compilation_options: Default::default(), buffers: &[] },
+            layout: Some(apl),
+            vertex: VertexState { module: ao, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(FragmentState { module: &ao, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(format.into())] }),
+            fragment: Some(FragmentState { module: ao, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(format.into())] }),
             multiview_mask: None,
             cache: None,
         })
@@ -495,6 +501,7 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
         sung: soft("sung writing", "vs_sign", "fs_sung", &sb, plus),
         ao: flat("fs_ao", TextureFormat::R8Unorm),
+        beams: flat("fs_beams", HDR),
         deep: flat("fs_deep", TextureFormat::R16Float),
     }
 }
@@ -563,6 +570,7 @@ impl Renderer {
                 entry(2, fr, BindingType::Sampler(SamplerBindingType::Filtering)),
                 entry(3, fr, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(4, fr, tex(FLOAT, TextureViewDimension::D2, false)),
+                entry(5, fr, tex(FLOAT, TextureViewDimension::D2, false)),
             ],
         });
         let ui_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -706,7 +714,7 @@ impl Renderer {
                 cache: None,
             })
         };
-        let post_pipes = [pp("fs_first", HDR, None), pp("fs_down", HDR, None), pp("fs_up", HDR, add), pp("fs_final", out, None)];
+        let post_pipes = [pp("fs_first", HDR, None), pp("fs_down", HDR, None), pp("fs_up", HDR, add), pp("fs_final", out, None), pp("fs_calm", HDR, None)];
         let uim = module(d, "ui", include_str!("shaders/ui.wgsl").into());
         let upl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&ui_layout)], immediate_size: 0 });
         let ui_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -1017,6 +1025,7 @@ impl Renderer {
         }
         let ao_size = (rw.div_ceil(2), rh.div_ceil(2));
         let ao = v(&g.target("ao", ao_size.0, ao_size.1, 1, 1, TextureFormat::R8Unorm, at | bi));
+        let beams = [0, 1].map(|_| v(&g.target("beams", ao_size.0, ao_size.1, 1, 1, HDR, at | bi)));
         let mut bloom = vec![];
         let (mut bw, mut bh) = (rw / 2, rh / 2);
         for _ in 0..BLOOM {
@@ -1049,13 +1058,14 @@ impl Renderer {
             resolve,
             depth: v(&depth),
             depth_read: depth.create_view(&TextureViewDescriptor { aspect: TextureAspect::DepthOnly, ..Default::default() }),
+            beams,
             ao,
             ao_size,
             bloom,
             last,
             last_all: v(&lt),
             last_deep,
-            bytes: px * 13 / 4 + px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3,
+            bytes: px * 13 / 4 + px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3 + px * 4,
         });
     }
 
@@ -1130,8 +1140,8 @@ impl Renderer {
                 continue;
             }
             let (area, cam, level) = (views[i].area, views[i].cam, views[i].level);
-            for p in w.areas[area].portals.iter() {
-                if p.to_area == usize::MAX || views.len() >= MAX_VIEWS {
+            for (pi, p) in w.areas[area].portals.iter().enumerate() {
+                if p.to_area == usize::MAX || views.len() >= MAX_VIEWS || f.shut.contains(&(area, pi)) {
                     continue;
                 }
                 let l = p.local(cam.p);
@@ -1165,6 +1175,10 @@ impl Renderer {
                     }
                 }
                 planes.push(n.extend(-n.dot(q.pose.p)));
+                // A door shut on the far side: only its back is to be seen.
+                if f.shut.contains(&(p.to_area, p.to_portal)) {
+                    planes.push((-n).extend(n.dot(q.pose.p) + 2.0));
+                }
                 let k = views.len();
                 views[i].kids.push(k);
                 views.push(View {
@@ -1342,7 +1356,7 @@ impl Renderer {
         let mut clusters: Vec<u32> = vec![];
         let mut fx: Vec<FxU> = vec![];
         let mut sung: Vec<SignV> = vec![];
-        for v in views.iter_mut() {
+        for (vi, v) in views.iter_mut().enumerate() {
             let a = &w.areas[v.area];
             let e = &a.env;
             let cam = v.cam;
@@ -1408,7 +1422,12 @@ impl Renderer {
             }
             // Light that comes in from the places beyond.
             let mut ng = 0;
-            for p in a.portals.iter().filter(|p| p.to_area != usize::MAX) {
+            for (pi, p) in a.portals.iter().enumerate().filter(|(_, p)| p.to_area != usize::MAX) {
+                // A shut door keeps light in, except on the side it is seen from.
+                let entered = v.clip.truncate() != Vec3::ZERO && (p.pose.p.dot(v.clip.truncate()) + v.clip.w).abs() < 0.01;
+                if !entered && (f.shut.contains(&(v.area, pi)) || f.shut.contains(&(p.to_area, p.to_portal))) {
+                    continue;
+                }
                 if ng >= 4 || p.pose.p.distance(cam.p) > 90.0 {
                     continue;
                 }
@@ -1497,7 +1516,7 @@ impl Renderer {
                 u.pulse = p.extend(r);
                 u.pulse_c = Vec4::new(0.30, 0.62, 0.46, 0.0) * k;
             }
-            u.screen = Vec4::new(t.w as f32, t.h as f32, self.quality.beams as f32, self.quality.shadow as f32);
+            u.screen = Vec4::new(t.w as f32, t.h as f32, if vi == 0 { 0.0 } else { self.quality.beams as f32 }, self.quality.shadow as f32);
 
             // Glows, back to front.
             let first_fx = fx.len();
@@ -1682,7 +1701,9 @@ impl Renderer {
         let tx = ty * t.w as f32 / t.h as f32;
         let proj = Vec4::new(tx, ty, NEAR, f.time);
         let look = Vec4::new(f.exposure, 0.085, if self.quality.ao { 1.0 } else { 0.0 }, 0.42);
-        let misc = Vec4::new(f.fade, 0.0, 0.0, 0.0);
+        let e = &f.world.areas[f.cam.area].env;
+        let shafts = self.quality.beams > 0 && e.shafts > 0.0 && e.sun != Vec3::ZERO;
+        let misc = Vec4::new(f.fade, 0.0, shafts as u32 as f32, self.quality.beams as f32);
         let mut us: Vec<PostU> = vec![];
         let size = |a: u32, b: u32, c: u32, d: u32| Vec4::new(1.0 / a as f32, 1.0 / b as f32, 1.0 / c as f32, 1.0 / d as f32);
         us.push(PostU { proj, size: Vec4::new(t.w as f32, t.h as f32, t.ao_size.0 as f32, t.ao_size.1 as f32), look, misc });
@@ -1705,7 +1726,7 @@ impl Renderer {
         }
         self.gpu.queue.write_buffer(&self.post_buf, 0, &raw);
         let ub = || BindingResource::Buffer(BufferBinding { buffer: &self.post_buf, offset: 0, size: std::num::NonZeroU64::new(size_of::<PostU>() as u64) });
-        let bg = |src: &TextureView, a: &TextureView, b: &TextureView| {
+        let bg4 = |src: &TextureView, a: &TextureView, b: &TextureView, c: &TextureView| {
             self.gpu.device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &self.post_layout,
@@ -1715,9 +1736,30 @@ impl Renderer {
                     BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&self.samp_clamp) },
                     BindGroupEntry { binding: 3, resource: BindingResource::TextureView(a) },
                     BindGroupEntry { binding: 4, resource: BindingResource::TextureView(b) },
+                    BindGroupEntry { binding: 5, resource: BindingResource::TextureView(c) },
                 ],
             })
         };
+        let bg = |src: &TextureView, a: &TextureView, b: &TextureView| bg4(src, a, b, &self.noise);
+        let look_deep = |what| {
+            self.gpu.device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &self.ao_layout,
+                entries: &[BindGroupEntry { binding: 0, resource: ub() }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(what) }],
+            })
+        };
+        if shafts {
+            let g = look_deep(&t.depth_read);
+            let mut p = enc.begin_render_pass(&RenderPassDescriptor {
+                label: Some("beams"),
+                color_attachments: &[Some(RenderPassColorAttachment { view: &t.beams[0], depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store } })],
+                ..Default::default()
+            });
+            p.set_pipeline(&self.pipes.beams);
+            p.set_bind_group(0, &self.bind.as_ref().unwrap().0, &[0]);
+            p.set_bind_group(1, &g, &[0]);
+            p.draw(0..3, 0..1);
+        }
         let mut pass = |to: &TextureView, load: LoadOp<Color>, pipe: &RenderPipeline, g: &BindGroup, slot: usize| {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("post"),
@@ -1729,12 +1771,8 @@ impl Renderer {
             p.draw(0..3, 0..1);
         };
         let clear = LoadOp::Clear(Color::WHITE);
+        let g = look_deep(&t.depth_read);
         if self.quality.ao {
-            let g = self.gpu.device.create_bind_group(&BindGroupDescriptor {
-                label: None,
-                layout: &self.ao_layout,
-                entries: &[BindGroupEntry { binding: 0, resource: ub() }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&t.depth_read) }],
-            });
             pass(&t.ao, clear, &self.pipes.ao, &g, 0);
             if self.quality.mirrors {
                 pass(&t.last_deep, clear, &self.pipes.deep, &g, 0);
@@ -1754,8 +1792,11 @@ impl Renderer {
         for (k, i) in (0..n - 1).rev().enumerate() {
             pass(&t.bloom[i].0, LoadOp::Load, &self.post_pipes[2], &bg(&t.bloom[i + 1].0, nz, nz), 1 + n + k);
         }
+        if shafts {
+            pass(&t.beams[1], clear, &self.post_pipes[4], &bg(&t.beams[0], nz, nz), 0);
+        }
         let ao = if self.quality.ao { &t.ao } else { nz };
-        pass(out, clear, &self.post_pipes[3], &bg(&t.resolve, ao, &t.bloom[0].0), end);
+        pass(out, clear, &self.post_pipes[3], &bg4(&t.resolve, ao, &t.bloom[0].0, &t.beams[1]), end);
     }
 
     fn ui_pass(&mut self, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, clear: bool) {

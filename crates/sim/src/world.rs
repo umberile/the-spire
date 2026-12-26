@@ -206,6 +206,11 @@ impl World {
             glass |= !self.areas[area].panes.is_empty() && bvh.ray_if(o, d, cross.map_or(reach, |c| c.0 * reach), true, |t, _| is_glass(t)).is_some();
             if let Some((t, i)) = cross {
                 let p = &self.areas[area].portals[i];
+                if !p.door.is_empty() || !self.areas[p.to_area].portals[p.to_portal].door.is_empty() {
+                    // Shut, as far as standing light is concerned.
+                    let n = p.normal();
+                    return (Some(Seen { area, pos: o + d * (t * reach), normal: if n.dot(d) > 0.0 { -n } else { n }, back: false, mat: Mat::Wood, tint: Vec3::splat(0.25) }), glass);
+                }
                 left -= t * reach;
                 o = p.xf.point(o + d * (t * reach));
                 d = p.xf.dir(d);

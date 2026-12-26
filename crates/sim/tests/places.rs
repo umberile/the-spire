@@ -227,6 +227,7 @@ fn every_opening_is_clear() {
                         path.reverse();
                     }
                     let mut b = spire_sim::bot::Bot::new(Sim::new(w.clone()));
+                    b.sim.open_all();
                     b.sprint = true;
                     b.crouch = o.name.contains("sleeve");
                     let at = path[0];
@@ -266,6 +267,17 @@ fn prompts_are_on_things_you_can_see() {
                 }
                 let mut near = f32::MAX;
                 a.bvh.overlap(t.pos - Vec3::splat(0.6), t.pos + Vec3::splat(0.6), |k| near = near.min(k.closest(t.pos).distance(t.pos)));
+                for p in w.parts.iter().filter(|p| p.area == ai || a.portals.iter().any(|q| q.to_area == p.area && q.pose.p.distance(t.pos) < 3.0)) {
+                    let (iso, m) = (p.pose_at(0.0), &w.meshes[p.mesh]);
+                    let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
+                    let l = iso.inv().point(at);
+                    for k in m.idx.chunks_exact(3) {
+                        let v = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
+                        for tri in Tri::new(v[0], v[1], v[2], 0, 0, false) {
+                            near = near.min(tri.closest(l).distance(l));
+                        }
+                    }
+                }
                 let moving = w.nodes.iter().any(|n| n.area == ai && n.pose.p.distance(t.pos) < 1.0);
                 if near > 0.30 && !moving {
                     bad.push(format!("{}/{}: \"{}\" is {near:.2} m from anything", w.name, a.name, t.id));
@@ -322,6 +334,9 @@ fn loose_things_lie_still() {
 fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(), String> {
     let mut r = Rng::new(seed);
     let mut s = Sim::new(w.clone());
+    if seed % 2 == 0 {
+        s.open_all();
+    }
     s.player = spire_sim::player::Player::new(at.0, Iso::yaw(at.1 + Vec3::Y * 0.05, r.f() * 6.28));
     s.prev = s.player;
     let mut i = Input::default();
@@ -351,7 +366,7 @@ fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(),
                 return Err(format!("climbed out of the valley at {:.2}", p.pos));
             }
         }
-        if p.area == 1 && w.name == "approach" && (p.pos.x.abs() > 9.0 || p.pos.z < -21.0 || p.pos.z > 0.5) {
+        if p.area == 1 && w.name == "approach" && (p.pos.x.abs() > 9.0 || p.pos.z < -22.1 || p.pos.z > 0.5) {
             return Err(format!("left the porter's hall at {:.2}", p.pos));
         }
         last = p.pos;
@@ -383,7 +398,7 @@ fn nobody_gets_out() {
                     let mut out = vec![];
                     for (k, (w, ai, p)) in starts.iter().enumerate().skip(n).step_by(4) {
                         for seed in 0..3 {
-                            if let Err(e) = wander(w, 1000 * seed + k as u64, (*ai, *p), 60) {
+                            if let Err(e) = wander(w, 1001 * seed + k as u64, (*ai, *p), 60) {
                                 out.push(format!("{} from {:.1}, seed {seed}: {e}", w.name, p));
                             }
                         }

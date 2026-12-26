@@ -191,8 +191,17 @@ struct Air { through: f32, add: vec3f }
 
 /// What the air does to light over a distance: ground mist, then the long haze
 /// that swallows the tower into whatever sky is behind it.
-fn air(pos: vec3f, d: vec3f, dist: f32, behind: vec3f) -> Air {
-    let h0 = V.cam.y - V.cloud_dark.w;
+/// How far along a view ray this place begins: seen through a doorway, it is
+/// only there from the doorway on.
+fn begins(d: vec3f) -> f32 {
+    let k = dot(V.clip.xyz, d);
+    if (k < 1e-4) { return 0.0; }
+    return max(-(dot(V.clip.xyz, V.cam.xyz) + V.clip.w) / k, 0.0);
+}
+fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
+    let t0 = min(begins(d), whole);
+    let dist = whole - t0;
+    let h0 = V.cam.y + d.y * t0 - V.cloud_dark.w;
     let k = 1.0 / V.air.x;
     let e0 = exp(-clamp(h0 * k, -4.0, 40.0));
     let dy = d.y * k;
@@ -209,15 +218,17 @@ fn air(pos: vec3f, d: vec3f, dist: f32, behind: vec3f) -> Air {
 }
 
 /// Sunbeams made visible by dust: march the view ray through the shadow map.
-fn beams(d: vec3f, dist: f32, frag: vec2f) -> vec3f {
-    if (V.sun_dir.w <= 0.0 || V.sun_col.w < 0.0 || V.screen.z < 1.0) { return vec3f(0.0); }
-    let n = i32(V.screen.z);
-    let far = min(dist, V.cloud_lit.w);
+fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f {
+    if (V.sun_dir.w <= 0.0 || V.sun_col.w < 0.0 || steps < 1.0) { return vec3f(0.0); }
+    let n = i32(steps);
+    let from0 = begins(d);
+    let far = min(dist - from0, V.cloud_lit.w);
+    if (far <= 0.0) { return vec3f(0.0); }
     let j = ign(frag + 13.7);
     var s = 0.0;
     let fwd = max(-dot(d, V.back.xyz), 0.05);
     for (var k = 0; k < n; k++) {
-        let t = far * (f32(k) + j) / f32(n);
+        let t = from0 + far * (f32(k) + j) / f32(n);
         let p = V.cam.xyz + d * t;
         let i = cascade_of(t * fwd);
         s += sun_shadow_tap(p, i32(V.sun_col.w), i);

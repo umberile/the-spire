@@ -474,7 +474,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
     let a = air(i.pos, dir, dist, near_sky);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
-    lit = lit * a.through + a.add + beams(dir, dist, i.clip.xy);
+    lit = lit * a.through + a.add + beams(dir, dist, i.clip.xy, V.screen.z);
     return vec4f(lit, clamp(share, 0.0, 1.0) * f32(dist < 120.0));
 }
 
