@@ -33,7 +33,7 @@ Saves, settings, logs, reports and pictures are in `%APPDATA%\TheSpire` (on Linu
 
 ## Build it
 
-Rust 1.100 or newer. On Linux you also need `libasound2-dev` and a Vulkan driver.
+Rust 1.100 or newer. On Linux you also need `libasound2-dev`, `libxkbcommon-x11-0` and a Vulkan driver.
 
 ```bash
 cargo run --release -p spire

@@ -51,6 +51,52 @@ pub fn start(dir: Option<&std::path::Path>) {
             tell("The Spire has stopped", &format!("Something went wrong and the game cannot carry on. Your last save is safe.\n\n{what}\n({at})"));
         }
     }));
+    watch();
+}
+
+/// Notice crashes that Rust never sees, such as a graphics driver falling over: say
+/// which file they happened in instead of vanishing. Only Windows needs this.
+pub fn watch() {
+    #[cfg(windows)]
+    // SAFETY: the handler is a plain function that lives as long as the program.
+    unsafe {
+        win::SetUnhandledExceptionFilter(Some(crashed));
+    }
+}
+
+#[cfg(windows)]
+extern "system" fn crashed(x: *const win::Pointers) -> i32 {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ALREADY: AtomicBool = AtomicBool::new(false);
+    if ALREADY.swap(true, Ordering::SeqCst) {
+        return 0;
+    }
+    // Straight to the file and the terminal: `eprint!` can be caught by the tests.
+    let put = |s: &str| {
+        let _ = std::io::stderr().write_all(s.as_bytes());
+        if let Some(Ok(mut f)) = LOG.get().map(|l| l.file.try_lock()) {
+            if let Some(f) = f.as_mut() {
+                let _ = f.write_all(s.as_bytes());
+            }
+        }
+    };
+    // SAFETY: Windows hands over a valid record, and `stack` is as long as it is said to be.
+    let (code, at, info, stack) = unsafe {
+        let r = &*(*x).record;
+        let mut stack = [std::ptr::null_mut(); 60];
+        let n = win::RtlCaptureStackBackTrace(0, stack.len() as u32, stack.as_mut_ptr(), std::ptr::null_mut());
+        (r.code, r.address, r.info[..(r.count as usize).min(2)].to_vec(), stack[..n as usize].to_vec())
+    };
+    let place = win::whose(at);
+    put(&format!("CRASH {code:#x} in {place}, thread {:?}, {info:x?}\n", std::thread::current().name()));
+    for a in stack {
+        put(&format!("    {}\n", win::whose(a)));
+    }
+    put(&format!("{}\n", std::backtrace::Backtrace::force_capture()));
+    let file = place.split('+').next().unwrap_or("");
+    let hint = if file.ends_with(".dll") { "\n\nThat file is not part of the game. If it belongs to your graphics card, installing the newest driver usually puts this right." } else { "" };
+    message_box("The Spire has stopped", &format!("Something crashed in {file}. Your last save is safe.{hint}{}", log_note()));
+    1 // End here, without the system's own crash report.
 }
 
 /// The end of the log, with the player's own folders left out of it.
@@ -71,12 +117,30 @@ pub fn tail(n: usize, dir: &std::path::Path) -> String {
 /// Say it in a window if there can be one, and in the log regardless.
 pub fn tell(title: &str, text: &str) {
     log::error!("{title}: {text}");
-    let note = PATH.get().map_or(String::new(), |p| format!("\n\nThere is a log at\n{}", p.display()));
-    message_box(title, &format!("{text}{note}"));
+    message_box(title, &format!("{text}{}", log_note()));
+}
+
+fn log_note() -> String {
+    PATH.get().map_or(String::new(), |p| format!("\n\nThere is a log at\n{}", p.display()))
 }
 
 #[cfg(windows)]
 mod win {
+    /// What Windows says about a crash. `info` is only filled as far as `count`.
+    #[repr(C)]
+    pub struct Record {
+        pub code: u32,
+        pub flags: u32,
+        pub next: *const Record,
+        pub address: *mut core::ffi::c_void,
+        pub count: u32,
+        pub info: [usize; 15],
+    }
+    #[repr(C)]
+    pub struct Pointers {
+        pub record: *const Record,
+        pub context: *const core::ffi::c_void,
+    }
     #[link(name = "user32")]
     extern "system" {
         pub fn MessageBoxW(w: *mut core::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
@@ -88,9 +152,30 @@ mod win {
     #[link(name = "kernel32")]
     extern "system" {
         pub fn AttachConsole(pid: u32) -> i32;
+        pub fn SetUnhandledExceptionFilter(f: Option<extern "system" fn(*const Pointers) -> i32>) -> *mut core::ffi::c_void;
+        pub fn RtlCaptureStackBackTrace(skip: u32, n: u32, out: *mut *mut core::ffi::c_void, hash: *mut u32) -> u16;
+        fn GetModuleHandleExW(flags: u32, at: *const core::ffi::c_void, out: *mut *mut core::ffi::c_void) -> i32;
+        fn GetModuleFileNameW(module: *mut core::ffi::c_void, out: *mut u16, n: u32) -> u32;
+        #[cfg(test)]
+        pub fn RaiseException(code: u32, flags: u32, n: u32, info: *const usize);
         pub fn GlobalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
         pub fn GlobalLock(mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
         pub fn GlobalUnlock(mem: *mut core::ffi::c_void) -> i32;
+    }
+    /// The program file an address belongs to, and how far into it: `driver.dll+0x1234`.
+    pub fn whose(at: *mut core::ffi::c_void) -> String {
+        let mut m = std::ptr::null_mut();
+        let mut name = [0u16; 512];
+        // SAFETY: 6 asks for the module around an address without holding on to it, and
+        // the name is given no more room than there is.
+        let n = unsafe {
+            if GetModuleHandleExW(6, at, &mut m) == 0 {
+                return format!("{at:?}");
+            }
+            GetModuleFileNameW(m, name.as_mut_ptr(), name.len() as u32)
+        };
+        let path = String::from_utf16_lossy(&name[..n as usize]);
+        format!("{}+{:#x}", path.rsplit('\\').next().unwrap_or(""), at as usize - m as usize)
     }
     pub fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
@@ -146,5 +231,27 @@ pub fn to_clipboard(s: &str) -> bool {
     {
         let _ = s;
         false
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// Not a test by itself: it takes the whole program down.
+    #[test]
+    #[ignore]
+    fn crash_here() {
+        super::watch();
+        // SAFETY: crashing is the point.
+        unsafe { super::win::RaiseException(0xc0000005, 1, 0, std::ptr::null()) };
+    }
+    #[test]
+    fn a_crash_says_where_it_happened() {
+        let me = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(&me).args(["oops::tests::crash_here", "--exact", "--ignored"]).env("SPIRE_NO_BOX", "1").output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "it should have crashed");
+        assert!(said.contains("CRASH 0xc0000005 in ") && said.contains(".dll+0x"), "it said only: {said}");
+        let me = me.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(said.contains(&format!("    {me}+0x")), "the game's own part is missing: {said}");
     }
 }

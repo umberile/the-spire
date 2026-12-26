@@ -22,7 +22,8 @@ jobs:
       - name: Sound, a software graphics driver, and a screen to play on
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q pkg-config libasound2-dev mesa-vulkan-drivers xvfb openbox xdotool
+          sudo apt-get install -y -q pkg-config libasound2-dev mesa-vulkan-drivers \
+            libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 xvfb openbox xdotool
       - name: Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Tests

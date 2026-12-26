@@ -65,7 +65,9 @@ $began = Get-Date
 $game = Start-Process -FilePath $Exe -PassThru
 $null = $game.Handle # so that the exit code can be read later
 try {
-    if (-not (Wait-For { (Test-Path $log) -and ((Get-Content -Raw $log) -match 'first picture') } 60)) { throw 'no title after a minute' }
+    $up = Wait-For { $game.HasExited -or ((Test-Path $log) -and ((Get-Content -Raw $log) -match 'first picture')) } 60
+    if ($game.HasExited) { throw "the game closed by itself while starting, with code $($game.ExitCode)" }
+    if (-not $up) { throw 'no title after a minute' }
     Write-Host ("title after {0:n1} s" -f ((Get-Date) - $began).TotalSeconds)
     Start-Sleep 2
     $game.Refresh()

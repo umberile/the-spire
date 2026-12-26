@@ -1,0 +1,42 @@
+# TEMPORARY. The picture tests once crashed on Windows (access violation) in a run whose twin
+# passed. This repeats them many times, side by side and one at a time, to find out where.
+name: Hunt
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "line-tables-only"
+jobs:
+  hunt:
+    name: ${{ matrix.threads }} at once, ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        threads: [3, 1]
+        part: [a, b, c, d]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build
+        run: cargo test --release --locked -p spire --no-run
+      - name: Again and again
+        run: |
+          end=$((SECONDS + 1080)); n=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1)); from=$SECONDS
+            if cargo test --release --locked -p spire shot:: -- --nocapture --test-threads=${{ matrix.threads }} > try.txt 2>&1; then
+              echo "try $n: fine, $((SECONDS - from)) s"
+            else
+              bad=$((bad + 1)); echo "try $n: FAILED after $((SECONDS - from)) s"; tail -150 try.txt
+            fi
+          done
+          echo "RESULT: ${{ matrix.threads }} at once: $bad of $n failed"

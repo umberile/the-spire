@@ -138,6 +138,7 @@ mod tests {
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
+        crate::oops::watch();
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
             Ok(r) => r,
