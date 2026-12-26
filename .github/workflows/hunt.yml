@@ -1,7 +1,6 @@
-# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418) while
-# the picture tests ran beside the others. The picture tests alone then passed 93 times out of
-# 93. This repeats the whole program exactly, and separately opens and closes the graphics
-# card over and over, which is the suspect.
+# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418, commit
+# 3e1df65). Newer code then ran 142 whole times and the picture tests 93 more without a crash.
+# This repeats the very commit that crashed, and traps misuse of memory where it happens.
 name: Hunt
 on:
   workflow_dispatch:
@@ -14,39 +13,33 @@ jobs:
   hunt:
     name: ${{ matrix.what }} ${{ matrix.part }}
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        what: [everything]
-        part: [a, b, c, d, e, f, g, h, i, j]
-        args: [""]
+        part: [a, b, c, d]
+        what: [old, old-trap, old-crowd, new-trap]
         include:
-          - { what: cards, part: a, args: "::cards_come_and_go --ignored --nocapture" }
-          - { what: cards, part: b, args: "::cards_come_and_go --ignored --nocapture" }
-          - { what: cards, part: c, args: "::cards_come_and_go --ignored --nocapture" }
-          - { what: one-card, part: a, args: "one_card_at_a_time --ignored --nocapture" }
-          - { what: one-card, part: b, args: "one_card_at_a_time --ignored --nocapture" }
-          - { what: renderers, part: a, args: "renderers_come --ignored --nocapture" }
-          - { what: renderers, part: b, args: "renderers_come --ignored --nocapture" }
-    defaults:
-      run:
-        shell: bash
+          - { what: old, ref: 3e1df65, args: "" }
+          - { what: old-trap, ref: 3e1df65, args: "-Trap" }
+          - { what: old-crowd, ref: 3e1df65, args: "-AtOnce 3" }
+          - { what: new-trap, ref: "", args: "-Trap" }
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: The hunting script, and the code to hunt in
+        shell: bash
+        run: |
+          cp tools/hunt.ps1 "$RUNNER_TEMP/hunt.ps1"
+          if [ -n "${{ matrix.ref }}" ]; then git checkout -q ${{ matrix.ref }}; fi
+          git log --oneline -1
       - name: Rust
+        shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build
+        shell: bash
         run: cargo test --release --locked --workspace --no-run
       - name: Again and again
-        run: |
-          end=$((SECONDS + 1200)); n=0; bad=0
-          while [ $SECONDS -lt $end ]; do
-            n=$((n + 1)); from=$SECONDS
-            if timeout 600 cargo test --release --locked --workspace --bin spire -- ${{ matrix.args }} > try.txt 2>&1; then
-              echo "try $n: fine, $((SECONDS - from)) s, $(grep -E '^test result' try.txt | cut -c1-60)"
-            else
-              bad=$((bad + 1)); echo "try $n: FAILED after $((SECONDS - from)) s"; tail -170 try.txt
-            fi
-          done
-          echo "RESULT: ${{ matrix.what }}: $bad of $n failed"
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\hunt.ps1" -What ${{ matrix.what }} ${{ matrix.args }}'
