@@ -1230,6 +1230,13 @@ fn asides(s: &mut Site) {
         }
     });
     s.taken.push((plot.x, plot.z, 3.6));
+    // One who has been here before, and knows it.
+    let at = named(s, "grave-twice", "DIED AGED 500\nTHEN AGED 15\nREGRETS NOTHING", &[
+        "Died aged five hundred, then aged fifteen. Regrets nothing. The ground in front has never been dug.",
+        "A cicada has hold of the top of the stone, months out of its season. One wing is green and the other is brown.",
+        "You have read this stone before. You are quite certain of it, and that it went worse last time.",
+    ], (-9.8, 283.0), 0.5, 1.0);
+    s.b.ghost("cicada", Support::Fixed, |g| g.place(at.point(v3(0.25, 1.36, 0.085)), at.q * Quat::from_rotation_z(0.35), |g| g.with(Affine3A::from_scale(Vec3::splat(1.35)), nods::cicada)));
     let at = named(s, "grave-bolt", "MAGDA ORRIN\nSTRUCK BY LIGHTNING\n8 TIMES AND ALWAYS\nFELT BETTER FOR IT", &["Magda Orrin. Struck by lightning eight times, and always felt better for it.", "The stone is split from the top down, and the edges of the split have run like wax. Nine, then."], (-11.6, 299.0), 0.5, 1.0);
     s.b.solid("split in the stone", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Ash, [0.035, 0.03, 0.03]);
@@ -1294,6 +1301,14 @@ fn asides(s: &mut Site) {
     let mut lid = Iso::ID;
     s.b.solid("somebody's box", Support::Rests, |g| g.place(p, q, |g| lid = nods::box_of_nothing(g)));
     s.read("fallen-note", "Read the inside of the lid", p + q * lid.p, 0.30, 2.6, false);
+    // Not everybody has to fall.
+    let p = put(s, 1.0, 0.55, 0.25);
+    let mut list = Vec3::ZERO;
+    s.b.solid("coil of rope", Support::Rests, |g| g.place(p, q, |g| list = nods::rope(g)));
+    s.say("rope", "Look at the rope", p + q * list, 0.26, 2.6, &[
+        "Forty fathoms of good rope, coiled and dry. Somebody knew exactly how long to cut it.",
+        "There is a list on top, in a small neat hand. Manual, sword, pill, all ticked. The next line is a date eleven years off, and the name of a village.",
+    ]);
     // The tree that breaks the fall, and what it has kept.
     let (tu, tz) = (u + 1.0, z + 6.3);
     let (trunk, crown) = figures::dead_tree(77, 9.5);

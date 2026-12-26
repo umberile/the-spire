@@ -502,3 +502,45 @@ fn the_valley_walls_hold() {
     });
     report("climbable walls", bad);
 }
+
+/// A sloping book is read from its low side, so that is where there has to be
+/// room to stand: not a wall, and not a rail with a drop behind it.
+#[test]
+fn every_book_stand_faces_somebody() {
+    let (mut bad, mut n) = (vec![], 0);
+    for (w, a) in areas() {
+        for t in a.interacts.iter().filter(|t| matches!(t.verb, Verb::Read(_))) {
+            let Some((_, page)) = a.bvh.ray(t.pos + Vec3::Y * 0.25, Vec3::NEG_Y, 0.4, true) else { continue };
+            let up = (page.b - page.a).cross(page.c - page.a).normalize_or(Vec3::Y);
+            let up = up * up.y.signum();
+            if !(0.80..0.97).contains(&up.y) || t.pos.y < 0.8 {
+                continue;
+            }
+            n += 1;
+            let to = Vec3::new(up.x, 0.0, up.z).normalize();
+            let floor = t.pos + to * 0.8;
+            let ground = a.bvh.ray(floor, Vec3::NEG_Y, 2.0, true).map_or(9.0, |h| h.0);
+            // Waist high, from just clear of the desk.
+            let from = t.pos + to * 0.45 - Vec3::Y * (ground - 0.7);
+            if ground > 1.6 || a.bvh.ray(from, to, 0.85, true).is_some() {
+                bad.push(format!("{} / {}: \"{}\" at {:.2} is read from {:.2}", w.name, a.name, t.id, t.pos, floor));
+            }
+        }
+    }
+    assert!(n >= 3, "only {n} book stands found");
+    report("book stands with no room for a reader", bad);
+}
+
+/// `~` puts a whole paragraph in his hand. Anywhere else it would be printed.
+#[test]
+fn his_notes_are_paragraphs_of_their_own() {
+    let mut bad = vec![];
+    for d in words::DOCS {
+        for p in d.text.split('\n') {
+            if p.trim_start_matches('~').contains('~') || p.starts_with("~~") {
+                bad.push(format!("{}: {p}", d.id));
+            }
+        }
+    }
+    report("stray marks in documents", bad);
+}

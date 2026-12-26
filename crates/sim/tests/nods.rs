@@ -5,6 +5,7 @@ use spire_sim::geo::v3;
 use spire_sim::level::{Art, Iso};
 use spire_sim::places::approach::axis;
 use spire_sim::places::chamber::TOP;
+use spire_sim::places::library::{GY, LONG};
 use spire_sim::places;
 use spire_sim::player::Player;
 use spire_sim::sim::Sim;
@@ -49,6 +50,7 @@ fn what_is_off_the_road() {
         see(&mut b, x, z, ids);
     };
     go(-9.6, 301.4, &["grave-bolt"]);
+    go(-8.4, 285.2, &["grave-twice"]);
     go(0.0, 290.0, &[]);
     go(0.0, 274.6, &[]);
     go(6.6, 274.4, &["grave-young"]);
@@ -56,7 +58,7 @@ fn what_is_off_the_road() {
     go(12.4, 274.6, &["grave-old"]);
     go(24.0, 281.0, &[]);
     go(48.0, 269.4, &[]);
-    go(53.4, 268.8, &["fallen-note"]);
+    go(53.4, 268.8, &["fallen-note", "rope"]);
     go(50.6, 272.0, &[]);
     go(53.6, 274.2, &["silk"]);
     assert!(b.read("fallen-note"));
@@ -77,6 +79,13 @@ fn what_is_off_the_road() {
 fn what_is_in_the_house() {
     let mut b = at("lost-property", 0.0, 0.05, -16.5);
     see(&mut b, -1.4, -16.9, &["saucer"]);
+    // Too dark to read by, until the brazier is going.
+    b.choose(Art::Ignis).unwrap();
+    let fire = b.sim.wick_pos(b.wick("warm-dark")).1;
+    b.burn(fire).unwrap();
+    b.wait(1.0);
+    see(&mut b, -2.2, -16.8, &["improve"]);
+    assert!(b.read("improve"));
     let mut b = at("library", 0.0, 0.05, -2.2);
     see(&mut b, -4.9, -2.4, &["returns"]);
     assert!(b.read("returns"));
@@ -87,6 +96,11 @@ fn what_is_in_the_house() {
     see(&mut b, -1.6, -5.6, &[]);
     see(&mut b, -2.6, -5.6, &["pills", "reckoning", "skin"]);
     assert!(b.read("reckoning"));
+    let mut b = at("library", -2.4, 0.05, -2.6);
+    see(&mut b, -3.7, -2.0, &["exchanges"]);
+    assert!(b.read("exchanges"));
+    let mut b = at("library", -8.65, GY + 0.05, -36.0);
+    see(&mut b, -8.5, -LONG + 1.8, &["wine"]);
     let mut b = at("chamber", 0.0, 0.05, -2.6);
     see(&mut b, -4.2, -4.6, &["seclusion"]);
 }

@@ -432,7 +432,7 @@ impl Sim {
             Some((Focus::Thing(i), _, via)) => {
                 let area = self.world.trace_area(&self.player, &via);
                 let t = self.world.areas[area].interacts[i].clone();
-                if t.dark && !self.lit_near(area, t.pos, 3.6) {
+                if t.dark && !self.lit_near(area, t.pos, 4.4) {
                     self.say("There is writing here. You would need a light to make it out.");
                     return;
                 }

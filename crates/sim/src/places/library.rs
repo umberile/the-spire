@@ -1030,6 +1030,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     }));
     b.a.signs.push(Sign { text: "TO READERS", pose: Iso::new(board.point(v3(0.0, 0.425, 0.0575)), board.q), w: 0.62, h: 0.10, size: 0.072, ink: [0.12, 0.09, 0.08], sung: false });
     b.interact(Interact::new("readers", "Read the board", Verb::Read("readers"), board.point(v3(0.0, 0.0, 0.07)), 0.55, 2.8));
+    nods::exchanges(b, facing(v3(-4.12, 1.72, -0.03), v3(0.0, 0.0, -1.0)));
     nods::returns(w, b, Iso::yaw(v3(-4.9, 0.0, -1.0), PI + 0.16));
     nods::slip(b, v3(8.50, 0.7815, -18.75 - 0.43));
     // Blue and gold, out over the galleries.
@@ -1072,14 +1073,17 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     }
     b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["The clock says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
     // Reading by the far window of the gallery.
-    b.solid("gallery settle", Support::Rests, |g| g.place(v3(-8.3, GY, -LONG + 0.34), Quat::IDENTITY, |g| props::settle(g, 1.9)));
+    let settle = v3(-8.3, GY, -LONG + 0.34);
+    b.solid("gallery settle", Support::Rests, |g| g.at(settle, |g| props::settle(g, 1.9)));
+    nods::wine(w, b, settle + v3(-0.34, 0.47, 0.03));
 }
 
 fn lesson(b: &mut AreaBuilder) {
     let c = v3(0.0, GY, BRIDGE);
     b.solid("ring of voice", Support::Fixed, |g| g.at(c, |g| gothic::learning_ring(g, 1.05)));
     b.a.signs.push(Sign { text: "VOX", pose: Iso::new(c + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], sung: false });
-    let desk = Iso::yaw(c + v3(1.22, 0.0, 1.42), 0.5);
+    // Read from the ring. Behind it there is only the rail.
+    let desk = facing(c + v3(1.22, 0.0, 1.42), v3(-1.22, 0.0, -1.42));
     let tip = Quat::from_rotation_x(props::LECTERN_TIP);
     b.solid("vox lectern", Support::Rests, |g| g.place(desk.p, desk.q, props::lectern));
     let on = |v: Vec3| desk.point(props::LECTERN_TOP + tip * v);

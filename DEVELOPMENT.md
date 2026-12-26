@@ -73,12 +73,14 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - A scripted player finishes the test room and each area with key and mouse input only, and then the whole thing in one sitting, from the pass to the door on the First Landing. The scripts are in `crates/sim/tests/scripts`. The same key presses are then fed through the game itself, with its pages, saves and subtitles, and must give the same world to the last bit.
 - The ride goes both ways, comes when called, and can be saved half-way.
 - The small things off the path can be reached and read on foot.
+- Book stands are turned towards somewhere a reader can stand.
 - Everything rests, hangs or is fixed; nothing hovers over uneven ground; loose things lie still.
 - Every opening is clear and wide enough; nobody can get out of an area; no ray sees the void.
 - Prompts are on things you can see; carved words fit their stones and lie on them; every line in the game fits its plate at seven window sizes and three text sizes.
 - Pictures from many viewpoints have no dead pixels and are never blank.
 - While those pictures are drawn, the graphics library has nothing to complain of, and nor does the system's own checker where it is installed (`vulkan-validationlayers` on Ubuntu, the optional feature "Graphics Tools" on Windows). `SPIRE_CHECKED=1` makes the tests fail if it is missing, `SPIRE_DRIVER=1.0.23` if another driver is in use. The checkers only speak in builds with debug assertions. `wgpu` 31 loses what DirectX's checker says, so `oops::watch` listens to it directly.
 - The hall is quieter than the pass, steps can be heard over wind, nothing clips.
+- The second footsteps in lost property (`Area::second`, in metres behind) stay behind, stay softer than your own, take one more step than you did, and stop at the door.
 - Saves come back the same; damaged saves are kept and explained.
 
 Two workflows run on every push. `windows.yml` builds the zip and plays the finished program with real key presses (`tools/windows_hands.ps1`), and beside that runs all the tests on Windows. `linux.yml` does the same on a clean Linux machine, with `tools/linux_hands.py`. The last report the game wrote is printed in the log. Both run the tests with the checkers on. On Windows the tests draw with a newer copy of Microsoft's software driver, for the reason under "Known problems"; the zip is played on the one Windows has. Nothing of Microsoft's is put in the zip.
