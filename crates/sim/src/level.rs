@@ -629,10 +629,15 @@ pub struct Scatter {
     pub far: Option<(usize, f32)>,
 }
 
-/// Thin sheets of cloud that drift across the tower.
+/// Thin sheets of cloud that drift across the tower. Each lies along `yaw` and
+/// turns about its length to keep its broad side to the eye.
 #[derive(Clone, Debug)]
 pub struct Veil {
     pub center: Vec3,
+    /// What stands in it: something round and upright, by its middle (z; x is
+    /// 0), its radius at the cloud's height, and how that grows going up. The
+    /// cloud thins out where the two meet.
+    pub round: Vec3,
     pub size: Vec2,
     pub yaw: f32,
     pub density: f32,

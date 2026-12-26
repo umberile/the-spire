@@ -9,6 +9,7 @@ struct FOut {
     @location(1) color: vec4f,
     @location(2) @interpolate(flat) kind: vec4f,
     @location(3) pos: vec3f,
+    @location(4) @interpolate(flat) at: vec4f,
 }
 fn corner(i: u32) -> vec2f {
     let c = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
@@ -22,6 +23,7 @@ fn corner(i: u32) -> vec2f {
     o.uv = q;
     o.color = f.b;
     o.kind = f.c;
+    o.at = f.a;
     let to = f.a.xyz - V.cam.xyz;
     var p = f.a.xyz;
     if (f.c.x < 0.5) {
@@ -40,8 +42,10 @@ fn corner(i: u32) -> vec2f {
         p = m + normalize(cross(l, m - V.cam.xyz) + vec3f(1e-5, 0.0, 0.0)) * q.y * f.a.w;
         o.uv = vec2f(distance(f.a.xyz, m), q.y);
     } else {
-        let yaw = f.c.w;
-        p += vec3f(cos(yaw), 0.0, -sin(yaw)) * q.x * f.a.w + vec3f(0.0, 1.0, 0.0) * q.y * f.c.y;
+        // Cloud turns about its length to face the eye. Stood upright, it was
+        // a streak to anyone looking up from below.
+        let along = vec3f(cos(f.c.w), 0.0, -sin(f.c.w));
+        p += along * q.x * f.a.w + normalize(cross(along, to)) * q.y * f.c.y;
     }
     o.pos = p;
     o.clip = V.vp * vec4f(p - V.cam.xyz, 1.0);
@@ -76,6 +80,25 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 @fragment fn fs_mote(i: MOut) -> @location(0) vec4f {
     let a = smoothstep(1.0, 0.2, length(i.uv)) * i.c.a;
     return vec4f(i.c.rgb * a, 0.0);
+}
+
+/// How far along a ray it meets something round and upright that widens by
+/// `grow` for every metre up. `o` is the start: x and z from its middle, and
+/// in y the radius it has at that height.
+fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
+    let k = grow * d.y;
+    let a = d.x * d.x + d.z * d.z - k * k;
+    let b = o.x * d.x + o.z * d.z - o.y * k;
+    let c = o.x * o.x + o.z * o.z - o.y * o.y;
+    let s = b * b - a * c;
+    if (s < 0.0) { return 1e9; }
+    // The nearer of the two that is ahead.
+    let q = -b - select(-1.0, 1.0, b > 0.0) * sqrt(s);
+    let t0 = q / select(a, 1e-9, abs(a) < 1e-9);
+    let t1 = c / select(q, 1e-9, abs(q) < 1e-9);
+    let near = min(t0, t1);
+    let t = select(near, max(t0, t1), near < 0.0);
+    return select(t, 1e9, t < 0.0);
 }
 
 @fragment fn fs_fx(i: FOut) -> @location(0) vec4f {
@@ -122,10 +145,13 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
         return vec4f(i.color.rgb * (core * core * (0.45 + 0.9 * dust) + 0.7 * core * smoothstep(0.62, 0.85, motes)) * near * clipped, 0.0);
     }
     // Veil of cloud across the tower.
+    let r = i.color.y + i.color.z * (V.cam.y - i.at.y);
+    let gap = behind(vec3f(V.cam.x, r, V.cam.z - i.kind.z), dir, i.color.z) - dist;
+    let soft = smoothstep(0.0, i.kind.y * 0.8, gap);
     let e = 1.0 - smoothstep(0.35, 1.0, length(i.uv * vec2f(1.0, 1.0)));
-    let q = vec2f(i.uv.x * i.kind.z, i.uv.y) * vec2f(0.16, 0.13) + seed + vec2f(t * 0.0016 * V.glow.w, 0.0);
+    let q = vec2f(i.uv.x * i.at.w / i.kind.y, i.uv.y) * vec2f(0.16, 0.13) + seed + vec2f(t * 0.0016 * V.glow.w, 0.0);
     let n = textureSampleLevel(tex_noise, samp, q, 0.0).r * 0.6 + textureSampleLevel(tex_noise, samp, q * 3.1 + 0.4, 0.0).g * 0.28 + textureSampleLevel(tex_noise, samp, q * 8.3, 0.0).b * 0.12;
-    let a = smoothstep(0.34, 0.86, n * (0.55 + 0.45 * e) + 0.14 * e) * e * i.color.x;
+    let a = smoothstep(0.34, 0.86, n * (0.55 + 0.45 * e) + 0.14 * e) * e * i.color.x * soft;
     let s = max(dot(dir, V.sun_dir.xyz), 0.0);
     let side = dot(normalize(dir.xz + vec2f(1e-5)), normalize(V.sun_dir.xz + vec2f(1e-5))) * 0.5 + 0.5;
     let col = mix(V.cloud_dark.rgb * 1.7, V.cloud_lit.rgb, clamp(0.20 + 0.35 * side * side + 0.5 * s * s, 0.0, 1.0));

@@ -123,6 +123,8 @@ pub struct Game {
     pub about: String,
     /// Milliseconds: whole frames lately, and the last frame's parts.
     pub frames: VecDeque<f32>,
+    /// A save was written since this was last looked at.
+    pub saved: bool,
     pub sim_ms: f32,
     pub draw_ms: f32,
     pub size: (u32, u32),
@@ -189,6 +191,7 @@ impl Game {
             monitors: vec!["Main screen".into()],
             about: String::new(),
             frames: VecDeque::new(),
+            saved: false,
             sim_ms: 0.0,
             draw_ms: 0.0,
             size: (1280, 720),
@@ -335,6 +338,7 @@ impl Game {
         let Some(s) = self.sim.as_ref().filter(|_| self.playing) else { return true };
         match self.store.save(&s.save()) {
             Ok(()) => {
+                self.saved = true;
                 if say {
                     self.toast("Saved");
                 }
@@ -942,6 +946,11 @@ impl Game {
             let (p, e) = (&s.player, s.player.eye());
             format!("{} here:{}:{:.2},{:.2},{:.2}:{:.1}:{:.1}", s.world.name, p.area, e.x, e.y, e.z, p.yaw.to_degrees(), p.pitch.to_degrees())
         })
+    }
+
+    /// The place being played in, unless a page is open over it.
+    pub fn place(&self) -> Option<&'static str> {
+        self.sim.as_ref().filter(|_| self.in_hand()).map(|s| s.world.areas[s.player.area].name)
     }
 
     /// Average, middle, and slowest-one-in-a-hundred frame, in milliseconds.
