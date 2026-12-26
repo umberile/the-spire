@@ -60,7 +60,7 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - The hall is quieter than the pass, steps can be heard over wind, nothing clips.
 - Saves come back the same; damaged saves are kept and explained.
 
-The workflow (`.github/workflows/windows.yml`) also runs all of this on Windows and then plays the finished program with real key presses. The last report the game wrote is printed in the log. It runs when a pull request is opened, or by hand. Never on a push.
+Two workflows run on every push. `windows.yml` builds the zip and plays the finished program with real key presses (`tools/windows_hands.ps1`), and beside that runs all the tests on Windows. `linux.yml` does the same on a clean Linux machine, with `tools/linux_hands.py`. The last report the game wrote is printed in the log.
 
 ## Why each library is here
 
