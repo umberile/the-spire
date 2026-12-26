@@ -11,6 +11,10 @@ fn view_pos(p: vec2i) -> vec3f {
     let n = (vec2f(q) + 0.5) / P.size.xy * 2.0 - 1.0;
     return vec3f(n.x * P.proj.x * z, -n.y * P.proj.y * z, -z);
 }
+/// How far away everything is, for the next frame's reflections.
+@fragment fn fs_deep(@builtin(position) c: vec4f) -> @location(0) vec4f {
+    return vec4f(-view_pos(vec2i(c.xy / P.size.zw * P.size.xy)).z, 0.0, 0.0, 1.0);
+}
 @fragment fn fs_ao(@builtin(position) c: vec4f) -> @location(0) vec4f {
     let px = vec2i(c.xy / P.size.zw * P.size.xy);
     let p = view_pos(px);

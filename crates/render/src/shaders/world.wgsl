@@ -129,6 +129,64 @@ fn pick(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
 }
 
 struct Tex { al: vec4f, su: vec4f, bend: vec3f }
+/// Sun that came through leaded glass brings its colours along.
+fn stained(p: vec3f) -> vec3f {
+    let l = V.sun_dir.xyz;
+    for (var i = 0u; i < u32(V.probe_n.w); i++) {
+        let g = V.panes[i];
+        let n = cross(g.r.xyz, g.u.xyz);
+        let dn = dot(l, n);
+        if (abs(dn) < 1e-3) { continue; }
+        let t = dot(g.o.xyz - p, n) / dn;
+        if (t <= 0.0) { continue; }
+        let q = p + l * t - g.o.xyz;
+        let at = vec2f(dot(q, g.r.xyz), dot(q, g.u.xyz));
+        if (abs(at.x) > g.r.w || abs(at.y) > g.u.w) { continue; }
+        // Edges soften with distance, as the sun is not a point.
+        let c = textureSampleLevel(tex_albedo, samp, vec2f(at.x, -at.y) / SCALE[GLASS], GLASS, clamp(log2(1.0 + t * 0.9) + 1.0, 0.0, 6.0)).rgb;
+        return pow(c, vec3f(1.25)) * 1.5;
+    }
+    return vec3f(1.0);
+}
+
+/// What a smooth surface shows of the room, taken from the last picture drawn.
+fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
+    if (V.prev_t.z < 0.5 || rough > 0.52) { return vec4f(0.0); }
+    let d = pos - V.cam.xyz;
+    let p = (V.prev * vec4f(dot(d, V.right.xyz), dot(d, V.up.xyz), dot(d, V.back.xyz), 1.0)).xyz;
+    let q = (V.prev * vec4f(dot(r, V.right.xyz), dot(r, V.up.xyz), dot(r, V.back.xyz), 0.0)).xyz;
+    let size = vec2f(textureDimensions(last_depth));
+    let j = ign(frag + 3.1);
+    var step = 0.05 - p.z * 0.012;
+    var t = step * (0.6 + 0.8 * j);
+    var before = 0.0;
+    for (var i = 0; i < 26; i++) {
+        let x = p + q * t;
+        if (x.z > -0.07) { break; }
+        let s = x.xy / (-x.z * V.prev_t.xy) * vec2f(0.5, -0.5) + 0.5;
+        if (any(s < vec2f(0.0)) || any(s > vec2f(1.0))) { break; }
+        let gap = -x.z - textureLoad(last_depth, vec2i(s * size), 0).r;
+        if (gap > 0.0 && gap < step * 1.6 + 0.12) {
+            var lo = before; var hi = t;
+            var at = s;
+            for (var k = 0; k < 5; k++) {
+                let m = (lo + hi) * 0.5;
+                let y = p + q * m;
+                at = y.xy / (-y.z * V.prev_t.xy) * vec2f(0.5, -0.5) + 0.5;
+                if (-y.z > textureLoad(last_depth, vec2i(at * size), 0).r) { hi = m; } else { lo = m; }
+            }
+            let e = min(at, 1.0 - at);
+            let sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z);
+            let lod = clamp(log2(1.0 + rough * rough * hi / max(-p.z, 0.3) * size.y * 0.9), 0.0, 4.0);
+            return vec4f(min(textureSampleLevel(last_color, samp_clamp, at, lod).rgb, vec3f(12.0)), sure);
+        }
+        before = t;
+        step *= 1.21;
+        t += step;
+    }
+    return vec4f(0.0);
+}
+
 /// A texture laid on from three sides, for shapes too curved to unwrap.
 fn from_sides(p: vec3f, n: vec3f, m: u32, scale: f32, px: vec3f, py: vec3f) -> Tex {
     var w = pow(abs(n), vec3f(6.0));
@@ -337,20 +395,32 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let z = zones_at(i.pos);
     let open = i.color.a;
     let cav = su.w;
-    let hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
+    let r = reflect(dir, n);
+    var hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
+    var shine = sky_soft(r) * z.sky * open * V.ground.w;
+    if (V.probe_o.w > 0.5) {
+        let s = round_at(i.pos, geo_n);
+        hemi = towards(s, n, 0.667) * mix(1.0, open, 0.6) + z.fill;
+        shine = towards(s, r, 0.9) * open;
+    }
+    let seen = mirrored(i.pos, r, s.rough, i.clip.xy);
+    shine = mix(shine, seen.rgb, seen.a);
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
-    let r = reflect(dir, n);
     let f0 = mix(vec3f(0.035), s.base, s.metal);
     let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
-    ambient += sky_soft(r) * fr * z.sky * open * cav * (1.0 - s.rough * 0.55) * V.ground.w;
-    ambient += hemi * f0 * s.metal * 0.6;
+    ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
+    ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
+    // Glass is lit from behind.
+    if (m == GLASS) { ambient += pow(al.rgb, vec3f(1.2)) * (sky_soft(dir) * 2.6 + V.sun_col.rgb * 0.035 + V.sun_col.rgb * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 24.0) * 0.6) * V.ground.w; }
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
     if (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 && V.sun_col.r > 0.0) {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk;
-        direct += brdf(s, V.sun_dir.xyz, V.sun_col.rgb * sh);
+        var tone = V.sun_col.rgb * sh;
+        if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
+        direct += brdf(s, V.sun_dir.xyz, tone);
         // Light comes through a dry blade as well as off it.
         if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
     }
@@ -390,7 +460,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (att <= 0.0) { continue; }
         att *= point_shadow(l, i.pos, geo_n);
         direct += brdf(s, ld, l.col.rgb * att * PI);
-        ambient += s.base * l.col.rgb * att * 0.045;
+        ambient += s.base * l.col.rgb * att * select(0.045, 0.012, V.probe_o.w > 0.5);
     }
 
     var lit = ambient + direct;

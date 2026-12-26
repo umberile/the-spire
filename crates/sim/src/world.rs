@@ -124,6 +124,43 @@ impl World {
         None
     }
 
+    /// What light coming the other way along a ray last touched, looking through
+    /// doorways and glass. Also says whether glass was in the way.
+    pub fn light_ray(&self, area: usize, o: Vec3, d: Vec3, max: f32) -> (Option<Seen>, bool) {
+        let (mut area, mut o, mut d) = (area, o, d);
+        let (mut left, mut glass) = (max, false);
+        let is_glass = |t: &Tri| t.mat == Mat::Glass as u8;
+        for _ in 0..4 {
+            let bvh = &self.areas[area].bvh;
+            let hit = bvh.ray_if(o, d, left, true, |t, _| !is_glass(t));
+            let reach = hit.map_or(left, |h| h.0);
+            let cross = self.first_crossing(area, o, o + d * reach);
+            glass |= !self.areas[area].panes.is_empty() && bvh.ray_if(o, d, cross.map_or(reach, |c| c.0 * reach), true, |t, _| is_glass(t)).is_some();
+            if let Some((t, i)) = cross {
+                let p = &self.areas[area].portals[i];
+                left -= t * reach;
+                o = p.xf.point(o + d * (t * reach));
+                d = p.xf.dir(d);
+                area = p.to_area;
+                o += self.areas[area].portals[p.to_portal].normal() * 1e-4;
+                continue;
+            }
+            let seen = hit.map(|(t, tr)| {
+                let away = tr.n.dot(d) > 0.0;
+                Seen {
+                    area,
+                    pos: o + d * t,
+                    normal: if away { -tr.n } else { tr.n },
+                    back: away,
+                    mat: Mat::from_u32(tr.mat as u32),
+                    tint: Vec3::new(tr.tint[0] as f32, tr.tint[1] as f32, tr.tint[2] as f32) / 255.0,
+                }
+            });
+            return (seen, glass);
+        }
+        (None, glass)
+    }
+
     /// Collect the triangles near a mover at `at`. Standing in a doorway, the
     /// far side's floor and walls take over from whatever lies behind it here.
     pub fn gather(&self, area: usize, at: Vec3, lo: Vec3, hi: Vec3, out: &mut Vec<Tri>) {
@@ -168,6 +205,18 @@ impl World {
             ..t
         }));
     }
+}
+
+/// Something light bounced off. In the coordinates of its own place.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub area: usize,
+    pub pos: Vec3,
+    pub normal: Vec3,
+    /// Seen from behind: the ray started inside something.
+    pub back: bool,
+    pub mat: Mat,
+    pub tint: Vec3,
 }
 
 /// Keep the part of a triangle on the side the normal points to.

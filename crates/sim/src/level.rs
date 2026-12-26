@@ -417,6 +417,19 @@ pub struct Area {
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.
     pub underfoot: Option<fn(f32, f32) -> Mat>,
+    /// Rooms with bounced light: the box it is worked out in, and how far
+    /// apart the points are at which it is.
+    pub probes: Option<(Vec3, Vec3, f32)>,
+    /// Coloured windows the sun falls through.
+    pub panes: Vec<Pane>,
+}
+
+/// One flat stretch of leaded glass, however many openings it fills.
+#[derive(Clone, Debug)]
+pub struct Pane {
+    /// Middle of it, facing +z. The picture is measured from here in metres.
+    pub pose: Iso,
+    pub half: Vec2,
 }
 
 #[derive(Default)]
@@ -491,7 +504,8 @@ impl AreaBuilder {
             }
             for t in self.a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                 let v = [t[0], t[1], t[2]].map(|i| self.a.mesh.verts[i as usize]);
-                tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb));
+                let c = v[0].color;
+                tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb).map(|t| Tri { tint: [c[0], c[1], c[2]], ..t }));
             }
         }
         self.a.bvh = Bvh::build(tris);

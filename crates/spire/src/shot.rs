@@ -118,6 +118,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
         f.exposure = f.exposure_at(v.area, v.pos);
+        // Reflections come from the picture before.
+        r.snapshot(w, h, Some(&f));
         let px = r.snapshot(w, h, Some(&f));
         let path = Path::new(dir).join(format!("{}.png", v.name));
         save_png(&path, w, h, &px)?;

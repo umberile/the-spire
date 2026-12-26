@@ -26,7 +26,15 @@ struct View {
     gates: array<Gate, 4>,
     counts: vec4u,     // zones, gates, first light, first cluster
     screen: vec4f,     // width, height, beam steps, shadow map size
+    prev: mat4x4f,     // from this frame's view of things to the last one's
+    prev_t: vec4f,     // last frame's half field of view x and y; z: 1 when there was one
+    probe_o: vec4f,    // corner of the probes' box; w: 1 when there are any
+    probe_s: vec4f,    // one over their spacing; w: first layer
+    probe_d: vec4f,    // how many each way; w: the smallest spacing
+    probe_n: vec4f,    // size of the shared texture; w: how many panes
+    panes: array<Pane, 4>,
 }
+struct Pane { o: vec4f, r: vec4f, u: vec4f }
 struct Light { pos: vec4f, col: vec4f, gate: vec4f }
 
 @group(0) @binding(0) var<uniform> V: View;
@@ -41,6 +49,11 @@ struct Light { pos: vec4f, col: vec4f, gate: vec4f }
 @group(0) @binding(9) var tex_noise: texture_2d<f32>;
 @group(0) @binding(10) var tex_glyph: texture_2d<f32>;
 @group(0) @binding(11) var samp_clamp: sampler;
+@group(0) @binding(12) var probe_r: texture_3d<f32>;
+@group(0) @binding(13) var probe_g: texture_3d<f32>;
+@group(0) @binding(14) var probe_b: texture_3d<f32>;
+@group(0) @binding(15) var last_color: texture_2d<f32>;
+@group(0) @binding(16) var last_depth: texture_2d<f32>;
 
 const PI = 3.14159265;
 const CX = 16u; const CY = 9u; const CZ = 24u;
@@ -142,6 +155,18 @@ fn cloud_shade(p: vec3f) -> f32 {
     let q = (p.xz - V.sun_dir.xz / max(V.sun_dir.y, 0.15) * p.y) * 0.0011 + vec2f(t, t * 0.3);
     let n = textureSampleLevel(tex_noise, samp, q, 0.0).r;
     return mix(1.0, smoothstep(0.30, 0.58, n), clamp(V.zenith.w * 0.8, 0.0, 0.75));
+}
+
+struct Round { r: vec4f, g: vec4f, b: vec4f }
+/// Light arriving at a point from all round, bounced off everything.
+fn round_at(p: vec3f, n: vec3f) -> Round {
+    let q = clamp((p + n * V.probe_d.w * 0.35 - V.probe_o.xyz) * V.probe_s.xyz, vec3f(0.0), V.probe_d.xyz - 1.0);
+    let at = (q + 0.5 + vec3f(0.0, 0.0, V.probe_s.w)) / V.probe_n.xyz;
+    return Round(textureSampleLevel(probe_r, samp_clamp, at, 0.0), textureSampleLevel(probe_g, samp_clamp, at, 0.0), textureSampleLevel(probe_b, samp_clamp, at, 0.0));
+}
+fn towards(s: Round, n: vec3f, k: f32) -> vec3f {
+    let l = vec4f(1.0, n * k);
+    return max(vec3f(dot(s.r, l), dot(s.g, l), dot(s.b, l)), vec3f(0.0));
 }
 
 struct Amb { sky: f32, fill: vec3f }

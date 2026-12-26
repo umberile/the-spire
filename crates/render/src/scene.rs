@@ -18,6 +18,8 @@ pub struct DynLight {
     pub area: usize,
     pub pos: Vec3,
     pub color: Vec3,
+    /// Its colour without the flicker; nothing if it is too brief to light a room.
+    pub steady: Vec3,
     pub radius: f32,
     pub shadow: bool,
 }
@@ -53,7 +55,7 @@ impl<'a> Frame<'a> {
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
                 let k = 1.0 + (wobble(time, i as f32) - 1.0) * l.flicker;
-                f.lights.push(DynLight { area, pos: l.pos, color: l.color * k, radius: l.radius, shadow: l.shadow });
+                f.lights.push(DynLight { area, pos: l.pos, color: l.color * k, steady: l.color, radius: l.radius, shadow: l.shadow });
             }
         }
         f.exposure = f.exposure_at(cam.area, cam.pose.p);
@@ -125,7 +127,7 @@ impl<'a> Frame<'a> {
             let seed = (i as f32 * 0.618).fract() * 10.0;
             let grow = (w.age * 1.6).min(1.0);
             let k = wobble(time, seed) * grow;
-            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * 0.55, color: color * k, radius, shadow: d.shadow });
+            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * 0.55, color: color * k, steady: color, radius, shadow: d.shadow });
             let big = if matches!(d.fuel, Fuel::Candle) { 0.0 } else { 1.0 };
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));
             f.fx.push((area, pos + Vec3::Y * size * 0.6, Fx::Glow { size: size * 6.0 + 0.08, color: color * 0.030 * k }));
@@ -139,7 +141,7 @@ impl<'a> Frame<'a> {
             }
         }
         for e in &sim.embers {
-            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, radius: 8.0, shadow: false });
+            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false });
             f.fx.push((e.area, e.pos, Fx::Ember { size: 0.05 }));
             f.fx.push((e.area, e.pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12 }));
         }

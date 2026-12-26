@@ -7,13 +7,14 @@
 //! two places can have entirely different suns.
 
 use crate::gpu::*;
+use crate::probes::Probes;
 use crate::scene::{Frame, Fx};
 use crate::text::{Atlas, Face, Fonts};
 use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Mesh, Vertex};
+use spire_sim::geo::{Mat, Mesh, Vertex};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -21,7 +22,7 @@ use wgpu::*;
 const NEAR: f32 = 0.05;
 const MAX_VIEWS: usize = 12;
 const MAX_LEVEL: u32 = 4;
-const SLOT: u64 = 2048;
+const SLOT: u64 = 4096;
 const SLOTS: usize = 64;
 const MAX_LIGHTS: usize = 1024;
 const MAX_INDEX: usize = 65536;
@@ -42,14 +43,16 @@ pub struct Quality {
     pub grass: f32,
     /// Half-size surfaces. Takes effect at the next start.
     pub coarse: bool,
+    /// Smooth floors show the room.
+    pub mirrors: bool,
 }
 
 impl Quality {
     pub fn level(n: u32) -> Quality {
         match n {
-            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45, coarse: true },
-            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75, coarse: false },
-            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false },
+            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45, coarse: true, mirrors: false },
+            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75, coarse: false, mirrors: true },
+            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false, mirrors: true },
         }
     }
 }
@@ -113,6 +116,11 @@ struct ViewU {
     gates: [GateU; 4],
     counts: [u32; 4],
     screen: Vec4,
+    prev: Mat4,
+    prev_t: Vec4,
+    probes: [Vec4; 3],
+    probe_n: Vec4,
+    panes: [[Vec4; 3]; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -222,6 +230,10 @@ struct Targets {
     ao: TextureView,
     ao_size: (u32, u32),
     bloom: Vec<(TextureView, u32, u32)>,
+    /// The last picture at half size, and blurrier and blurrier; then its depth.
+    last: Vec<(TextureView, u32, u32)>,
+    last_all: TextureView,
+    last_deep: TextureView,
     bytes: u64,
 }
 
@@ -238,6 +250,7 @@ struct Pipes {
     mote: RenderPipeline,
     sign: RenderPipeline,
     ao: RenderPipeline,
+    deep: RenderPipeline,
 }
 
 struct View {
@@ -261,6 +274,8 @@ pub struct Renderer {
     clock: Option<crate::gpu::Clock>,
     pub stats: Stats,
     pub quality: Quality,
+    /// For pictures: wait until bounced light has settled.
+    pub careful: bool,
     out: TextureFormat,
     view_buf: Buffer,
     light_buf: Buffer,
@@ -300,6 +315,11 @@ pub struct Renderer {
     targets: Option<Targets>,
     world: Option<GpuWorld>,
     bind: Option<(BindGroup, BindGroup)>,
+    /// Each material's average colour.
+    mean: Vec<Vec3>,
+    probes: Option<Probes>,
+    /// Where the last picture was taken from: place, pose, half its field of view.
+    from: Option<(usize, Iso, f32, f32)>,
 }
 
 const VERT: &[VertexAttribute] = &vertex_attr_array![0 => Float32x3, 1 => Snorm16x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint32];
@@ -426,6 +446,19 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: true,
         })
     };
+    let flat = |fs: &str, format: TextureFormat| {
+        d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some(fs),
+            layout: Some(&apl),
+            vertex: VertexState { module: &ao, entry_point: Some("vs_ao"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState { module: &ao, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(format.into())] }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
     Pipes {
         opaque: solid("opaque", "fs", Some(wgpu::Face::Back)),
         opaque_clip: solid("opaque beyond", "fs_clip", Some(wgpu::Face::Back)),
@@ -449,22 +482,8 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         fx: soft("fx", "vs_fx", "fs_fx", &fb, premul),
         mote: soft("motes", "vs_mote", "fs_mote", &[], premul),
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
-        ao: d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("ao"),
-            layout: Some(&apl),
-            vertex: VertexState { module: &ao, entry_point: Some("vs_ao"), compilation_options: Default::default(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(FragmentState {
-                module: &ao,
-                entry_point: Some("fs_ao"),
-                compilation_options: Default::default(),
-                targets: &[Some(TextureFormat::R8Unorm.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        }),
+        ao: flat("fs_ao", TextureFormat::R8Unorm),
+        deep: flat("fs_deep", TextureFormat::R16Float),
     }
 }
 
@@ -517,6 +536,11 @@ impl Renderer {
                 entry(9, vf, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(10, fr, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(11, fr, BindingType::Sampler(SamplerBindingType::Filtering)),
+                entry(12, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(13, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(14, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(15, fr, tex(FLOAT, TextureViewDimension::D2, false)),
+                entry(16, fr, tex(FLOAT, TextureViewDimension::D2, false)),
             ],
         });
         let post_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -589,6 +613,13 @@ impl Renderer {
                 put(&ts, i as u32, m, n >> m, &l.surface[(m + skip) as usize]);
             }
         }
+        let mean = layers
+            .iter()
+            .map(|l| {
+                let c = l.albedo.last().unwrap();
+                Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32).map(|v| (v / 255.0).powf(2.2))
+            })
+            .collect();
         let arr = |t: &Texture| t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
         let tn = d.create_texture(&TextureDescriptor {
             label: Some("noise"),
@@ -708,7 +739,7 @@ impl Renderer {
             inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
             gate_buf: buf("doorways", (MAX_VIEWS * 256 * 12) as u64, BufferUsages::VERTEX),
-            post_buf: buf("post", 256 * 16, BufferUsages::UNIFORM),
+            post_buf: buf("post", 256 * 24, BufferUsages::UNIFORM),
             ui_buf: buf("ui", (65536 * size_of::<UiVert>()) as u64, BufferUsages::VERTEX),
             ui_size: buf("ui size", 16, BufferUsages::UNIFORM),
             albedo: arr(&ta),
@@ -738,8 +769,12 @@ impl Renderer {
             targets: None,
             world: None,
             bind: None,
+            mean,
+            probes: None,
+            from: None,
             stats: Stats::default(),
             quality,
+            careful: false,
             out,
             ui,
             gpu,
@@ -779,7 +814,9 @@ impl Renderer {
     }
 
     /// Send a whole world to the graphics card.
-    pub fn set_world(&mut self, w: &World) {
+    pub fn set_world(&mut self, w: &std::sync::Arc<World>) {
+        self.probes = Some(Probes::new(&self.gpu, w, &self.mean));
+        self.from = None;
         self.kept = Default::default();
         self.lamps = [None; POINT_SHADOWS];
         let mut bytes = 0u64;
@@ -795,7 +832,9 @@ impl Renderer {
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
                     let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
-                    cells.entry((p.far, !p.far, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
+                    // Coloured glass is dealt with where the light lands.
+                    let glass = a.mesh.verts[t[0] as usize].mat == Mat::Glass as u32;
+                    cells.entry((p.far, !p.far && !glass, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
             let mut idx: Vec<u32> = Vec::with_capacity(a.mesh.idx.len());
@@ -899,6 +938,8 @@ impl Renderer {
 
     fn make_bind(&mut self) {
         let w = self.world.as_ref().expect("a world is loaded");
+        let pr = self.probes.as_ref().unwrap().tex.each_ref().map(|t| t.create_view(&Default::default()));
+        let t = self.targets.as_ref().expect("targets are made first");
         let mk = |sun: &TextureView, point: &TextureView| {
             let r = |b| BindingResource::TextureView(b);
             self.gpu.device.create_bind_group(&BindGroupDescriptor {
@@ -920,6 +961,11 @@ impl Renderer {
                     BindGroupEntry { binding: 9, resource: r(&self.noise) },
                     BindGroupEntry { binding: 10, resource: r(&w.glyphs) },
                     BindGroupEntry { binding: 11, resource: BindingResource::Sampler(&self.samp_clamp) },
+                    BindGroupEntry { binding: 12, resource: r(&pr[0]) },
+                    BindGroupEntry { binding: 13, resource: r(&pr[1]) },
+                    BindGroupEntry { binding: 14, resource: r(&pr[2]) },
+                    BindGroupEntry { binding: 15, resource: r(&t.last_all) },
+                    BindGroupEntry { binding: 16, resource: r(&t.last_deep) },
                 ],
             })
         };
@@ -957,6 +1003,23 @@ impl Renderer {
             bw /= 2;
             bh /= 2;
         }
+        let lt = g.device.create_texture(&TextureDescriptor {
+            label: Some("last picture"),
+            size: Extent3d { width: (rw / 2).max(16), height: (rh / 2).max(16), depth_or_array_layers: 1 },
+            mip_level_count: 5,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: HDR,
+            usage: at | bi,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let last = (0..5u32)
+            .map(|m| (lt.create_view(&TextureViewDescriptor { base_mip_level: m, mip_level_count: Some(1), ..Default::default() }), ((rw / 2).max(16) >> m).max(1), ((rh / 2).max(16) >> m).max(1)))
+            .collect();
+        let last_deep = v(&g.target("last depth", ao_size.0, ao_size.1, 1, 1, TextureFormat::R16Float, at | bi));
+        self.bind = None;
+        self.from = None;
         let px = rw as u64 * rh as u64;
         self.targets = Some(Targets {
             w: rw,
@@ -968,7 +1031,10 @@ impl Renderer {
             ao,
             ao_size,
             bloom,
-            bytes: px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3,
+            last,
+            last_all: v(&lt),
+            last_deep,
+            bytes: px * 13 / 4 + px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3,
         });
     }
 
@@ -1009,7 +1075,7 @@ impl Renderer {
         let s = self.quality.shadow as u64;
         let side = textures::SIZE as u64 >> self.quality.coarse as u32;
         let fixed = side * side * 4 * 2 * 27 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
-        self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes)) as f32 / 1048576.0;
+        self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes) + self.probes.as_ref().map_or(0, |p| p.bytes())) as f32 / 1048576.0;
     }
 
     fn world_passes(&mut self, enc: &mut CommandEncoder, f: &Frame) {
@@ -1117,6 +1183,31 @@ impl Renderer {
             i += 1;
         }
         self.gpu.queue.write_buffer(&self.gate_buf, 0, bytemuck::cast_slice(&gate_verts));
+
+        // Bounced light in the places in sight.
+        let mut near: Vec<usize> = views.iter().map(|v| v.area).collect();
+        near.sort_unstable();
+        near.dedup();
+        let pr = self.probes.as_mut().unwrap();
+        if self.careful {
+            pr.settle(&self.gpu.queue, &near, &f.lights, f.time);
+        } else {
+            pr.tend(&self.gpu.queue, &near, &f.lights, f.time);
+        }
+        // Where things stood in the last picture. Walking through a doorway
+        // changes the place's coordinates, not the picture.
+        let (mut prev, mut prev_t) = (Mat4::IDENTITY, Vec4::ZERO);
+        if let Some((area, pose, px, py)) = self.from.filter(|_| self.quality.mirrors) {
+            let mut old = (area == f.cam.area).then_some(pose);
+            if old.is_none_or(|o| o.p.distance(f.cam.pose.p) > 2.0) {
+                old = w.areas[area].portals.iter().filter(|p| p.to_area == f.cam.area).map(|p| pose.then(&p.xf)).find(|o| o.p.distance(f.cam.pose.p) < 2.0);
+            }
+            if let Some(o) = old {
+                prev = f.cam.pose.then(&o.inv()).mat4();
+                prev_t = Vec4::new(px, py, 1.0, 0.0);
+            }
+        }
+        self.from = Some((f.cam.area, f.cam.pose, tx, ty));
 
         // Sun shadows for the first two places that have a sun.
         let mut slots: Vec<ViewU> = vec![];
@@ -1366,6 +1457,16 @@ impl Renderer {
                 clusters.extend(c.iter().map(|&b| b as u32));
             }
             u.counts = [zs.len() as u32, ng as u32, first_light as u32, first_cell as u32];
+            u.prev = prev;
+            u.prev_t = prev_t;
+            let pr = self.probes.as_ref().unwrap();
+            u.probes = pr.table(v.area);
+            // Only glass between here and the sun matters.
+            let panes: Vec<&Pane> = a.panes.iter().filter(|g| (g.pose.q * Vec3::Z).dot(e.sun_dir).abs() > 0.05).take(4).collect();
+            u.probe_n = pr.size.extend(panes.len() as f32);
+            for (k, g) in panes.iter().enumerate() {
+                u.panes[k] = [g.pose.p.extend(0.0), (g.pose.q * Vec3::X).extend(g.half.x), (g.pose.q * Vec3::Y).extend(g.half.y)];
+            }
             u.screen = Vec4::new(t.w as f32, t.h as f32, self.quality.beams as f32, self.quality.shadow as f32);
 
             // Glows, back to front.
@@ -1553,6 +1654,10 @@ impl Renderer {
             us.push(PostU { proj, size: size(t.bloom[i + 1].1, t.bloom[i + 1].2, 1, 1), look, misc });
         }
         us.push(PostU { proj, size: size(t.w, t.h, w, h), look, misc });
+        let (end, last_at) = (us.len() - 1, us.len());
+        for l in &t.last[..t.last.len() - 1] {
+            us.push(PostU { proj, size: size(l.1, l.2, 1, 1), look, misc });
+        }
         let mut raw = vec![0u8; us.len() * 256];
         for (i, u) in us.iter().enumerate() {
             raw[i * 256..][..size_of::<PostU>()].copy_from_slice(bytemuck::bytes_of(u));
@@ -1590,8 +1695,17 @@ impl Renderer {
                 entries: &[BindGroupEntry { binding: 0, resource: ub() }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&t.depth_read) }],
             });
             pass(&t.ao, clear, &self.pipes.ao, &g, 0);
+            if self.quality.mirrors {
+                pass(&t.last_deep, clear, &self.pipes.deep, &g, 0);
+            }
         }
         let nz = &self.noise;
+        if self.quality.mirrors {
+            pass(&t.last[0].0, clear, &self.post_pipes[1], &bg(&t.resolve, nz, nz), 1);
+            for i in 1..t.last.len() {
+                pass(&t.last[i].0, clear, &self.post_pipes[1], &bg(&t.last[i - 1].0, nz, nz), last_at + i - 1);
+            }
+        }
         pass(&t.bloom[0].0, clear, &self.post_pipes[0], &bg(&t.resolve, nz, nz), 1);
         for i in 1..n {
             pass(&t.bloom[i].0, clear, &self.post_pipes[1], &bg(&t.bloom[i - 1].0, nz, nz), 1 + i);
@@ -1600,7 +1714,7 @@ impl Renderer {
             pass(&t.bloom[i].0, LoadOp::Load, &self.post_pipes[2], &bg(&t.bloom[i + 1].0, nz, nz), 1 + n + k);
         }
         let ao = if self.quality.ao { &t.ao } else { nz };
-        pass(out, clear, &self.post_pipes[3], &bg(&t.resolve, ao, &t.bloom[0].0), us.len() - 1);
+        pass(out, clear, &self.post_pipes[3], &bg(&t.resolve, ao, &t.bloom[0].0), end);
     }
 
     fn ui_pass(&mut self, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, clear: bool) {
@@ -1637,7 +1751,9 @@ impl Renderer {
     /// Draw a frame straight to pixels, with no window anywhere.
     pub fn snapshot(&mut self, w: u32, h: u32, frame: Option<&Frame>) -> Vec<u8> {
         let t = self.gpu.target("snapshot", w, h, 1, 1, self.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
+        let was = std::mem::replace(&mut self.careful, true);
         self.render(&t.create_view(&Default::default()), w, h, frame);
+        self.careful = was;
         let row = (w * 4).next_multiple_of(256);
         let b = self.gpu.device.create_buffer(&BufferDescriptor {
             label: Some("read back"),
