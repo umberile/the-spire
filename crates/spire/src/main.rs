@@ -5,6 +5,10 @@ mod app;
 mod game;
 mod oops;
 mod pages;
+/// The scripted player's walk, shared with the world's own tests.
+#[cfg(test)]
+#[path = "../../sim/tests/scripts/mod.rs"]
+mod scripts;
 mod shot;
 mod sound;
 mod store;

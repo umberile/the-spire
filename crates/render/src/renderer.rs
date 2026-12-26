@@ -25,7 +25,7 @@ const MAX_LEVEL: u32 = 4;
 const SLOT: u64 = 4096;
 const SLOTS: usize = 64;
 const MAX_LIGHTS: usize = 1024;
-const MAX_INDEX: usize = 65536;
+const MAX_INDEX: usize = 1 << 17;
 const CX: usize = 16;
 const CY: usize = 9;
 const CZ: usize = 24;
@@ -760,7 +760,7 @@ impl Renderer {
             inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
             sung_buf: buf("sung writing", (6 * 1024 * size_of::<SignV>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
-            gate_buf: buf("doorways", (MAX_VIEWS * 256 * 12) as u64, BufferUsages::VERTEX),
+            gate_buf: buf("doorways", (MAX_VIEWS * 512 * 12) as u64, BufferUsages::VERTEX),
             post_buf: buf("post", 256 * 24, BufferUsages::UNIFORM),
             ui_buf: buf("ui", (65536 * size_of::<UiVert>()) as u64, BufferUsages::VERTEX),
             ui_size: buf("ui size", 16, BufferUsages::UNIFORM),
@@ -1131,7 +1131,7 @@ impl Renderer {
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
             fx: (0, 0),
-                    sung: (0, 0),
+            sung: (0, 0),
         }];
         let mut gate_verts: Vec<[f32; 3]> = vec![];
         let mut i = 0;
@@ -1220,7 +1220,7 @@ impl Renderer {
             }
             i += 1;
         }
-        self.gpu.queue.write_buffer(&self.gate_buf, 0, bytemuck::cast_slice(&gate_verts));
+        self.gpu.fill(&self.gate_buf, bytemuck::cast_slice(&gate_verts));
 
         // Bounced light in the places in sight.
         let mut near: Vec<usize> = views.iter().map(|v| v.area).collect();
@@ -1302,7 +1302,7 @@ impl Renderer {
             insts.push(inst(&th.iso, 1.0, th.burn.map_or(Vec4::new(1.0, 1.0, 1.0, 0.0), |(p, r)| p.extend(-r - 0.001))));
         }
         insts.truncate(512);
-        self.gpu.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&insts));
+        self.gpu.fill(&self.inst_buf, bytemuck::cast_slice(&insts));
 
         // Lamps with shadows: the nearest few that are in sight.
         let mut casters: Vec<(f32, usize)> = f
@@ -1357,6 +1357,7 @@ impl Renderer {
         let mut clusters: Vec<u32> = vec![];
         let mut fx: Vec<FxU> = vec![];
         let mut sung: Vec<SignV> = vec![];
+        let many = views.len();
         for (vi, v) in views.iter_mut().enumerate() {
             let a = &w.areas[v.area];
             let e = &a.env;
@@ -1498,12 +1499,21 @@ impl Renderer {
                 }
             }
             clusters.resize(first_cell + CX * CY * CZ, 0);
+            // Neighbours are mostly lit by the same lamps, so they share a list. Every
+            // view still to come keeps room for its own grid.
+            let room = MAX_INDEX - (many - vi - 1) * CX * CY * CZ;
+            let mut same: (usize, u32) = (usize::MAX, 0);
             for (i, c) in grid.iter().enumerate() {
-                if clusters.len() + c.len() >= MAX_INDEX {
-                    break;
+                if same.0 == usize::MAX || grid[same.0] != *c {
+                    if clusters.len() + c.len() > room {
+                        // Rather a neighbour's lamps than none.
+                        clusters[first_cell + i] = same.1;
+                        continue;
+                    }
+                    same = (i, (clusters.len() as u32) << 8 | c.len() as u32);
+                    clusters.extend(c.iter().map(|&b| b as u32));
                 }
-                clusters[first_cell + i] = (clusters.len() as u32) << 8 | c.len() as u32;
-                clusters.extend(c.iter().map(|&b| b as u32));
+                clusters[first_cell + i] = same.1;
             }
             u.counts = [zs.len() as u32, ng as u32, first_light as u32, first_cell as u32];
             u.prev = prev;
@@ -1531,7 +1541,7 @@ impl Renderer {
                 }
                 fx.push(match *k {
                     Fx::Flame { size, big, seed, bright } => FxU { a: p.extend(size), b: Vec4::new(1.0, 1.0, 1.0, seed), c: Vec4::new(0.0, bright, big, 0.0) },
-                    Fx::Glow { size, color } => FxU { a: p.extend(size), b: color.extend(0.0), c: Vec4::new(1.0, 0.0, 0.0, 0.0) },
+                    Fx::Glow { size, color, floor } => FxU { a: p.extend(size), b: color.extend(0.0), c: Vec4::new(1.0, floor.unwrap_or(0.0), if floor.is_some() { 1.0 } else { 0.0 }, 0.0) },
                     Fx::Beam { to, width, color } => FxU { a: p.extend(width), b: color.extend(p.x * 0.37 + p.z), c: Vec4::new(5.0, to.x, to.y, to.z) },
                     Fx::Ember { size } => FxU { a: p.extend(size), b: Vec4::ONE, c: Vec4::new(2.0, 0.0, 0.0, 0.0) },
                 });
@@ -1559,10 +1569,10 @@ impl Renderer {
         }
         self.stats.views = views.len() as u32;
         self.stats.lights = lights.len() as u32;
-        self.gpu.queue.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&lights));
-        self.gpu.queue.write_buffer(&self.cluster_buf, 0, bytemuck::cast_slice(&clusters));
-        self.gpu.queue.write_buffer(&self.sung_buf, 0, bytemuck::cast_slice(&sung));
-        self.gpu.queue.write_buffer(&self.fx_buf, 0, bytemuck::cast_slice(&fx));
+        self.gpu.fill(&self.light_buf, bytemuck::cast_slice(&lights));
+        self.gpu.fill(&self.cluster_buf, bytemuck::cast_slice(&clusters));
+        self.gpu.fill(&self.sung_buf, bytemuck::cast_slice(&sung));
+        self.gpu.fill(&self.fx_buf, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
         let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>)> = vec![];
@@ -1616,7 +1626,7 @@ impl Renderer {
         for (i, s) in slots.iter().enumerate() {
             raw[i * SLOT as usize..][..size_of::<ViewU>()].copy_from_slice(bytemuck::bytes_of(s));
         }
-        self.gpu.queue.write_buffer(&self.view_buf, 0, &raw);
+        self.gpu.fill(&self.view_buf, &raw);
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
@@ -1729,7 +1739,7 @@ impl Renderer {
         for (i, u) in us.iter().enumerate() {
             raw[i * 256..][..size_of::<PostU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
-        self.gpu.queue.write_buffer(&self.post_buf, 0, &raw);
+        self.gpu.fill(&self.post_buf, &raw);
         let ub = || BindingResource::Buffer(BufferBinding { buffer: &self.post_buf, offset: 0, size: std::num::NonZeroU64::new(size_of::<PostU>() as u64) });
         let bg4 = |src: &TextureView, a: &TextureView, b: &TextureView, c: &TextureView| {
             self.gpu.device.create_bind_group(&BindGroupDescriptor {
@@ -1810,8 +1820,8 @@ impl Renderer {
             self.ui.atlas.dirty = false;
         }
         let n = self.ui.verts.len().min(65536 / 6 * 6);
-        self.gpu.queue.write_buffer(&self.ui_buf, 0, bytemuck::cast_slice(&self.ui.verts[..n]));
-        self.gpu.queue.write_buffer(&self.ui_size, 0, bytemuck::cast_slice(&[w as f32, h as f32, 0.0, 0.0]));
+        self.gpu.fill(&self.ui_buf, bytemuck::cast_slice(&self.ui.verts[..n]));
+        self.gpu.fill(&self.ui_size, bytemuck::cast_slice(&[w as f32, h as f32, 0.0, 0.0]));
         let g = self.gpu.device.create_bind_group(&BindGroupDescriptor {
             label: Some("ui"),
             layout: &self.ui_layout,

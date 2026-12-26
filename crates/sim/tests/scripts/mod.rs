@@ -5,3 +5,24 @@ pub mod approach;
 pub mod ascent;
 pub mod vestibule;
 pub mod wing;
+
+use spire_sim::bot::Bot;
+use spire_sim::geo::v3;
+
+/// From the pass, with nothing in your hands, to the only door on the First Landing.
+pub fn whole(b: &mut Bot) -> Result<(), String> {
+    approach::play(b)?;
+    // The chapel's candle has come all this way in the hand. Leave it here.
+    b.walk_to(v3(1.6, 0.0, -2.4), 0.3)?;
+    b.look_at(v3(1.6, 0.0, -4.4))?;
+    b.press_use();
+    b.wait(1.0);
+    vestibule::play(b)?;
+    b.go_through("warm gate")?;
+    wing::play(b)?;
+    b.go_through("great door")?;
+    ascent::wake(b)?;
+    ascent::into_the_car(b)?;
+    ascent::ride(b, true)?;
+    ascent::arrive(b)
+}

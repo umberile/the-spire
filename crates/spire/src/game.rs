@@ -785,16 +785,25 @@ impl Game {
             self.acc += dt.min(0.1);
             while self.acc >= DT {
                 self.acc -= DT;
-                self.tick();
+                let mut inp = if self.playing { self.input() } else { Input::default() };
+                inp.look = std::mem::take(&mut self.look);
+                inp.wheel = std::mem::take(&mut self.notches).clamp(-8, 8) as i8;
+                self.tapped.clear();
+                self.tick(inp);
                 if self.playing && !self.in_hand() {
                     self.acc = 0.0;
                 }
             }
         }
         self.sim_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        self.pass(dt, hand);
+    }
+
+    /// Time going by for everything that is not the world: eyes, words, sound.
+    fn pass(&mut self, dt: f32, hand: bool) {
         // Eyes take about a second to get used to a change of light.
         self.eyes = self.sim.as_ref().map(|s| {
-            let want = spire_render::scene::exposure_at(&s.world, s.player.area, s.player.eye());
+            let want = Frame::of(s, 1.0, self.fov(), Vec3::ZERO, Vec2::ZERO).meter();
             self.eyes.map_or(want, |e| e * (want / e).powf(1.0 - (-dt * 2.2).exp()))
         });
 
@@ -829,11 +838,7 @@ impl Game {
         }
     }
 
-    fn tick(&mut self) {
-        let mut inp = if self.playing { self.input() } else { Input::default() };
-        inp.look = std::mem::take(&mut self.look);
-        inp.wheel = std::mem::take(&mut self.notches).clamp(-8, 8) as i8;
-        self.tapped.clear();
+    fn tick(&mut self, inp: Input) {
         let Some(s) = &mut self.sim else { return };
         s.tick(&inp);
         let events = std::mem::take(&mut s.events);
@@ -975,8 +980,9 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pages;
+    use crate::{pages, scripts};
     use spire_render::ui::Ui;
+    use spire_sim::bot::Bot;
 
     fn game(name: &str) -> Game {
         let d = std::env::temp_dir().join(format!("spire-game-{}-{name}", std::process::id()));
@@ -1212,6 +1218,86 @@ mod tests {
                 }
             }
         }
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// The scripted player's walk through the whole tower, gone through again in
+    /// the game itself: words, saves, letters and the end page. With
+    /// SPIRE_TOUR=folder it also takes pictures of what the player sees.
+    #[test]
+    fn the_whole_tower_is_played_through_the_game() {
+        let mut b = Bot::new(Sim::new(Arc::new(places::by_name(HOME).unwrap())));
+        scripts::whole(&mut b).unwrap();
+
+        let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);
+        let mut r = dir.as_ref().map(|d| {
+            std::fs::create_dir_all(d).unwrap();
+            crate::shot::renderer(spire_render::Quality::level(2)).unwrap()
+        });
+        let mut g = game("tour");
+        g.worlds.push(b.sim.world.clone());
+        g.size = (960, 540);
+        g.go(HOME, Start::New);
+        settle(&mut g);
+        // `settle` lets time go by; begin again from the very start.
+        g.sim = Some(Sim::new(b.sim.world.clone()));
+        g.pages.clear();
+        assert!(g.playing);
+        if let Some(r) = &mut r {
+            r.set_world(&b.sim.world);
+        }
+        let mut ui = Ui::new();
+        let (mut last, mut due, mut said, mut open) = (0, usize::MAX, String::new(), false);
+        let (mut shown, mut places_seen) = (HashSet::new(), String::new());
+        for (n, i) in b.did.iter().enumerate() {
+            g.tick(*i);
+            g.pass(DT, true);
+            let page = !g.pages.is_empty();
+            // What is new on the screen: caught once it has had time to appear.
+            let new = [g.lines.back(), g.card.as_ref(), g.hint.as_ref()].into_iter().flatten().map(|l| l.text.clone()).collect::<Vec<_>>().join("/");
+            if new != said {
+                due = if new.is_empty() { usize::MAX } else { n + 75 };
+                said = new;
+            }
+            if n % 30 == 0 || page {
+                tidy(&mut g, &mut ui, "on the way");
+            }
+            if let (Some(r), true) = (&mut r, page && !open || n == due || n > last + 360) {
+                (last, due) = (n, usize::MAX);
+                let (w, h) = g.size;
+                // Reflections come from the picture before.
+                for _ in 0..2 {
+                    r.ui.begin(w as f32, h as f32);
+                    pages::draw(&mut g, &mut r.ui);
+                    let px = r.snapshot(w, h, g.frame().as_ref());
+                    let s = g.sim.as_ref().unwrap();
+                    let name = format!("{n:05}-{}.png", s.world.areas[s.player.area].name);
+                    crate::shot::save_png(&dir.as_ref().unwrap().join(name), w, h, &px).unwrap();
+                }
+                let line = format!("{n:05} {} eyes {:.2}\n", g.whereabouts(), g.eyes.unwrap_or(0.0));
+                places_seen.push_str(&line);
+            }
+            for l in g.lines.iter() {
+                if !shown.contains(&l.text) {
+                    shown.insert(l.text.clone());
+                }
+            }
+            open = page;
+            if page && g.ending.is_none() {
+                g.pages.clear();
+            }
+        }
+        for _ in 0..400 {
+            g.pass(DT, true);
+        }
+        if let Some(d) = &dir {
+            std::fs::write(d.join("where.txt"), places_seen).unwrap();
+        }
+        assert!(matches!(g.pages.last(), Some(Page::End)), "the last door did not end it: {:?}", g.pages);
+        tidy(&mut g, &mut ui, "the end");
+        assert!(shown.len() > 60, "only {} things were said", shown.len());
+        assert_eq!(b.sim.digest(), g.sim.as_ref().unwrap().digest(), "the same keys gave a different game");
+        assert!(g.store.has_save(HOME));
         std::fs::remove_dir_all(&g.store.dir).unwrap();
     }
 }

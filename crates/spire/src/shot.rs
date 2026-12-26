@@ -126,7 +126,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
-        f.exposure = f.exposure_at(v.area, v.pos);
+        f.exposure = f.meter();
         // Reflections come from the picture before.
         r.snapshot(w, h, Some(&f));
         let px = r.snapshot(w, h, Some(&f));
@@ -134,8 +134,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         save_png(&path, w, h, &px)?;
         let s = r.stats;
         eprintln!(
-            "{}: {} draws, {}k tris, {} shadow draws, {}k shadow tris, {} lights, {} views, {:.0} MB, {:.1}s",
-            path.display(), s.draws, s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, s.lights, s.views, s.vram_mb, t.elapsed().as_secs_f32()
+            "{}: eyes {:.2}, {} draws, {}k tris, {} shadow draws, {}k shadow tris, {} lights, {} views, {:.0} MB, {:.1}s",
+            path.display(), f.exposure, s.draws, s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, s.lights, s.views, s.vram_mb, t.elapsed().as_secs_f32()
         );
     }
     Ok(())
@@ -278,7 +278,7 @@ mod tests {
                 let q = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
                 let pos = Vec3::new(top.x, y, p[2]);
                 f.cam = Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() };
-                f.exposure = f.exposure_at(*area, pos);
+                f.exposure = f.meter();
                 let px = r.snapshot(w, h, Some(&f));
                 let at = |x: u32, y: u32| {
                     let i = ((y * w + x) * 4) as usize;

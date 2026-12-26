@@ -102,7 +102,9 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     }
     if (i.kind.x < 1.5) {
         let r = length(i.uv);
-        let a = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
+        var a = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
+        // It thins out towards the floor, which would otherwise cut it in a line.
+        if (i.kind.z > 0.5) { a *= smoothstep(0.0, 0.9, i.pos.y - i.kind.y); }
         let g = air(i.pos, dir, dist, vec3f(0.0));
         return vec4f(i.color.rgb * a * g.through * clipped, 0.0);
     }

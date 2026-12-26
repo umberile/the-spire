@@ -12,16 +12,19 @@ pub struct Bot {
     pub ticks: u32,
     pub sprint: bool,
     pub crouch: bool,
+    /// Everything it has pressed, tick by tick.
+    pub did: Vec<Input>,
 }
 
 type Res = Result<(), String>;
 
 impl Bot {
     pub fn new(sim: Sim) -> Bot {
-        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false }
+        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false, did: vec![] }
     }
 
     pub fn tick(&mut self, i: Input) {
+        self.did.push(i);
         self.sim.tick(&i);
         self.seen.append(&mut self.sim.events);
         self.ticks += 1;
