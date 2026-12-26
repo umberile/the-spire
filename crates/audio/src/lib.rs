@@ -257,7 +257,7 @@ impl Works {
                 self.link = self.rng.range(0.5, 1.0);
             }
             self.link *= 1.0 - 38.0 / rate;
-            out += self.links.run(n * self.link, 1900.0, 6.0, rate).1 * 0.55 * chain;
+            out += self.links.run(n * self.link, 1900.0, 6.0, rate).1 * 1.3 * chain;
         }
         if engine > 1e-4 {
             let pitch = 0.55 + 0.45 * engine;
