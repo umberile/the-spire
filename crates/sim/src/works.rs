@@ -364,7 +364,8 @@ impl Sim {
             })
     }
 
-    pub(crate) fn shine(&mut self) {
+    /// Send every lens's beam as far as it will go.
+    pub fn shine(&mut self) {
         let w = self.world.clone();
         self.beams.clear();
         let mut met = vec![false; w.eyes.len()];

@@ -248,7 +248,7 @@ fn galleries(b: &mut AreaBuilder) {
                 g.wall(l, r, 3.72, GY - 0.30, 0.22, &holes);
                 let (l, r) = if s > 0.0 { (far, 0.0) } else { (0.0, LONG) };
                 g.mat(Mat::Panel, shade(OAK, 1.2));
-                let sec: Vec<Vec2> = [v2(0.0, -0.40), v2(-0.13, -0.38), v2(-0.15, -0.31), v2(-0.10, -0.28), v2(-0.10, -0.08), v2(-0.16, -0.05), v2(-0.18, 0.0), v2(0.0, 0.0)].into_iter().rev().collect();
+                let sec = [v2(-0.02, -0.40), v2(0.13, -0.38), v2(0.15, -0.31), v2(0.10, -0.28), v2(0.10, -0.08), v2(0.16, -0.05), v2(0.18, -0.001), v2(-0.02, -0.001)];
                 g.at(v3(0.0, GY, 0.0), |g| g.sweep(&sec, &[v3(l, 0.0, 0.0), v3(r, 0.0, 0.0)], Vec3::Y, false, true));
                 g.mat(Mat::Frieze, [0.80, 0.60, 0.32]);
                 g.frieze(v3(l, GY - 0.265, 0.102), v3(r, GY - 0.265, 0.102), Vec3::Y, 0.17, 2);
@@ -975,7 +975,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             for k in 1..N {
                 let z = -BAY * k as f32;
                 set.push((v3(s * (GX + 0.315), 2.72, z), s));
-                set.push((v3(s * (HX - 0.44), GY + 1.95, z), s));
+                set.push((v3(s * (HX - 0.243), GY + 1.95, z), s));
             }
         }
         for (p, s) in set {
@@ -1152,7 +1152,7 @@ pub fn build() -> World {
     b.opening("back to the vestibule", &[v3(0.0, 0.0, -3.0), v3(0.0, 0.0, -0.4), v3(0.0, 0.0, 2.6)]);
     b.opening("down the middle of the library", &[v3(0.0, 0.0, -2.0), v3(0.0, 0.0, -LONG + 1.5)]);
     b.opening("shaded side of the library", &[v3(-5.9, 0.0, -17.0), v3(-5.9, 0.0, -LONG + 1.5)]);
-    b.opening("sunny side of the library", &[v3(5.95, 0.0, -1.5), v3(5.95, 0.0, -LONG + 1.5)]);
+    b.opening("sunny side of the library", &[v3(5.95, 0.0, -1.5), v3(5.95, 0.0, -LONG + 4.6)]);
     b.opening("the door behind the lamps", &[v3(-1.4, 0.0, LAMPS_AT + 0.2), v3(-7.0, 0.0, LAMPS_AT + 0.1), v3(-HX - 0.5, 0.0, LAMPS_AT), v3(-HX - 3.0, 0.0, LAMPS_AT)]);
     b.opening("the upper door", &[v3(-8.6, GY, UPPER_AT), v3(-HX - 0.5, GY, UPPER_AT), v3(-HX - 2.0, GY, UPPER_AT)]);
     b.opening("left gallery", &[v3(-8.65, GY, -1.0), v3(-8.65, GY, -LONG + 1.6)]);

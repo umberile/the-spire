@@ -779,10 +779,12 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     let mut r = Rng::new(714);
     // Which side each row leaves open.
     let rows = [(-3.4f32, 1.0f32), (-6.2, -1.0), (-9.0, 1.0), (-11.8, -1.0), (-14.6, 1.0)];
+    let (mut hung, mut stout) = (Geo::default(), Geo::default());
     b.solid("coat racks", Support::Rests, |g| {
         for (z, open) in rows {
             let (x0, x1) = if open > 0.0 { (-hx + 0.05, hx - 1.75) } else { (-hx + 1.75, hx - 0.05) };
-            g.at(v3(0.0, 0.0, z), |g| {
+            let row = v3(0.0, 0.0, z);
+            g.at(row, |g| {
                 g.mat(Mat::Wood, [0.44, 0.32, 0.22]);
                 for x in [x0 + 0.05, (x0 + x1) * 0.5, x1 - 0.05] {
                     g.bevel(v3(x - 0.05, 0.0, -0.05), v3(x + 0.05, 2.20, 0.05), 0.010);
@@ -800,9 +802,11 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
                         g.mat(Mat::Paper, [0.80, 0.74, 0.60]);
                         g.boxy(v3(x - 0.030, 2.150, side * 0.243 - 0.004), v3(x + 0.030, 2.205, side * 0.243 + 0.004));
                         if r.chance(0.80) {
+                            let g = &mut hung;
                             g.mat(Mat::Cloth, shade(dyes[r.int(9)], r.range(0.8, 1.2)));
                             let c = &coats[r.int(4)];
-                            g.place(v3(x, 1.975, side * 0.155), Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI } + r.s() * 0.16), |g| {
+                            stout.boxy(row + v3(x - 0.23, 0.95, side * 0.155 - 0.09), row + v3(x + 0.23, 1.88, side * 0.155 + 0.09));
+                            g.place(row + v3(x, 1.975, side * 0.155), Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI } + r.s() * 0.16), |g| {
                                 let first = g.mesh.verts.len();
                                 g.add_dyed(c);
                                 for v in &mut g.mesh.verts[first..] {
@@ -812,9 +816,11 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
                         }
                         // Boots under, hats over.
                         if r.chance(0.72) {
+                            let g = &mut hung;
+                            stout.boxy(row + v3(x - 0.11, 0.27, side * 0.10 - 0.10), row + v3(x + 0.11, 0.55, side * 0.10 + 0.10));
                             g.mat(Mat::Leather, shade([[0.24, 0.15, 0.10], [0.12, 0.10, 0.09], [0.32, 0.22, 0.14]][r.int(3)], r.range(0.8, 1.2)));
                             for e in [-1.0f32, 1.0] {
-                                g.place(v3(x + e * 0.055, 0.27, side * 0.10), Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI } + e * 0.08 + r.s() * 0.12), |g| g.add_dyed(&boot));
+                                g.place(row + v3(x + e * 0.055, 0.27, side * 0.10), Quat::from_rotation_y(if side > 0.0 { 0.0 } else { PI } + e * 0.08 + r.s() * 0.12), |g| g.add_dyed(&boot));
                             }
                         }
                         if r.chance(0.42) {
@@ -826,6 +832,11 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
                 }
             });
         }
+    });
+    b.ghost("coats and boots", Support::Rests, |g| *g = hung);
+    b.rough("coats, to the touch", Support::Rests, |g| {
+        stout.mesh.verts.iter_mut().for_each(|v| v.mat = Mat::Cloth as u32);
+        *g = stout;
     });
     b.solid("umbrellas", Support::Rests, |g| g.at(v3(-3.85, 0.0, -0.75), |g| {
         g.mat(Mat::Gilt, shade(props::BRASS, 0.6));

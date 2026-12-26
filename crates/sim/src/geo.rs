@@ -711,6 +711,8 @@ impl Geo {
         let mut path = vec![v3(o.x - o.w * 0.5, o.sill, z)];
         path.extend(arch_points(o.w, o.spring, o.rise, seg).iter().map(|p| v3(p.x + o.x, p.y, z)));
         path.push(v3(o.x + o.w * 0.5, o.sill, z));
+        // An arch that springs from its own sill would start with a point twice.
+        path.dedup_by(|a, b| a.distance(*b) < 1e-3);
         self.sweep(section, &path, Vec3::Z, false, true);
     }
 

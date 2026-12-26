@@ -110,7 +110,7 @@ pub fn cases(g: &mut Geo, lib: &mut Geo, x0: f32, x1: f32, h: f32, high: f32, se
     g.bevel(v3(x0, h - 0.12, 0.0), v3(x1, h - 0.05, DEEP + 0.07), 0.018);
     g.bevel(v3(x0, h - 0.06, 0.0), v3(x1, h, DEEP + 0.12), 0.014);
     g.mat(Mat::Frieze, [0.60, 0.45, 0.24]);
-    g.frieze(v3(x0, h - head + 0.03, DEEP + 0.007), v3(x1, h - head + 0.03, DEEP + 0.007), Vec3::Y, 0.13, 1);
+    g.frieze(v3(x0 + 0.012, h - head + 0.03, DEEP + 0.007), v3(x1 - 0.012, h - head + 0.03, DEEP + 0.007), Vec3::Y, 0.13, 1);
     let rows = ((h - foot - head) / 0.375).floor().max(1.0) as usize;
     let pitch = (h - foot - head) / rows as f32;
     for i in 0..=n {
@@ -475,6 +475,7 @@ pub fn clock(g: &mut Geo, r: f32, hour: f32, minute: f32) {
         });
     }
     g.mat(Mat::Gilt, props::BRASS);
+    g.bar(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.13), r * 0.022, r * 0.022, 10);
     g.at(v3(0.0, 0.0, 0.12), |g| g.with(Affine3A::from_scale(v3(r * 0.055, r * 0.055, 0.04)), |g| figures::ball(g, 14)));
 }
 

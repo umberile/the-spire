@@ -74,49 +74,65 @@ fn everything_rests_hangs_or_is_fixed() {
             all.extend(Tri::new(v[0], v[1], v[2], k as u32, 0, false));
         }
         let bvh = Bvh::build(all);
-        // Which lumps touch which.
-        let work: Vec<Vec<(u32, u32)>> = std::thread::scope(|s| {
-            let (bvh, of) = (&bvh, &of);
-            (0..4).map(|n| s.spawn(move || {
-                let mut links = vec![];
-                for (k, (_, ts)) in of.iter().enumerate().skip(n).step_by(4) {
-                    let k = k as u32;
-                    let mut met = std::collections::BTreeSet::new();
-                    let step = (ts.len() / 2500).max(1);
-                    for t in ts.iter().step_by(step) {
-                        for i in 0..3 {
-                            let (p, q) = (t[i], t[(i + 1) % 3]);
-                            bvh.overlap(p - Vec3::splat(0.03), p + Vec3::splat(0.03), |o| {
-                                if o.piece != k && o.closest(p).distance(p) < 0.03 {
-                                    met.insert(o.piece);
-                                }
-                            });
-                            let d = q - p;
-                            let l = d.length();
-                            if l > 1e-4 {
-                                bvh.overlap(p.min(q), p.max(q), |o| {
-                                    if o.piece != k && !met.contains(&o.piece) && o.ray(p, d / l, l, true).is_some() {
-                                        met.insert(o.piece);
-                                    }
-                                });
-                            }
+        // Does lump `k` touch any of the lumps that `want` names?
+        let touches = |k: usize, want: &(dyn Fn(usize) -> bool + Sync)| -> Option<usize> {
+            let ts = &of[k].1;
+            let step = (ts.len() / 2500).max(1);
+            for t in ts.iter().step_by(step) {
+                for i in 0..3 {
+                    let (p, q) = (t[i], t[(i + 1) % 3]);
+                    let mut met = None;
+                    bvh.overlap(p - Vec3::splat(0.03), p + Vec3::splat(0.03), |o| {
+                        if met.is_none() && o.piece != k as u32 && want(o.piece as usize) && o.closest(p).distance(p) < 0.03 {
+                            met = Some(o.piece as usize);
                         }
+                    });
+                    let d = q - p;
+                    let l = d.length();
+                    if l > 1e-4 && met.is_none() {
+                        bvh.overlap(p.min(q), p.max(q), |o| {
+                            if met.is_none() && o.piece != k as u32 && want(o.piece as usize) && o.ray(p, d / l, l, true).is_some() {
+                                met = Some(o.piece as usize);
+                            }
+                        });
                     }
-                    links.extend(met.into_iter().map(|o| (k, o)));
+                    if met.is_some() {
+                        return met;
+                    }
                 }
-                links
-            })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        let mut near = vec![vec![]; of.len()];
-        for (x, y) in work.into_iter().flatten() {
-            near[x as usize].push(y as usize);
-            near[y as usize].push(x as usize);
-        }
-        let mut held = vec![false; of.len()];
-        let mut todo: Vec<usize> = (0..of.len()).filter(|&k| a.pieces[of[k].0].support == Support::Shell).collect();
-        while let Some(k) = todo.pop() {
-            if !std::mem::replace(&mut held[k], true) {
-                todo.extend(&near[k]);
+            }
+            None
+        };
+        // Start from floors and walls, and work outwards through whatever
+        // touches what is already held up.
+        let mut held: Vec<bool> = of.iter().map(|l| a.pieces[l.0].support == Support::Shell).collect();
+        let bounds: Vec<(Vec3, Vec3)> = of.iter().map(|l| l.1.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |b, v| (b.0.min(*v), b.1.max(*v)))).collect();
+        let sweep = |of_these: &[usize], f: &(dyn Fn(usize) -> Option<usize> + Sync)| -> Vec<usize> {
+            std::thread::scope(|s| {
+                (0..4)
+                    .map(|n| s.spawn(move || of_these.iter().skip(n).step_by(4).filter_map(|&k| f(k)).collect::<Vec<_>>()))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .flat_map(|h| h.join().unwrap())
+                    .collect()
+            })
+        };
+        loop {
+            let loose: Vec<usize> = (0..of.len()).filter(|&k| !held[k]).collect();
+            // Things that lean on what is held...
+            let mut more = sweep(&loose, &|k| touches(k, &|o| held[o]).map(|_| k));
+            if more.is_empty() {
+                // ...and things that what is held is stuck into.
+                let by: Vec<usize> = (0..of.len())
+                    .filter(|&k| held[k] && loose.iter().any(|&o| bounds[k].0.cmple(bounds[o].1 + 0.05).all() && bounds[k].1.cmpge(bounds[o].0 - 0.05).all()))
+                    .collect();
+                more = sweep(&by, &|k| touches(k, &|o| !held[o]));
+            }
+            if more.is_empty() {
+                break;
+            }
+            for k in more {
+                held[k] = true;
             }
         }
         let mut seen: BTreeMap<&str, (usize, Vec3, Vec3)> = BTreeMap::new();
@@ -273,7 +289,7 @@ fn prompts_are_on_things_you_can_see() {
                     let l = iso.inv().point(at);
                     for k in m.idx.chunks_exact(3) {
                         let v = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
-                        for tri in Tri::new(v[0], v[1], v[2], 0, 0, false) {
+                        if let Some(tri) = Tri::new(v[0], v[1], v[2], 0, 0, false) {
                             near = near.min(tri.closest(l).distance(l));
                         }
                     }
@@ -317,6 +333,9 @@ fn loose_things_lie_still() {
     let mut bad = vec![];
     for w in worlds() {
         let mut s = Sim::new(w.clone());
+        for b in &mut s.bodies {
+            b.still = 0.0;
+        }
         for _ in 0..240 {
             s.tick(&Input::default());
         }

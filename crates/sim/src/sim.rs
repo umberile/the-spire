@@ -173,7 +173,8 @@ impl Sim {
                 rot: d.pose.q,
                 vel: Vec3::ZERO,
                 spin: Vec3::ZERO,
-                still: 0.0,
+                // Put where they rest, and left there until something touches them.
+                still: 0.5,
             })
             .collect();
         let wicks = world.wicks.iter().map(|d| Wick { lit: d.lit, heat: 0.0, age: 10.0, spent: false }).collect();
@@ -812,7 +813,7 @@ impl Sim {
                 continue;
             };
             if b.pos.is_finite() && b.rot.is_normalized() {
-                sim.bodies[i] = Body { area: a, still: 0.0, ..*b };
+                sim.bodies[i] = Body { area: a, still: if b.pos == sim.bodies[i].pos { 0.5 } else { 0.0 }, ..*b };
             }
         }
         sim.prev_bodies = sim.bodies.clone();

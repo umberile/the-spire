@@ -93,11 +93,12 @@ pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, d
         })
         .collect();
 
-    // Wake anything touched by something moving.
+    // Wake anything touched by something moving. Lying awake is not moving, or
+    // two crates would keep each other up all night.
     let moving: Vec<(usize, Vec3, f32)> = bodies
         .iter()
         .enumerate()
-        .filter(|(i, b)| b.still < 0.5 || held.is_some_and(|x| x.0 == *i))
+        .filter(|(i, b)| b.still < 0.1 || held.is_some_and(|x| x.0 == *i))
         .map(|(i, b)| (b.area, b.pos, defs[i].half.length()))
         .collect();
     for (i, b) in bodies.iter_mut().enumerate() {

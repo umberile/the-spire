@@ -347,6 +347,14 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         let prof: Vec<Vec2> = (0..=12).map(|i| { let a = FRAC_PI_2 * i as f32 / 12.0; v2(0.95 * a.cos().max(0.24), 0.16 + if i == 0 { 0.0 } else { 0.75 + 0.95 * a.sin() }) }).collect();
         let gap = 0.46;
         g.lathe_arc(&prof, 30, FRAC_PI_2 + gap, FRAC_PI_2 + TAU - gap);
+        // Lined with something blacker, from the top down so that it faces in.
+        g.mat(Mat::Rubble, [0.30, 0.22, 0.18]);
+        let lining: Vec<Vec2> = prof.iter().rev().map(|p| v2((p.x - 0.09).max(0.0), p.y - 0.09 * (p.y > 0.2) as i32 as f32)).collect();
+        g.lathe_arc(&lining, 30, FRAC_PI_2 + gap + 0.10, FRAC_PI_2 + TAU - gap - 0.10);
+        // The dome closes again above the mouth.
+        g.mat(Mat::Rubble, [0.62, 0.40, 0.31]);
+        let over: Vec<Vec2> = prof.iter().copied().filter(|p| p.y > 1.15).collect();
+        g.lathe_arc(&over, 8, FRAC_PI_2 - gap - 0.01, FRAC_PI_2 + gap + 0.01);
         // The mouth: jambs, a lintel, and the hollow behind.
         let z = 0.95 * gap.cos();
         let x = 0.95 * gap.sin();
@@ -356,12 +364,6 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         }
         g.bevel(v3(-x - 0.20, 1.10, z - 0.55), v3(x + 0.20, 1.36, z + 0.14), 0.03);
         g.bevel(v3(-x, 0.16, -0.1), v3(x, 0.42, z + 0.05), 0.02);
-        g.mat(Mat::Rubble, [0.30, 0.22, 0.18]);
-        g.boxy(v3(-x - 0.05, 0.16, -0.62), v3(x + 0.05, 1.30, -0.52));
-        for s in [-1.0f32, 1.0] {
-            g.boxy(v3((s * (x + 0.02)).min(s * (x + 0.10)), 0.16, -0.55), v3((s * (x + 0.02)).max(s * (x + 0.10)), 1.30, z - 0.40));
-        }
-        g.boxy(v3(-x - 0.05, 1.20, -0.60), v3(x + 0.05, 1.30, z - 0.40));
         for k in 0..18 {
             let s = r.range(0.05, 0.09);
             g.mat(Mat::Ash, [0.16, 0.10, 0.08]);
@@ -571,7 +573,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
                 let x = -0.80 + 0.23 * k as f32;
                 let l = 0.62 + 0.22 * ((k * 5) % 4) as f32 / 3.0;
                 g.mat(Mat::Iron, shade(BLACK, 0.9 + 0.1 * (k % 3) as f32));
-                g.bar(v3(x, 0.04, 0.085), v3(x, -l, 0.085), 0.009, 0.011, 7);
+                g.bar(v3(x, 0.04, 0.076), v3(x, -l, 0.085), 0.009, 0.011, 7);
                 match k % 3 {
                     0 => g.place(v3(x, -l, 0.10), Quat::from_rotation_x(0.5), |g| g.lathe(&[v2(0.0, -0.05), v2(0.04, -0.045), v2(0.065, -0.01), v2(0.060, -0.01), v2(0.036, -0.035), v2(0.0, -0.04)], 14)),
                     1 => {
@@ -623,8 +625,10 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     });
     // Something that hangs, for the room to have a top to it.
     b.solid("hanging things", Support::Hangs, |g| {
-        for (i, (x, z)) in [(-1.0f32, -9.0f32), (0.2, -9.8), (5.0, -4.6), (6.1, -4.9), (3.9, -11.0)].into_iter().enumerate() {
-            let top = HIGH - 0.18;
+        for (i, (x, z)) in [(-1.0f32, -9.8f32), (0.3, -9.8), (5.0, -4.2), (6.1, -4.2), (3.9, -12.6)].into_iter().enumerate() {
+            let top = HIGH - 0.40;
+            g.mat(Mat::Iron, BLACK);
+            g.at(v3(x, HIGH - 0.44, z), |g| g.lathe(&[v2(0.0, -0.04), v2(0.03, -0.03), v2(0.03, 0.0), v2(0.07, 0.01), v2(0.07, 0.03), v2(0.0, 0.03)], 12));
             let y = 6.2 + 0.35 * (i % 3) as f32;
             g.mat(Mat::Iron, BLACK);
             gothic::chain(g, v3(x, y + 0.42, z), v3(x, top, z), 0.0, 0.12);
@@ -633,12 +637,13 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             g.at(v3(x, y, z), |g| {
                 g.with(Affine3A::from_scale(Vec3::splat(q)), |g| figures::ball(g, 18));
                 g.lathe(&[v2(q * 1.25, -0.01), v2(q * 1.32, 0.0), v2(q * 1.25, 0.01), v2(q * 1.25, -0.01)], 28);
+                for e in 0..4 {
+                    let d = Vec2::from_angle(FRAC_PI_2 * e as f32 + 0.4);
+                    g.bar(v3(d.x * q * 0.95, 0.0, d.y * q * 0.95), v3(d.x * q * 1.27, 0.0, d.y * q * 1.27), 0.006, 0.006, 6);
+                }
                 g.lathe(&[v2(0.0, q * 0.95), v2(0.03, q * 1.0), v2(0.02, 0.36), v2(0.035, 0.40), v2(0.0, 0.44)], 10);
             });
         }
-        // Beams for the two that miss one.
-        g.mat(Mat::Panel, shade(OAK, 0.72));
-        g.bevel(v3(X0, HIGH - 0.22, -11.1), v3(X1, HIGH, -10.9), 0.02);
     });
 }
 

@@ -73,6 +73,9 @@ pub struct Piece {
     pub far: bool,
     /// Near enough flat, or tucked into something that already throws a shadow.
     pub shadowless: bool,
+    /// Never drawn: the plain shape that stands in for something too finely
+    /// made to bump into.
+    pub unseen: bool,
 }
 
 /// A doorway onto somewhere else. Stands at `pose.p` (middle of its threshold),
@@ -711,6 +714,7 @@ impl AreaBuilder {
             plumb: false,
             far: false,
             shadowless: false,
+            unseen: false,
         });
         self.a.pieces.last_mut().unwrap()
     }
@@ -727,6 +731,13 @@ impl AreaBuilder {
         let mut g = Geo::default();
         f(&mut g);
         self.push(name, support, false, g.mesh)
+    }
+
+    /// The plain shape to walk into, for a `ghost` that is finely made.
+    pub fn rough(&mut self, name: &str, support: Support, f: impl FnOnce(&mut Geo)) -> &mut Piece {
+        let p = self.solid(name, support, f);
+        p.unseen = true;
+        p
     }
 
     /// A doorway shaped like the opening `o`, whose own x is ignored.

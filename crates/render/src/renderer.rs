@@ -847,7 +847,7 @@ impl Renderer {
         for a in &w.areas {
             // Group triangles into blocks of space so whole blocks can be skipped.
             let mut cells: std::collections::BTreeMap<(bool, bool, i32, i32, i32), Vec<u32>> = Default::default();
-            for p in &a.pieces {
+            for p in a.pieces.iter().filter(|p| !p.unseen) {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
