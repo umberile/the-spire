@@ -26,17 +26,30 @@ pub enum Mat {
     Ash = 16,
     Wax = 17,
     Tile = 18,
+    Marble = 19,
+    /// Furniture: oak, close-grained and waxed.
+    Panel = 20,
+    Leather = 21,
+    /// One whole carpet, laid once: its picture runs 0..1.
+    Rug = 22,
+    /// Carved mouldings, four runs of them one under another. See `Geo::frieze`.
+    Frieze = 23,
+    Brocade = 24,
+    /// Leaded window, lit from behind.
+    Glass = 25,
+    /// A painted night, for ceilings.
+    Firmament = 26,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 19,
+    Glow = 27,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 20,
+    Ground = 28,
 }
 
 impl Mat {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 29;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 20;
+    pub const LAYERS: usize = 27;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.

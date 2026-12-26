@@ -40,14 +40,16 @@ pub struct Quality {
     pub scale: f32,
     pub ao: bool,
     pub grass: f32,
+    /// Half-size surfaces. Takes effect at the next start.
+    pub coarse: bool,
 }
 
 impl Quality {
     pub fn level(n: u32) -> Quality {
         match n {
-            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45 },
-            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75 },
-            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0 },
+            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45, coarse: true },
+            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75, coarse: false },
+            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false },
         }
     }
 }
@@ -364,7 +366,7 @@ fn world_pipe(d: &Device, layout: &PipelineLayout, samples: u32, s: PipeSpec) ->
 
 fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout, samples: u32) -> Pipes {
     let common = include_str!("shaders/common.wgsl");
-    let world = module(d, "world", format!("{common}\n{}", include_str!("shaders/world.wgsl")));
+    let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
     let sky = module(d, "sky", format!("{common}\n{}", include_str!("shaders/sky.wgsl")));
     let fx = module(d, "fx", format!("{common}\n{}", include_str!("shaders/fx.wgsl")));
     let dep = if samples > 1 { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
@@ -554,7 +556,9 @@ impl Renderer {
 
         // Materials.
         let layers = textures::all();
-        let n = textures::SIZE as u32;
+        // On the lowest setting the largest size is left on disk.
+        let skip = quality.coarse as u32;
+        let n = textures::SIZE as u32 >> skip;
         let mips = n.ilog2() + 1;
         let array = |label: &str, format: TextureFormat| {
             d.create_texture(&TextureDescriptor {
@@ -578,31 +582,10 @@ impl Renderer {
                 Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
         };
-        // Mip chains, several at a time.
-        let chains: Vec<[Vec<Vec<u8>>; 2]> = std::thread::scope(|s| {
-            let hs: Vec<_> = layers
-                .into_iter()
-                .map(|l| {
-                    s.spawn(move || {
-                        [(l.albedo, true), (l.surface, false)].map(|(top, srgb)| {
-                            let mut v = vec![top];
-                            let mut m = n as usize;
-                            while m > 1 {
-                                let next = textures::half(v.last().unwrap(), m, srgb);
-                                v.push(next);
-                                m /= 2;
-                            }
-                            v
-                        })
-                    })
-                })
-                .collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        for (i, [a, s]) in chains.iter().enumerate() {
+        for (i, l) in layers.iter().enumerate() {
             for m in 0..mips {
-                put(&ta, i as u32, m, n >> m, &a[m as usize]);
-                put(&ts, i as u32, m, n >> m, &s[m as usize]);
+                put(&ta, i as u32, m, n >> m, &l.albedo[(m + skip) as usize]);
+                put(&ts, i as u32, m, n >> m, &l.surface[(m + skip) as usize]);
             }
         }
         let arr = |t: &Texture| t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
@@ -629,7 +612,7 @@ impl Renderer {
 
         // Shadow drawing.
         let common = include_str!("shaders/common.wgsl");
-        let world = module(d, "world", format!("{common}\n{}", include_str!("shaders/world.wgsl")));
+        let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let shadow_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("shadow"),
@@ -763,6 +746,7 @@ impl Renderer {
     }
 
     pub fn set_quality(&mut self, q: Quality) {
+        let q = Quality { coarse: self.quality.coarse, ..q };
         if q == self.quality {
             return;
         }
@@ -1022,7 +1006,8 @@ impl Renderer {
         }
         let t = self.targets.as_ref().map_or(0, |t| t.bytes);
         let s = self.quality.shadow as u64;
-        let fixed = 512 * 512 * 4 * 2 * 20 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
+        let side = textures::SIZE as u64 >> self.quality.coarse as u32;
+        let fixed = side * side * 4 * 2 * 27 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
         self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes)) as f32 / 1048576.0;
     }
 

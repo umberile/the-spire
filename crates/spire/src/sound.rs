@@ -15,9 +15,9 @@ pub fn surface(m: Mat) -> Surface {
     match m {
         Mat::Earth | Mat::Ground | Mat::Ash => Surface::Earth,
         Mat::Grass => Surface::Grass,
-        Mat::Wood | Mat::Bark => Surface::Wood,
+        Mat::Wood | Mat::Bark | Mat::Panel => Surface::Wood,
         Mat::Bronze | Mat::Gilt | Mat::Iron => Surface::Metal,
-        Mat::Cloth | Mat::Paper => Surface::Cloth,
+        Mat::Cloth | Mat::Paper | Mat::Rug | Mat::Brocade | Mat::Leather => Surface::Cloth,
         _ => Surface::Stone,
     }
 }
