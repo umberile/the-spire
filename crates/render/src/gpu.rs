@@ -150,6 +150,16 @@ impl Gpu {
         b
     }
 
+    /// Fill a buffer from its start. What does not fit is left out and written in
+    /// the log: a corner of the picture may be wrong, but the game goes on.
+    pub fn fill(&self, b: &Buffer, data: &[u8]) {
+        let fits = data.len().min(b.size() as usize);
+        if fits < data.len() {
+            log::error!("a buffer of {} bytes was offered {}", b.size(), data.len());
+        }
+        self.queue.write_buffer(b, 0, &data[..fits]);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn target(&self, label: &str, w: u32, h: u32, layers: u32, samples: u32, format: TextureFormat, usage: TextureUsages) -> Texture {
         self.device.create_texture(&TextureDescriptor {

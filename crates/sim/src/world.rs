@@ -13,9 +13,17 @@ pub struct World {
     pub bodies: Vec<BodyDef>,
     pub wicks: Vec<WickDef>,
     pub nodes: Vec<Node>,
-    pub vigils: Vec<Vigil>,
-    /// Whether you arrive already able to loose an ember (test room only).
-    pub ignis: bool,
+    pub rules: Vec<Rule>,
+    pub parts: Vec<Part>,
+    pub plates: Vec<Plate>,
+    pub lenses: Vec<Lens>,
+    pub mirrors: Vec<Mirror>,
+    pub eyes: Vec<Eye>,
+    pub tuned: Vec<Tuned>,
+    pub echoes: Vec<Echo>,
+    pub circles: Vec<Circle>,
+    /// What you arrive already knowing (test room only).
+    pub known: Vec<Art>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +34,8 @@ pub struct Hit {
     pub dist: f32,
     pub piece: u32,
     pub mat: Mat,
+    /// The loose thing or moving part it belongs to, or `u32::MAX`.
+    pub body: u32,
     /// From where the ray began to where it ended up.
     pub via: Iso,
 }
@@ -52,6 +62,59 @@ impl World {
             p.to_portal = ti;
             p.xf = from.inv().then(&flip).then(&to);
         }
+    }
+
+    /// Take in everything from another world. Its places keep their names.
+    pub fn absorb(&mut self, mut o: World) {
+        let (a0, m0, b0, n0, p0) = (self.areas.len(), self.meshes.len(), self.bodies.len(), self.nodes.len(), self.parts.len());
+        for a in &mut o.areas {
+            for p in a.portals.iter_mut().filter(|p| p.to_area != usize::MAX) {
+                p.to_area += a0;
+            }
+            for s in &mut a.scatter {
+                s.mesh += m0;
+                s.far = s.far.map(|(m, d)| (m + m0, d));
+            }
+            for t in &mut a.interacts {
+                if let Verb::Ring { node, .. } = &mut t.verb {
+                    *node += n0;
+                }
+            }
+        }
+        o.bodies.iter_mut().for_each(|b| (b.area, b.mesh) = (b.area + a0, b.mesh + m0));
+        o.nodes.iter_mut().for_each(|n| (n.area, n.mesh) = (n.area + a0, n.mesh + m0));
+        for k in &mut o.wicks {
+            k.area += a0;
+            k.body = k.body.map(|b| b + b0);
+            k.part = k.part.map(|p| p + p0);
+            k.mesh = k.mesh.map(|(m, i)| (m + m0, i));
+        }
+        for p in &mut o.parts {
+            p.area += a0;
+            p.mesh += m0;
+            p.hull = p.hull.map(|m| m + m0);
+            p.on = p.on.map(|k| k + p0);
+        }
+        o.plates.iter_mut().for_each(|x| x.area += a0);
+        o.lenses.iter_mut().for_each(|x| x.area += a0);
+        o.eyes.iter_mut().for_each(|x| x.area += a0);
+        o.tuned.iter_mut().for_each(|x| x.area += a0);
+        o.echoes.iter_mut().for_each(|x| x.area += a0);
+        o.circles.iter_mut().for_each(|x| x.area += a0);
+        self.areas.append(&mut o.areas);
+        self.meshes.append(&mut o.meshes);
+        self.bodies.append(&mut o.bodies);
+        self.wicks.append(&mut o.wicks);
+        self.nodes.append(&mut o.nodes);
+        self.rules.append(&mut o.rules);
+        self.parts.append(&mut o.parts);
+        self.plates.append(&mut o.plates);
+        self.lenses.append(&mut o.lenses);
+        self.mirrors.append(&mut o.mirrors);
+        self.eyes.append(&mut o.eyes);
+        self.tuned.append(&mut o.tuned);
+        self.echoes.append(&mut o.echoes);
+        self.circles.append(&mut o.circles);
     }
 
     pub fn area_named(&self, n: &str) -> Option<usize> {
@@ -94,12 +157,18 @@ impl World {
 
     /// Nearest solid thing along a ray, looking through doorways.
     pub fn ray(&self, area: usize, o: Vec3, d: Vec3, max: f32) -> Option<Hit> {
+        self.ray_with(area, o, d, max, &|_, _, _, _| None)
+    }
+
+    /// The same, asking `more` about things that are not part of the walls.
+    pub fn ray_with(&self, area: usize, o: Vec3, d: Vec3, max: f32, more: &dyn Fn(usize, Vec3, Vec3, f32) -> Option<(f32, Tri)>) -> Option<Hit> {
         let (mut area, mut o, mut d) = (area, o, d);
         let mut via = Iso::ID;
         let mut gone = 0.0;
         for _ in 0..6 {
             let left = max - gone;
-            let hit = self.areas[area].bvh.ray(o, d, left, true);
+            let mut hit = self.areas[area].bvh.ray(o, d, left, true).map(|(t, tr)| (t, *tr));
+            hit = more(area, o, d, hit.map_or(left, |h| h.0)).or(hit);
             let reach = hit.map_or(left, |h| h.0);
             if let Some((t, i)) = self.first_crossing(area, o, o + d * reach) {
                 let p = &self.areas[area].portals[i];
@@ -118,10 +187,53 @@ impl World {
                 dist: gone + t,
                 piece: tr.piece,
                 mat: Mat::from_u32(tr.mat as u32),
+                body: tr.body,
                 via,
             });
         }
         None
+    }
+
+    /// What light coming the other way along a ray last touched, looking through
+    /// doorways and glass. Also says whether glass was in the way.
+    pub fn light_ray(&self, area: usize, o: Vec3, d: Vec3, max: f32) -> (Option<Seen>, bool) {
+        let (mut area, mut o, mut d) = (area, o, d);
+        let (mut left, mut glass) = (max, false);
+        let is_glass = |t: &Tri| t.mat == Mat::Glass as u8;
+        for _ in 0..4 {
+            let bvh = &self.areas[area].bvh;
+            let hit = bvh.ray_if(o, d, left, true, |t, _| !is_glass(t));
+            let reach = hit.map_or(left, |h| h.0);
+            let cross = self.first_crossing(area, o, o + d * reach);
+            glass |= !self.areas[area].panes.is_empty() && bvh.ray_if(o, d, cross.map_or(reach, |c| c.0 * reach), true, |t, _| is_glass(t)).is_some();
+            if let Some((t, i)) = cross {
+                let p = &self.areas[area].portals[i];
+                if !p.door.is_empty() || !self.areas[p.to_area].portals[p.to_portal].door.is_empty() {
+                    // Shut, as far as standing light is concerned.
+                    let n = p.normal();
+                    return (Some(Seen { area, pos: o + d * (t * reach), normal: if n.dot(d) > 0.0 { -n } else { n }, back: false, mat: Mat::Wood, tint: Vec3::splat(0.25) }), glass);
+                }
+                left -= t * reach;
+                o = p.xf.point(o + d * (t * reach));
+                d = p.xf.dir(d);
+                area = p.to_area;
+                o += self.areas[area].portals[p.to_portal].normal() * 1e-4;
+                continue;
+            }
+            let seen = hit.map(|(t, tr)| {
+                let away = tr.n.dot(d) > 0.0;
+                Seen {
+                    area,
+                    pos: o + d * t,
+                    normal: if away { -tr.n } else { tr.n },
+                    back: away,
+                    mat: Mat::from_u32(tr.mat as u32),
+                    tint: Vec3::new(tr.tint[0] as f32, tr.tint[1] as f32, tr.tint[2] as f32) / 255.0,
+                }
+            });
+            return (seen, glass);
+        }
+        (None, glass)
     }
 
     /// Collect the triangles near a mover at `at`. Standing in a doorway, the
@@ -168,6 +280,18 @@ impl World {
             ..t
         }));
     }
+}
+
+/// Something light bounced off. In the coordinates of its own place.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub area: usize,
+    pub pos: Vec3,
+    pub normal: Vec3,
+    /// Seen from behind: the ray started inside something.
+    pub back: bool,
+    pub mat: Mat,
+    pub tint: Vec3,
 }
 
 /// Keep the part of a triangle on the side the normal points to.

@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{front, props, tower};
+use super::{cliff, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -46,6 +46,12 @@ pub fn width(u: f32, z: f32) -> f32 {
 /// Level places for things to stand: sideways offset, z, radius.
 const LEVEL: &[(f32, f32, f32)] = &[(-47.0, 165.0, 18.0), (-21.0, 126.0, 11.0), (22.0, 122.0, 11.0), (30.0, 215.0, 9.0), (12.0, 196.0, 5.0), (0.0, 552.0, 6.0)];
 
+/// Height of the valley's lip above its floor.
+fn lip(u: f32, z: f32) -> f32 {
+    let near = smooth(130.0, 60.0, z);
+    if u < 0.0 { mix(21.0 + 6.0 * noise2(v2(z / 38.0, 2.0), 31), 30.0, near) } else { mix(64.0 + 22.0 * noise2(v2(z / 52.0, 7.0), 32), 40.0, near) }
+}
+
 fn height(u: f32, z: f32) -> f32 {
     let x = u + axis(z);
     let p = v2(x, z);
@@ -60,12 +66,7 @@ fn height(u: f32, z: f32) -> f32 {
         h = mix(grade(lz) + 0.05, h, smooth(r, r + 7.0, d));
     }
     // Sides: steeper than anyone can climb, all the way to the lip.
-    let near = smooth(130.0, 60.0, z);
-    let lip = if u < 0.0 {
-        mix(21.0 + 6.0 * noise2(v2(z / 38.0, 2.0), 31), 30.0, near)
-    } else {
-        mix(64.0 + 22.0 * noise2(v2(z / 52.0, 7.0), 32), 40.0, near)
-    };
+    let lip = lip(u, z);
     // Buttresses and clefts, which only ever make it steeper.
     let sd = if u < 0.0 { 3.0 } else { 8.0 };
     w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52) + 2.4 * noise2(p / 12.5, 57);
@@ -150,13 +151,13 @@ impl Site {
         (x - axis(z)).abs() > r + 3.4 && self.taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > q + r)
     }
     fn say(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, lines: &'static [&'static str]) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "" });
     }
     fn read(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, dark: bool) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "" });
     }
     fn sign(&mut self, text: &'static str, pose: Iso, w: f32, h: f32, size: f32) {
-        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20] });
+        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], sung: false });
     }
 }
 
@@ -212,11 +213,16 @@ pub fn build() -> World {
         echo: 0.10,
         weather: 0.85,
         motes: 0.5,
+        stars: 0.0,
+        sea: None,
     };
     let mut s = Site { b, land, taken: vec![(0.0, 20.0, 46.0)] };
     {
         let l = &s.land;
         s.b.solid("ground", Support::Shell, |g| l.mesh(g, cover));
+        for (side, rows) in [(-1.0f32, 50), (1.0, 84)] {
+            s.b.solid("rock face", Support::Shell, |g| cliff::faces(g, l, axis, width, |u, z| lip(u, z) / 1.95 + 9.0, -22.0, 592.0, side, rows));
+        }
     }
 
     the_front(&mut s);
@@ -226,6 +232,7 @@ pub fn build() -> World {
     colossus(&mut s);
     chapel(&mut s, &mut w);
     camps(&mut s, &mut w);
+    asides(&mut s);
     graves(&mut s);
     wild(&mut s, &mut w);
 
@@ -346,7 +353,7 @@ fn the_front(s: &mut Site) {
 
     // The two who stand either side of the door.
     let k = 4.2;
-    let fig = figures::hooded(0.105);
+    let fig = figures::hooded(0.066);
     for x in [-1.0f32, 1.0] {
         let at = v3(x * 25.0, DOOR_Y, 27.0);
         b.solid("plinth", Support::Rests, |g| g.at(at, |g| {
@@ -356,7 +363,7 @@ fn the_front(s: &mut Site) {
             g.split = 1e9;
             g.mat(Mat::Carved, STONE);
             g.bevel(v3(-8.8, -0.5, -9.0), v3(8.8, 0.9, 13.0), 0.18);
-            g.bevel(v3(-8.8, 4.0, -9.0), v3(8.8, 5.0, 13.0), 0.2);
+            g.bevel(v3(-9.3, 4.0, -9.3), v3(9.3, 5.0, 13.0), 0.2);
         }));
         b.solid("colossus", Support::Rests, |g| g.at(at + v3(0.0, 4.85, 0.0), |g| {
             g.with(Affine3A::from_scale(Vec3::splat(k)), |g| {
@@ -398,7 +405,7 @@ fn the_front(s: &mut Site) {
             g.quad(v3(-0.20, y - 0.014, 0.2075), v3(0.24 - 0.12 * i as f32, y - 0.008, 0.2075), v3(0.24 - 0.12 * i as f32, y + 0.006, 0.2075), v3(-0.20, y, 0.2075));
         }
     }));
-    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false });
+    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "" });
     b.solid("fallen blocks", Support::Rests, |g| {
         g.at(v3(-14.0, DOOR_Y, 8.0), |g| front::fallen_blocks(g, 5, 7, 2.6, STONE));
         g.at(v3(15.0, DOOR_Y, 15.0), |g| front::fallen_blocks(g, 8, 5, 2.2, STONE));
@@ -624,9 +631,9 @@ fn colossus(s: &mut Site) {
     let z = 215.0;
     let k = 4.2;
     let scorched = STONE.map(|c| c * 0.93);
-    let skirt = figures::hooded_part(0.12, -1.0, 4.4);
-    let chest = figures::hooded_part(0.12, 5.3, 7.5);
-    let head = figures::hooded_part(0.085, 7.55, 11.0);
+    let skirt = figures::hooded_part(0.075, -1.0, 4.4);
+    let chest = figures::hooded_part(0.075, 5.3, 7.5);
+    let head = figures::hooded_part(0.06, 7.55, 11.0);
     let pl = s.stand("fallen plinth", 31.0, z, -FRAC_PI_2, 7.0, 0.6, |g| {
         g.mat(Mat::Ashlar, STONE);
         g.split = 5.0;
@@ -853,7 +860,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         (0.02, 0.066, "HAD NOT HEARD IT\nNOBODY HAS OILED THEM\nSINCE THEY WERE HUNG"),
         (-0.30, 0.066, "ON HIS SIDE\nTHE FLOOR HAD BEEN SWEPT"),
     ] {
-        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10] });
+        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], sung: false });
     }
     b.solid("sexton's shelf", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, wood);
@@ -867,7 +874,7 @@ fn chapel(s: &mut Site, w: &mut World) {
             g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.09, 0.06), v2(0.082, 0.06), v2(0.045, 0.015), v2(0.0, 0.015)], 14);
         });
     }));
-    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true });
+    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "" });
 
     // Altar and its three candles.
     b.solid("altar", Support::Rests, |g| g.place(at.point(v3(-0.9, 0.22, -6.9)), at.q, |g| {
@@ -884,12 +891,13 @@ fn chapel(s: &mut Site, w: &mut World) {
         }
     }));
     for (i, (x, h)) in ALTAR.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1 });
+        w.wicks.push(WickDef { part: None, id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1, mesh: None });
     }
-    w.wicks.push(WickDef { id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
-    w.vigils.push(Vigil {
+    w.wicks.push(WickDef { part: None, id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+    w.rules.push(Rule {
         flag: "chapel-lit",
-        wicks: vec!["altar-0", "altar-1", "altar-2"],
+        keeps: true,
+        when: vec![When::Lit("altar-0"), When::Lit("altar-1"), When::Lit("altar-2")],
         text: "Three candles, out of the wind. High on the tower, well past where you stopped counting, somebody lights a window.",
     });
 
@@ -921,9 +929,9 @@ fn chapel(s: &mut Site, w: &mut World) {
     let pivot = at.point(bell_at + v3(0.0, 2.43, 0.0));
     w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1 });
     let mouth = pivot - Vec3::Y * 0.65;
-    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false });
-    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false });
-    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20] });
+    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "" });
+    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], sung: false });
 
     // Pews and a roof beam that came down.
     for (i, (x, zz, yaw)) in [(2.55f32, 5.6f32, 0.0f32), (2.5, 4.1, 0.05), (2.6, 2.5, -0.08), (-2.6, 1.0, 0.03), (2.45, 0.8, 0.22), (-2.5, -0.8, -0.04)].into_iter().enumerate() {
@@ -992,7 +1000,7 @@ fn camps(s: &mut Site, w: &mut World) {
     });
     for (i, (x, z, h)) in SHRINE.into_iter().enumerate() {
         let r = 0.028 + 0.004 * (i % 3) as f32;
-        w.wicks.push(WickDef { id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false });
+        w.wicks.push(WickDef { part: None, id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false, mesh: None });
     }
     // The rule, pinned to the tent pole.
     let pole = s.stand("notice post", -19.2, 121.2, 0.9, 0.2, 0.35, |g| {
@@ -1068,12 +1076,12 @@ fn camps(s: &mut Site, w: &mut World) {
     let stick = w.meshes.len() - 1;
     let on = tb.point(v3(0.62, 0.74 + 0.10, 0.14));
     w.bodies.push(BodyDef { id: "candle", name: "candle", area: 0, pose: Iso::new(on, tb.q), half: v3(0.075, 0.10, 0.075), mass: 0.7, mesh: stick, sound: Mat::Gilt });
-    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true });
+    w.wicks.push(WickDef { part: None, id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
     w.meshes.push(props::torch());
     let y = |s: &Site, u: f32, z: f32, r: f32| s.land.low(axis(z) + u, z, r);
     let tz = 119.2;
     w.bodies.push(BodyDef { id: "torch", name: "torch", area: 0, pose: Iso::new(v3(axis(tz) + 17.9, y(s, 17.9, tz, 0.3) + 0.12, tz), Quat::from_rotation_y(0.5) * Quat::from_rotation_z(FRAC_PI_2)), half: v3(0.045, 0.24, 0.045), mass: 0.8, mesh: w.meshes.len() - 1, sound: Mat::Wood });
-    w.wicks.push(WickDef { id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true });
+    w.wicks.push(WickDef { part: None, id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true, mesh: None });
     w.meshes.push(props::crate_box(0.52));
     let cm = w.meshes.len() - 1;
     for (i, (id, u, z)) in [("crate-a", 25.0f32, 124.4f32), ("crate-b", 25.3, 125.4)].into_iter().enumerate() {
@@ -1105,7 +1113,7 @@ fn campfire(s: &mut Site, w: &mut World, name: &str, u: f32, z: f32, seed: u64) 
             g.bar(v3(a.cos() * 0.42, 0.10, a.sin() * 0.42), v3(-a.cos() * 0.05, 0.36, -a.sin() * 0.05), 0.050, 0.040, 6);
         }
     });
-    w.wicks.push(WickDef { id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true });
+    w.wicks.push(WickDef { part: None, id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true, mesh: None });
 }
 
 fn log_seat(s: &mut Site, u: f32, z: f32, yaw: f32) -> Iso {
@@ -1154,12 +1162,7 @@ fn headstone(g: &mut Geo, kind: usize, w: f32, h: f32) {
 
 fn graves(s: &mut Site) {
     for n in NAMED {
-        let at = s.stand("named stone", n.at.0, n.at.1, n.yaw, 0.5, 0.22, |g| {
-            g.mat(Mat::Carved, STONE);
-            headstone(g, 0, 1.12, 1.62);
-        });
-        s.sign(n.text, Iso::new(at.point(v3(0.0, 1.02, 0.087)), at.q), 1.06, 0.62, 0.080);
-        s.say(n.id, "Read the stone", at.point(v3(0.0, 1.0, 0.1)), 0.46, 2.6, n.lines);
+        named(s, n.id, n.text, n.lines, n.at, n.yaw, 1.0);
     }
     let mut r = Rng::new(404);
     let mut count = 0;
@@ -1195,6 +1198,129 @@ fn graves(s: &mut Site) {
         g.bevel(v3(-0.55, 0.0, -1.05), v3(0.55, 0.26, 1.05), 0.03);
     }));
     s.taken.push((at.x, at.z, 1.4));
+}
+
+/// Things put there for anybody who wanders off the road.
+fn asides(s: &mut Site) {
+    // Three stones one behind another, each a good deal bigger than the last.
+    for (id, text, lines, u, k) in [
+        ("grave-young", "A YOUNG GENTLEMAN\nASKED IF WE KNEW\nWHO HIS FATHER WAS", &["A young gentleman. He asked if they knew who his father was."][..], 8.6f32, 0.92f32),
+        ("grave-father", "HIS FATHER\nCAME TO SEE\nABOUT IT", &["His father. Came to see about it."][..], 11.4, 1.32),
+        ("grave-old", "THE GRANDFATHER\nWOKEN SPECIALLY\nAFTER 900 YEARS", &["The grandfather, woken specially, after nine hundred years. There is a fourth plot marked out behind him with string, and it is enormous."][..], 14.8, 1.85),
+    ] {
+        named(s, id, text, lines, (u, 271.5), -0.75, k);
+    }
+    let plot = s.on(20.6, 274.6);
+    s.b.solid("string", Support::Rests, |g| {
+        let ring = |i: usize| -> Vec3 {
+            let (x, z) = [(-2.6f32, -2.2f32), (2.6, -2.2), (2.6, 2.2), (-2.6, 2.2)][i % 4];
+            let q = Quat::from_rotation_y(-0.75) * v3(x, 0.0, z);
+            let p = v3(plot.x + q.x, 0.0, plot.z + q.z);
+            v3(p.x, s.land.low(p.x, p.z, 0.1), p.z)
+        };
+        for i in 0..4 {
+            let (a, c) = (ring(i), ring(i + 1));
+            g.mat(Mat::Wood, [0.50, 0.40, 0.28]);
+            g.bar(a - Vec3::Y * 0.2, a + Vec3::Y * 0.42, 0.028, 0.022, 7);
+            g.mat(Mat::Cloth, [0.80, 0.74, 0.60]);
+            let line: Vec<Vec3> = (0..=6).map(|k| { let t = k as f32 / 6.0; a.lerp(c, t) + Vec3::Y * (0.36 - 0.25 * t * (1.0 - t)) }).collect();
+            g.sweep(&ngon(5, 0.008, 0.0), &line, Vec3::Y, false, true);
+        }
+    });
+    s.taken.push((plot.x, plot.z, 3.6));
+    let at = named(s, "grave-bolt", "MAGDA ORRIN\nSTRUCK BY LIGHTNING\n8 TIMES AND ALWAYS\nFELT BETTER FOR IT", &["Magda Orrin. Struck by lightning eight times, and always felt better for it.", "The stone is split from the top down, and the edges of the split have run like wax. Nine, then."], (-11.6, 299.0), 0.5, 1.0);
+    s.b.solid("split in the stone", Support::Fixed, |g| g.place(at.p, at.q, |g| {
+        g.mat(Mat::Ash, [0.035, 0.03, 0.03]);
+        let zig = [(0.10f32, 1.615f32, 0.030f32), (0.045, 1.52, 0.024), (0.085, 1.44, 0.018), (0.04, 1.365, 0.004)];
+        for w in zig.windows(2) {
+            let ((x0, y0, r0), (x1, y1, r1)) = (w[0], w[1]);
+            g.quad(v3(x1 - r1, y1, 0.0885), v3(x1 + r1, y1, 0.0885), v3(x0 + r0, y0, 0.0885), v3(x0 - r0, y0, 0.0885));
+        }
+        // Scorched turf, in a ring.
+        for k in 0..13 {
+            let (a, l) = (TAU * k as f32 / 13.0 + 0.2 * (k as f32 * 2.3).sin(), 0.62 + 0.34 * ((k * 5) % 7) as f32 / 7.0);
+            let (c, d) = (Vec2::from_angle(a - 0.30) * 0.5, Vec2::from_angle(a + 0.30) * 0.5);
+            let e = Vec2::from_angle(a) * l;
+            g.mat(Mat::Ash, [0.085, 0.07, 0.055]);
+            g.tri(v3(0.0, 0.285, 0.0), v3(d.x, 0.27, d.y), v3(c.x, 0.27, c.y));
+            g.tri(v3(c.x, 0.27, c.y), v3(d.x, 0.27, d.y), v3(e.x, 0.235, e.y));
+        }
+    }));
+
+    // A well, with a tenant.
+    let mut wet = Vec3::ZERO;
+    let at = s.stand("well", -24.0, 113.0, 0.35, 1.0, 0.03, |g| wet = nods::well(g));
+    s.say("frog", "Look down the well", at.point(wet), 0.30, 2.6, &[
+        "There is a frog at the bottom. It has the whole of the sky in there with it, which is round, and about a yard across.",
+        "It looks at you as if you had come to sell it something.",
+    ]);
+
+    // Water, carried up to the door by somebody who wanted to learn to fly.
+    let at = Iso::yaw(v3(7.2, DOOR_Y, STAIR_Z - 2.2), 0.22);
+    let mut tag = Vec3::ZERO;
+    s.b.solid("yoke and buckets", Support::Rests, |g| g.place(at.p, at.q, |g| tag = nods::yoke(g)));
+    s.say("yoke", "Look at the buckets", at.point(tag), 0.42, 2.6, &[
+        "A yoke and two buckets, full to the brim. The tag says ASKED TO BE TAUGHT TO FLY. TO CARRY THESE UP THE STEPS UNTIL TOLD TO STOP.",
+        "There are three years of chalk marks down the side of the bucket. The steps are dry.",
+    ]);
+
+    // Under the cliff, where people land.
+    let (u, z) = (54.5, 269.0);
+    let den = Iso::yaw(v3(axis(z) + u, 0.0, z), -FRAC_PI_2);
+    let rocks = [(-2.75f32, -0.9f32, 3.5f32, 201u64), (2.75, -1.2, 3.4, 203), (0.2, -4.2, 4.2, 204)];
+    for (x, zz, k, seed) in rocks {
+        let p = den.point(v3(x, 0.0, zz));
+        let m = figures::boulder(seed);
+        s.stand("den wall", p.x - axis(p.z), p.z, 0.6 * x, k * 0.4, 0.10, |g| g.with(Affine3A::from_scale_rotation_translation(v3(k, k * 1.15, k), Quat::IDENTITY, v3(0.0, k * 0.40, 0.0)), |g| {
+            g.mat(Mat::Rock, [1.0; 3]);
+            g.add_dyed(&m)
+        }));
+    }
+    let floor = s.land.low(den.p.x, den.p.z, 0.6);
+    let roof = den.point(v3(0.0, 0.0, -1.3)) + Vec3::Y * (floor + 2.62);
+    let slab = figures::boulder(205);
+    s.b.solid("den roof", Support::Fixed, |g| g.with(Affine3A::from_scale_rotation_translation(v3(6.2, 2.1, 6.0), Quat::from_rotation_y(0.12) * Quat::from_rotation_z(0.07), roof), |g| {
+        g.mat(Mat::Rock, [1.0; 3]);
+        g.add_dyed(&slab)
+    }));
+    s.taken.push((den.p.x, den.p.z, 6.4));
+    let put = |s: &Site, x: f32, zz: f32, r: f32| -> Vec3 { let p = den.point(v3(x, 0.0, zz)); v3(p.x, s.land.low(p.x, p.z, r) - 0.015, p.z) };
+    let p = put(s, -0.25, -0.55, 0.3);
+    s.b.solid("straw cushion", Support::Rests, |g| g.at(p, nods::cushion));
+    let p = put(s, 0.55, -0.75, 0.25);
+    let q = den.q * Quat::from_rotation_y(-0.25);
+    let mut lid = Iso::ID;
+    s.b.solid("somebody's box", Support::Rests, |g| g.place(p, q, |g| lid = nods::box_of_nothing(g)));
+    s.read("fallen-note", "Read the inside of the lid", p + q * lid.p, 0.30, 2.6, false);
+    // The tree that breaks the fall, and what it has kept.
+    let (tu, tz) = (u + 1.0, z + 6.3);
+    let (trunk, crown) = figures::dead_tree(77, 9.5);
+    let x = axis(tz) + tu;
+    let at = Iso::yaw(v3(x, s.land.low(x, tz, 0.5) - 0.12, tz), 0.4);
+    s.b.solid("the tree that breaks the fall", Support::Rests, |g| g.place(at.p, at.q, |g| g.add(&trunk)));
+    s.b.ghost("its branches", Support::Fixed, |g| g.place(at.p, at.q, |g| g.add(&crown)));
+    s.taken.push((x, tz, 1.8));
+    let mut r = Rng::new(31);
+    let mut twigs: Vec<Vec3> = vec![];
+    for _ in 0..4000 {
+        let v = crown.verts[r.int(crown.verts.len())].p();
+        if twigs.len() < 9 && (2.6..7.6).contains(&v.y) && twigs.iter().all(|t| t.distance(v) > 1.1) {
+            twigs.push(v);
+        }
+    }
+    s.b.ghost("scraps of silk", Support::Hangs, |g| g.place(at.p, at.q, |g| nods::silks(g, &twigs)));
+    s.say("silk", "Look up into the tree", at.p + Vec3::Y * 1.9, 0.45, 3.0, &["Scraps of silk, all the way up, and none of it cheap. Several good coats have come down through this tree at some speed."]);
+}
+
+/// A stone with somebody's name on it, `k` times the usual size.
+fn named(s: &mut Site, id: &'static str, text: &'static str, lines: &'static [&'static str], at: (f32, f32), yaw: f32, k: f32) -> Iso {
+    let at = s.stand("named stone", at.0, at.1, yaw, 0.5 * k, 0.22, |g| {
+        g.mat(Mat::Carved, STONE);
+        g.with(Affine3A::from_scale(v3(k, k, k.sqrt())), |g| headstone(g, 0, 1.12, 1.62));
+    });
+    s.sign(text, Iso::new(at.point(v3(0.0, 1.02 * k, 0.085 * k.sqrt() + 0.002)), at.q), 1.06 * k, 0.62 * k, 0.080 * k);
+    s.say(id, "Read the stone", at.point(v3(0.0, 1.0 * k.min(1.4), 0.1 * k.sqrt())), 0.46 * k.min(1.3), 2.6, lines);
+    at
 }
 
 fn wild(s: &mut Site, _w: &mut World) {
@@ -1275,79 +1401,148 @@ fn triggers(s: &mut Site) {
     }
 }
 
-/// Dry grass and pebbles, wherever nothing else stands. Never collided with.
-fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
+/// A tuft of `n` blades spread over `wide`, up to `tall`. Colours run from
+/// `root` to `tip`. Blades bend over under their own weight.
+#[allow(clippy::too_many_arguments)]
+fn tuft(seed: u64, n: usize, rings: usize, wide: f32, tall: (f32, f32), thick: f32, root: [f32; 3], tip: [f32; 3], seeds: bool) -> Mesh {
     let mut g = Geo::new(Mat::Grass);
-    let mut r = Rng::new(6);
-    for i in 0..8 {
-        let a = TAU * i as f32 / 8.0 + r.s() * 0.3;
-        let (h, out) = (r.range(0.14, 0.36), r.range(0.05, 0.22));
-        let d = v3(a.cos(), 0.0, a.sin());
-        let side = v3(-d.z, 0.0, d.x) * 0.011;
-        let root = d * r.range(0.0, 0.07) - v3(0.0, 0.04, 0.0);
-        let mid = root + d * out * 0.4 + v3(0.0, h * 0.62, 0.0);
-        let tip = root + d * out + v3(0.0, h, 0.0);
-        let n = (d * 0.5 + Vec3::Y).normalize();
+    let mut r = Rng::new(seed);
+    for _ in 0..n {
+        let (a, d) = (r.f() * TAU, wide * r.f().sqrt());
+        let foot = v3(a.cos() * d, -0.05, a.sin() * d);
+        let b = a + r.s() * 1.3;
+        let lean = v3(b.cos(), 0.0, b.sin());
+        let h = r.range(tall.0, tall.1) * (1.0 - 0.35 * d / wide);
+        let bend = h * r.range(0.15, 0.75);
+        let side = v3(-lean.z, 0.0, lean.x) * thick * r.range(0.7, 1.25);
+        let n = (lean * 0.35 + Vec3::Y).normalize();
+        let shade = r.range(0.78, 1.18);
+        let at = |t: f32| foot + lean * bend * t * t + v3(0.0, h * (t - 0.18 * t * t * bend / h), 0.0);
         let base = g.mesh.verts.len() as u32;
-        g.open = 0.55;
-        g.tint = [0.62, 0.56, 0.36];
-        g.vert(root - side, n, v2(0.0, 0.0));
-        g.vert(root + side, n, v2(0.02, 0.0));
-        g.open = 1.0;
-        g.tint = [0.86, 0.78, 0.52];
-        g.sway = 0.35;
-        g.vert(mid - side * 0.8, n, v2(0.0, h));
-        g.vert(mid + side * 0.8, n, v2(0.02, h));
-        g.sway = 1.0;
-        g.tint = [1.0, 0.92, 0.66];
-        g.vert(tip, n, v2(0.01, h * 1.6));
-        g.sway = 0.0;
-        g.index3(base, base + 1, base + 3);
-        g.index3(base, base + 3, base + 2);
-        g.index3(base + 2, base + 3, base + 4);
+        for k in 0..=rings {
+            let t = k as f32 / rings as f32;
+            g.open = mix(0.40, 1.0, (t * 1.6).min(1.0));
+            g.sway = t * t;
+            g.tint = std::array::from_fn(|c| mix(root[c], tip[c], t) * shade);
+            let w = side * (1.0 - t * t * 0.55);
+            if k == rings && !seeds {
+                g.vert(at(t), n, v2(0.0, h));
+            } else {
+                g.vert(at(t) - w, n, v2(0.0, h * t));
+                g.vert(at(t) + w, n, v2(thick, h * t));
+            }
+        }
+        for k in 0..rings as u32 {
+            let q = base + k * 2;
+            if k + 1 == rings as u32 && !seeds {
+                g.index3(q, q + 1, q + 2);
+            } else {
+                g.index3(q, q + 1, q + 3);
+                g.index3(q, q + 3, q + 2);
+            }
+        }
+        if seeds {
+            // A feathery head.
+            g.tint = [0.40, 0.29, 0.17].map(|c| c * shade);
+            let (top, up) = (at(1.0), (at(1.0) - at(0.85)).normalize());
+            for w in [side.normalize(), lean] {
+                let q = g.mesh.verts.len() as u32;
+                g.vert(top - up * 0.02, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.05 + w * 0.006, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.05 - w * 0.006, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.14, n, v2(0.0, 0.0));
+                g.index3(q, q + 1, q + 2);
+                g.index3(q + 1, q + 3, q + 2);
+            }
+        }
     }
-    w.meshes.push(g.mesh);
-    let grass = w.meshes.len() - 1;
-    let mut inst = vec![];
+    g.mesh
+}
+
+/// Grass, tall stems and pebbles, wherever nothing else stands. Never
+/// collided with.
+fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
+    let turf = |n: f32, wide: f32, rings: usize| [
+        tuft(6, (30.0 * n) as usize, rings, 0.40, (0.14, 0.36), 0.0080 * wide, [0.085, 0.085, 0.036], [0.360, 0.330, 0.145], false),
+        tuft(7, (30.0 * n) as usize, rings, 0.40, (0.18, 0.48), 0.0075 * wide, [0.100, 0.088, 0.040], [0.500, 0.400, 0.195], false),
+        tuft(8, (18.0 * n) as usize, rings, 0.26, (0.40, 0.85), 0.0046 * wide, [0.110, 0.095, 0.045], [0.500, 0.390, 0.200], rings > 1),
+    ];
+    let first = w.meshes.len();
+    w.meshes.extend(turf(1.0, 1.0, 3));
+    w.meshes.extend(turf(0.40, 2.1, 1));
     let bvh = &w.areas[0].bvh;
-    let mut r = Rng::new(8181);
-    let clear = |x: f32, z: f32| taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > (q - 0.7).max(0.2));
-    for _ in 0..200_000 {
-        if inst.len() >= 62_000 {
-            break;
+    let clear = |x: f32, z: f32| taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > (q - 0.75).max(0.2));
+    // Rows of the valley are sown separately, so several can be sown at once.
+    let rows = 64;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let sown: Vec<std::sync::Mutex<[Vec<[glam::Vec4; 2]>; 3]>> = (0..rows).map(|_| Default::default()).collect();
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |v| v.get()).min(8) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if k >= rows {
+                    break;
+                }
+                let mut r = Rng::new(8181 + k as u64);
+                let mut out: [Vec<[glam::Vec4; 2]>; 3] = Default::default();
+                let (z0, dz) = (68.0 + 500.0 * k as f32 / rows as f32, 500.0 / rows as f32);
+                for _ in 0..4200 {
+                    let z = z0 + dz * r.f();
+                    // Thicker near the road, where it is looked at.
+                    let u = r.s() * r.f().powf(0.35) * (width(1.0, z).max(width(-1.0, z)) + 1.0);
+                    let x = axis(z) + u;
+                    let c = cover(x, z, land.slope(x, z));
+                    if r.f() > c[0] * 1.5 - 0.12 || c[2] > 0.35 || c[1] > 0.5 || !clear(x, z) {
+                        continue;
+                    }
+                    let y = land.at(x, z);
+                    // Not under anything.
+                    if bvh.ray(v3(x, y + 6.0, z), Vec3::NEG_Y, 5.8, true).is_some() {
+                        continue;
+                    }
+                    let patch = noise2(v2(x / 9.0, z / 9.0), 83) + 0.5 * noise2(v2(x / 2.7, z / 2.7), 84);
+                    let kind = if patch > 0.35 && r.chance(0.5) { 2 } else { (patch + r.s() * 0.5 > 0.0) as usize };
+                    // Lie along the slope.
+                    let e = 0.4;
+                    let n = v3(land.at(x - e, z) - land.at(x + e, z), 2.0 * e, land.at(x, z - e) - land.at(x, z + e)).normalize();
+                    let yaw = r.f() * TAU;
+                    let m = Quat::from_rotation_y(-yaw) * n;
+                    let size = r.range(0.75, 1.25) * (1.0 + 0.25 * patch);
+                    out[kind].push([v3(x, y, z).extend(yaw), glam::Vec4::new(size, m.z.atan2(m.y), (-m.x).asin(), r.range(0.70, 1.0))]);
+                }
+                *sown[k].lock().unwrap() = out;
+            });
         }
-        let z = r.range(70.0, 566.0);
-        // Thicker near the road, where it is looked at.
-        let u = r.s() * r.f().sqrt() * width(1.0, z).max(width(-1.0, z));
-        let x = axis(z) + u;
-        let c = cover(x, z, land.slope(x, z));
-        if r.f() > c[0] * 1.15 || c[2] > 0.35 || c[1] > 0.5 || !clear(x, z) {
-            continue;
+    });
+    let mut all: [Vec<[glam::Vec4; 2]>; 3] = Default::default();
+    for m in sown {
+        for (a, b) in all.iter_mut().zip(m.into_inner().unwrap()) {
+            a.extend(b);
         }
-        let y = land.at(x, z);
-        // Not under anything.
-        if bvh.ray(v3(x, y + 6.0, z), Vec3::NEG_Y, 5.7, true).is_some() {
-            continue;
-        }
-        let k = r.range(0.7, 1.45);
-        inst.push([v3(x, y, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.15, r.s() * 0.15, r.range(0.70, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "grass", mesh: grass, inst, range: 62.0 });
+    for (i, inst) in all.into_iter().enumerate() {
+        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)) });
+    }
 
     let mut m = figures::pebble();
     m.verts.iter_mut().for_each(|v| v.color = [150, 143, 134, 255]);
     w.meshes.push(m);
     let peb = w.meshes.len() - 1;
     let mut inst = vec![];
-    for _ in 0..2600 {
+    let mut r = Rng::new(8182);
+    for i in 0..9000 {
         let z = r.range(56.0, 566.0);
-        let u = r.s() * 13.0;
+        // Along the road, and fallen under the cliffs.
+        let u = if i < 3200 { r.s() * 13.0 } else {
+            let side = if r.chance(0.5) { -1.0f32 } else { 1.0 };
+            side * (width(side, z) + 2.0 - 11.0 * r.f() * r.f())
+        };
         let x = axis(z) + u;
         if !clear(x, z) && z > 70.0 {
             continue;
         }
-        let k = 0.05 + 0.16 * r.f().powi(3);
+        let k = 0.05 + if i < 3200 { 0.16 } else { 0.42 } * r.f().powi(3);
         inst.push([v3(x, land.at(x, z) + k * 0.12, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.5, r.s() * 0.5, r.range(0.6, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0 });
+    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None });
 }

@@ -32,6 +32,13 @@ fn corner(i: u32) -> vec2f {
         p -= normalize(to) * f.a.w * 0.3;
     } else if (f.c.x < 2.5) {
         p += (V.right.xyz * q.x + V.up.xyz * q.y) * f.a.w - normalize(to) * f.a.w * 0.15;
+    } else if (f.c.x > 4.5) {
+        // A shaft of light: a ribbon that keeps its face to the eye.
+        let e = f.c.yzw;
+        let l = normalize(e - f.a.xyz);
+        let m = mix(f.a.xyz, e, q.x * 0.5 + 0.5);
+        p = m + normalize(cross(l, m - V.cam.xyz) + vec3f(1e-5, 0.0, 0.0)) * q.y * f.a.w;
+        o.uv = vec2f(distance(f.a.xyz, m), q.y);
     } else {
         let yaw = f.c.w;
         p += vec3f(cos(yaw), 0.0, -sin(yaw)) * q.x * f.a.w + vec3f(0.0, 1.0, 0.0) * q.y * f.c.y;
@@ -95,7 +102,9 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     }
     if (i.kind.x < 1.5) {
         let r = length(i.uv);
-        let a = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
+        var a = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
+        // It thins out towards the floor, which would otherwise cut it in a line.
+        if (i.kind.z > 0.5) { a *= smoothstep(0.0, 0.9, i.pos.y - i.kind.y); }
         let g = air(i.pos, dir, dist, vec3f(0.0));
         return vec4f(i.color.rgb * a * g.through * clipped, 0.0);
     }
@@ -103,6 +112,14 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
         let r = length(i.uv);
         let a = smoothstep(1.0, 0.0, r);
         return vec4f(mix(vec3f(1.0, 0.35, 0.06), vec3f(1.0, 0.85, 0.5), a * a) * a * a * 9.0 * clipped, 0.0);
+    }
+    if (i.kind.x > 4.5) {
+        let r = abs(i.uv.y);
+        let dust = textureSampleLevel(tex_noise, samp, vec2f(i.uv.x * 0.11 - t * 0.010, i.uv.y * 0.07 + seed), 0.0).b;
+        let motes = textureSampleLevel(tex_noise, samp, vec2f(i.uv.x * 0.9 + t * 0.03, i.uv.y * 0.16 - t * 0.012), 0.0).a;
+        let core = smoothstep(1.0, 0.0, r);
+        let near = smoothstep(0.1, 0.9, dist);
+        return vec4f(i.color.rgb * (core * core * (0.45 + 0.9 * dust) + 0.7 * core * smoothstep(0.62, 0.85, motes)) * near * clipped, 0.0);
     }
     // Veil of cloud across the tower.
     let e = 1.0 - smoothstep(0.35, 1.0, length(i.uv * vec2f(1.0, 1.0)));
@@ -132,4 +149,12 @@ struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     let a = textureSample(tex_glyph, samp_clamp, i.uv).r * c;
     let far = 1.0 - smoothstep(30.0, 70.0, distance(i.pos, V.cam.xyz));
     return vec4f(mix(vec3f(1.0), i.ink, a * far), 1.0);
+}
+
+/// Writing that answered a voice: light, not ink.
+@fragment fn fs_sung(i: TOut) -> @location(0) vec4f {
+    let c = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
+    let a = textureSample(tex_glyph, samp_clamp, i.uv).r * c;
+    let live = 0.75 + 0.45 * textureSampleLevel(tex_noise, samp, i.pos.xz * 0.21 + i.pos.y * 0.17 + V.cam.w * 0.03, 0.0).b;
+    return vec4f(i.ink * a * live, 0.0);
 }

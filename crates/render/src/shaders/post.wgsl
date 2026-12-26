@@ -1,11 +1,12 @@
 struct Post { proj: vec4f, size: vec4f, look: vec4f, misc: vec4f }
 // proj: tan x, tan y, near, time. size: full w,h, target w,h.
-// look: exposure, bloom, ao strength, vignette. misc: fade, desaturate, gamma, -
+// look: exposure, bloom, ao strength, vignette. misc: fade, desaturate, 1 when there are light shafts, their steps
 @group(0) @binding(0) var<uniform> P: Post;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var bl: sampler;
 @group(0) @binding(3) var aux: texture_2d<f32>;
 @group(0) @binding(4) var aux2: texture_2d<f32>;
+@group(0) @binding(5) var aux3: texture_2d<f32>;
 
 struct PO { @builtin(position) clip: vec4f, @location(0) uv: vec2f }
 @vertex fn vs_post(@builtin(vertex_index) i: u32) -> PO {
@@ -46,6 +47,22 @@ fn blur13(uv: vec2f, t: vec2f) -> vec3f {
     return vec4f(c, 1.0);
 }
 
+/// Smooth the light shafts, but not across the edges of things.
+@fragment fn fs_calm(i: PO) -> @location(0) vec4f {
+    let q = vec2i(i.clip.xy);
+    let top = vec2i(textureDimensions(src)) - 1;
+    let c = textureLoad(src, q, 0);
+    var s = c.rgb * 0.02; var w = 0.02;
+    for (var y = -3; y <= 3; y++) {
+        for (var x = -3; x <= 3; x++) {
+            let t = textureLoad(src, clamp(q + vec2i(x, y), vec2i(0), top), 0);
+            let k = exp(-f32(x * x + y * y) * 0.14) * max(1.0 - abs(t.a - c.a) / (0.06 * c.a + 0.1), 0.0);
+            s += t.rgb * k; w += k;
+        }
+    }
+    return vec4f(s / w, c.a);
+}
+
 fn tone(x: vec3f) -> vec3f {
     // Filmic curve with a soft shoulder; keeps amber from going to yellow.
     let m = mat3x3f(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
@@ -69,6 +86,7 @@ fn tone(x: vec3f) -> vec3f {
     }
     ao = mix(1.0, ao / 16.0, P.look.z);
     var c = s.rgb * (1.0 - clamp(s.a, 0.0, 1.0) * (1.0 - ao)) * mix(1.0, ao, 0.18);
+    if (P.misc.z > 0.5) { c += textureSampleLevel(aux3, bl, i.uv, 0.0).rgb; }
     c *= P.look.x;
     c += textureSampleLevel(aux2, bl, i.uv, 0.0).rgb * P.look.y;
     let q = (i.uv - 0.5) * vec2f(1.0, 0.8);

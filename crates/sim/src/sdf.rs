@@ -59,9 +59,26 @@ pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn 
         let per = n[2].div_ceil(threads);
         for (t, chunk) in d.chunks_mut(slab * per).enumerate() {
             s.spawn(move || {
-                for (o, v) in chunk.iter_mut().enumerate() {
-                    let q = o + t * per * slab;
-                    *v = f(at(q % n[0], (q / n[0]) % n[1], q / slab));
+                // Far from the surface only the sign matters, so whole blocks
+                // are settled by asking once in the middle.
+                const B: usize = 4;
+                let planes = chunk.len() / slab;
+                let wide = cell * B as f32 * 0.866;
+                for k0 in (0..planes).step_by(B) {
+                    for j0 in (0..n[1]).step_by(B) {
+                        for i0 in (0..n[0]).step_by(B) {
+                            let mid = at(i0, j0, k0 + t * per) + Vec3::splat(cell * (B - 1) as f32 * 0.5);
+                            let far = f(mid);
+                            let far = (far.abs() > wide * 2.4).then_some(far);
+                            for k in k0..(k0 + B).min(planes) {
+                                for j in j0..(j0 + B).min(n[1]) {
+                                    for i in i0..(i0 + B).min(n[0]) {
+                                        chunk[(k * n[1] + j) * n[0] + i] = far.unwrap_or_else(|| f(at(i, j, k + t * per)));
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -150,7 +167,14 @@ pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn 
 
 /// Sculpt directly into a builder.
 pub fn sculpt_into(g: &mut Geo, lo: Vec3, hi: Vec3, cell: f32, f: &(dyn Fn(Vec3) -> f32 + Sync)) {
-    let m = sculpt(lo, hi, cell, g.mat, g.tint, f);
+    let mut m = sculpt(lo, hi, cell, g.mat, g.tint, f);
+    // Nothing this curved can be unwrapped without smears. (Something small
+    // with a finer weave than usual keeps its own.)
+    if g.uv_scale == 1.0 {
+        for v in &mut m.verts {
+            v.mat |= crate::geo::FROM_SIDES;
+        }
+    }
     g.add(&m);
 }
 

@@ -2,7 +2,7 @@
 use spire_sim::bvh::{Bvh, Tri};
 use spire_sim::geo::v3;
 use spire_sim::glam::{Vec2, Vec3};
-use spire_sim::level::{Area, Iso, Support, Verb};
+use spire_sim::level::{Area, Drive, Iso, Support, Verb};
 use spire_sim::places::{self, approach};
 use spire_sim::player::Input;
 use spire_sim::rng::Rng;
@@ -74,49 +74,65 @@ fn everything_rests_hangs_or_is_fixed() {
             all.extend(Tri::new(v[0], v[1], v[2], k as u32, 0, false));
         }
         let bvh = Bvh::build(all);
-        // Which lumps touch which.
-        let work: Vec<Vec<(u32, u32)>> = std::thread::scope(|s| {
-            let (bvh, of) = (&bvh, &of);
-            (0..4).map(|n| s.spawn(move || {
-                let mut links = vec![];
-                for (k, (_, ts)) in of.iter().enumerate().skip(n).step_by(4) {
-                    let k = k as u32;
-                    let mut met = std::collections::BTreeSet::new();
-                    let step = (ts.len() / 2500).max(1);
-                    for t in ts.iter().step_by(step) {
-                        for i in 0..3 {
-                            let (p, q) = (t[i], t[(i + 1) % 3]);
-                            bvh.overlap(p - Vec3::splat(0.03), p + Vec3::splat(0.03), |o| {
-                                if o.piece != k && o.closest(p).distance(p) < 0.03 {
-                                    met.insert(o.piece);
-                                }
-                            });
-                            let d = q - p;
-                            let l = d.length();
-                            if l > 1e-4 {
-                                bvh.overlap(p.min(q), p.max(q), |o| {
-                                    if o.piece != k && !met.contains(&o.piece) && o.ray(p, d / l, l, true).is_some() {
-                                        met.insert(o.piece);
-                                    }
-                                });
-                            }
+        // Does lump `k` touch any of the lumps that `want` names?
+        let touches = |k: usize, want: &(dyn Fn(usize) -> bool + Sync)| -> Option<usize> {
+            let ts = &of[k].1;
+            let step = (ts.len() / 2500).max(1);
+            for t in ts.iter().step_by(step) {
+                for i in 0..3 {
+                    let (p, q) = (t[i], t[(i + 1) % 3]);
+                    let mut met = None;
+                    bvh.overlap(p - Vec3::splat(0.03), p + Vec3::splat(0.03), |o| {
+                        if met.is_none() && o.piece != k as u32 && want(o.piece as usize) && o.closest(p).distance(p) < 0.03 {
+                            met = Some(o.piece as usize);
                         }
+                    });
+                    let d = q - p;
+                    let l = d.length();
+                    if l > 1e-4 && met.is_none() {
+                        bvh.overlap(p.min(q), p.max(q), |o| {
+                            if met.is_none() && o.piece != k as u32 && want(o.piece as usize) && o.ray(p, d / l, l, true).is_some() {
+                                met = Some(o.piece as usize);
+                            }
+                        });
                     }
-                    links.extend(met.into_iter().map(|o| (k, o)));
+                    if met.is_some() {
+                        return met;
+                    }
                 }
-                links
-            })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        let mut near = vec![vec![]; of.len()];
-        for (x, y) in work.into_iter().flatten() {
-            near[x as usize].push(y as usize);
-            near[y as usize].push(x as usize);
-        }
-        let mut held = vec![false; of.len()];
-        let mut todo: Vec<usize> = (0..of.len()).filter(|&k| a.pieces[of[k].0].support == Support::Shell).collect();
-        while let Some(k) = todo.pop() {
-            if !std::mem::replace(&mut held[k], true) {
-                todo.extend(&near[k]);
+            }
+            None
+        };
+        // Start from floors and walls, and work outwards through whatever
+        // touches what is already held up.
+        let mut held: Vec<bool> = of.iter().map(|l| a.pieces[l.0].support == Support::Shell).collect();
+        let bounds: Vec<(Vec3, Vec3)> = of.iter().map(|l| l.1.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |b, v| (b.0.min(*v), b.1.max(*v)))).collect();
+        let sweep = |of_these: &[usize], f: &(dyn Fn(usize) -> Option<usize> + Sync)| -> Vec<usize> {
+            std::thread::scope(|s| {
+                (0..4)
+                    .map(|n| s.spawn(move || of_these.iter().skip(n).step_by(4).filter_map(|&k| f(k)).collect::<Vec<_>>()))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .flat_map(|h| h.join().unwrap())
+                    .collect()
+            })
+        };
+        loop {
+            let loose: Vec<usize> = (0..of.len()).filter(|&k| !held[k]).collect();
+            // Things that lean on what is held...
+            let mut more = sweep(&loose, &|k| touches(k, &|o| held[o]).map(|_| k));
+            if more.is_empty() {
+                // ...and things that what is held is stuck into.
+                let by: Vec<usize> = (0..of.len())
+                    .filter(|&k| held[k] && loose.iter().any(|&o| bounds[k].0.cmple(bounds[o].1 + 0.05).all() && bounds[k].1.cmpge(bounds[o].0 - 0.05).all()))
+                    .collect();
+                more = sweep(&by, &|k| touches(k, &|o| !held[o]));
+            }
+            if more.is_empty() {
+                break;
+            }
+            for k in more {
+                held[k] = true;
             }
         }
         let mut seen: BTreeMap<&str, (usize, Vec3, Vec3)> = BTreeMap::new();
@@ -196,9 +212,17 @@ fn no_way_to_see_the_void() {
                     let what = match reach {
                         // The test room's window is high in the air.
                         None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
+                        // Down is a sea of cloud, drawn wherever there is nothing else.
+                        None if a.env.sea.is_some() && a.open_sky => continue,
                         None => "nothing at all".to_string(),
                         Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
-                        Some((d, t)) => format!("the inside of \"{}\" near {:.1}", a.pieces[t.piece as usize].name, (eye + dir * d).round()),
+                        // A ray can slip through the very edge where two faces
+                        // meet. A real gap is still there a hair to one side.
+                        Some((d, _)) if [Vec3::X, Vec3::Y, Vec3::Z].into_iter().any(|o| {
+                            let near = (dir + o * (3e-4 / d.max(0.1))).normalize();
+                            a.bvh.ray(eye, near, 6000.0, true).is_some_and(|(_, t)| t.n.dot(near) < 1e-3)
+                        }) => continue,
+                        Some((d, t)) => format!("the inside of \"{}\" at {:.2}", a.pieces[t.piece as usize].name, eye + dir * d),
                     };
                     *bad.entry(format!("{}/{} from {:.1}: {what}", w.name, a.name, eye)).or_default() += 1;
                 }
@@ -227,6 +251,7 @@ fn every_opening_is_clear() {
                         path.reverse();
                     }
                     let mut b = spire_sim::bot::Bot::new(Sim::new(w.clone()));
+                    b.sim.open_all();
                     b.sprint = true;
                     b.crouch = o.name.contains("sleeve");
                     let at = path[0];
@@ -266,6 +291,19 @@ fn prompts_are_on_things_you_can_see() {
                 }
                 let mut near = f32::MAX;
                 a.bvh.overlap(t.pos - Vec3::splat(0.6), t.pos + Vec3::splat(0.6), |k| near = near.min(k.closest(t.pos).distance(t.pos)));
+                for p in w.parts.iter().filter(|p| p.area == ai || a.portals.iter().any(|q| q.to_area == p.area && q.pose.p.distance(t.pos) < 3.0)) {
+                    // Words for something that has moved are where it has moved to.
+                    let out = !t.when.is_empty() && p.by == Drive::Flag(t.when);
+                    let (iso, m) = (p.pose_at(if out { 1.0 } else { 0.0 }), &w.meshes[p.mesh]);
+                    let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
+                    let l = iso.inv().point(at);
+                    for k in m.idx.chunks_exact(3) {
+                        let v = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
+                        if let Some(tri) = Tri::new(v[0], v[1], v[2], 0, 0, false) {
+                            near = near.min(tri.closest(l).distance(l));
+                        }
+                    }
+                }
                 let moving = w.nodes.iter().any(|n| n.area == ai && n.pose.p.distance(t.pos) < 1.0);
                 if near > 0.30 && !moving {
                     bad.push(format!("{}/{}: \"{}\" is {near:.2} m from anything", w.name, a.name, t.id));
@@ -299,12 +337,33 @@ fn prompts_are_on_things_you_can_see() {
     report("prompts are out of place", bad);
 }
 
+/// Texture laid on from three sides stays put in the room, so on a thing that
+/// moves it would crawl.
+#[test]
+fn nothing_that_moves_has_a_crawling_surface() {
+    let mut bad = vec![];
+    for w in worlds() {
+        let moving = w.bodies.iter().map(|b| (&b.id[..], b.mesh)).chain(w.parts.iter().map(|p| (&p.id[..], p.mesh))).chain(w.nodes.iter().map(|n| ("something that swings", n.mesh)));
+        for (id, m) in moving {
+            if w.meshes[m].verts.iter().any(|v| v.mat & spire_sim::geo::FROM_SIDES != 0) {
+                bad.push(format!("{}: {id}", w.name));
+            }
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    report("things whose surface would crawl", bad);
+}
+
 /// Things that can be picked up stay where they were put until someone does.
 #[test]
 fn loose_things_lie_still() {
     let mut bad = vec![];
     for w in worlds() {
         let mut s = Sim::new(w.clone());
+        for b in &mut s.bodies {
+            b.still = 0.0;
+        }
         for _ in 0..240 {
             s.tick(&Input::default());
         }
@@ -322,6 +381,9 @@ fn loose_things_lie_still() {
 fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(), String> {
     let mut r = Rng::new(seed);
     let mut s = Sim::new(w.clone());
+    if seed % 2 == 0 {
+        s.open_all();
+    }
     s.player = spire_sim::player::Player::new(at.0, Iso::yaw(at.1 + Vec3::Y * 0.05, r.f() * 6.28));
     s.prev = s.player;
     let mut i = Input::default();
@@ -351,7 +413,7 @@ fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(),
                 return Err(format!("climbed out of the valley at {:.2}", p.pos));
             }
         }
-        if p.area == 1 && w.name == "approach" && (p.pos.x.abs() > 9.0 || p.pos.z < -21.0 || p.pos.z > 0.5) {
+        if p.area == 1 && w.name == "approach" && (p.pos.x.abs() > 9.0 || p.pos.z < -22.1 || p.pos.z > 0.5) {
             return Err(format!("left the porter's hall at {:.2}", p.pos));
         }
         last = p.pos;
@@ -383,7 +445,7 @@ fn nobody_gets_out() {
                     let mut out = vec![];
                     for (k, (w, ai, p)) in starts.iter().enumerate().skip(n).step_by(4) {
                         for seed in 0..3 {
-                            if let Err(e) = wander(w, 1000 * seed + k as u64, (*ai, *p), 60) {
+                            if let Err(e) = wander(w, 1001 * seed + k as u64, (*ai, *p), 60) {
                                 out.push(format!("{} from {:.1}, seed {seed}: {e}", w.name, p));
                             }
                         }

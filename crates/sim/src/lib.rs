@@ -12,6 +12,7 @@ pub mod rng;
 pub mod sdf;
 pub mod sim;
 pub mod words;
+pub mod works;
 pub mod world;
 
 pub use glam;

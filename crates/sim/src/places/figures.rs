@@ -7,6 +7,17 @@ use crate::sdf::*;
 use glam::{Affine3A, Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+/// Cloth hanging in `n` rounded folds with sharp valleys between them, as a
+/// carver cuts it. 0 in the valleys, 1 on the crowns. `a` goes once round.
+fn pleats(a: f32, y: f32, n: f32, seed: f32) -> f32 {
+    let w = a + 0.20 * (a * 2.0 + seed).sin() + 0.09 * (a * 5.0 + seed * 2.3 + y * 0.5).sin();
+    let t = w * n / TAU + 0.16 * (y * 0.9 + seed).sin();
+    let c = 2.0 * (t - t.floor()) - 1.0;
+    // No two folds are equally deep.
+    let deep = 0.62 + 0.38 * (t.floor().rem_euclid(n) * 2.4 + seed).sin();
+    (1.0 - 0.97 * c * c).sqrt() * deep
+}
+
 /// A standing hooded figure ten units tall, feet at the origin, facing +z.
 /// Hands meet in front at about half its height. Built once, used at any size.
 pub fn hooded(cell: f32) -> Mesh {
@@ -25,12 +36,24 @@ pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
     let f = move |p: Vec3| {
         let a = p.x.atan2(p.z);
         let low = smooth(7.0, 0.2, p.y);
-        let folds = ((a * 8.0 + (p.y * 0.30).sin() * 0.9).sin() * 0.15 + (a * 15.0 - p.y * 0.25).sin() * 0.06) * (0.35 + 0.65 * low);
+        let folds = pleats(a, p.y * 0.5, 15.0, 1.7) * (0.05 + 0.27 * low) + pleats(a, p.y * 0.7, 31.0, 4.1) * 0.07 * smooth(4.5, 0.0, p.y) - 0.10 * low;
         let mut d = robe(p, 0.0, 7.6, v2(2.05, 1.75), v2(1.20, 0.80)) - folds;
+        // A bordered hem.
+        d -= 0.045 * smooth(0.06, 0.0, (p.y - 0.42).abs() - 0.20);
+        // A stole down the front, with a tassel at each end.
+        for s in [-1.0f32, 1.0] {
+            let front = robe(p, 0.0, 7.6, v2(2.05, 1.75), v2(1.20, 0.80)) - 0.235 * (0.45 + 0.55 * low);
+            let edge = (p.x - s * 0.36).abs() - 0.225 + 0.02 * (p.y * 0.9).sin();
+            let rib = 0.03 * smooth(0.03, 0.0, (edge + 0.07).abs() - 0.012);
+            let cut = 0.03 * smooth(0.02, 0.0, ((p.y * 0.9).fract() - 0.5).abs() - 0.06) * smooth(-0.09, -0.14, edge);
+            let strip = smax(smax(front - rib - cut, edge, 0.03), (1.05 - p.y).max(p.y - 5.0), 0.03).max(-p.z);
+            let fringe = smax(front - 0.03 * (p.x * 62.0).sin(), edge, 0.02).max((0.72 - p.y).max(p.y - 1.06)).max(-p.z);
+            d = d.min(strip).min(fringe);
+        }
         // Sleeves, meeting in front and hanging open.
         for s in [-1.0f32, 1.0] {
             let (el, ha) = (v3(s * 1.52, 5.25, 0.55), v3(s * 0.34, 5.50, 1.82));
-            let crease = (p.x * s * 5.0 + p.y * 3.0).sin() * 0.04;
+            let crease = -pleats(p.x * s * 1.6 + p.y * 1.1 + p.z * 0.6, p.y, 6.0, 2.0) * 0.10 + 0.05;
             let sleeve = limb(p, v3(s * 1.35, 6.4, 0.1), el, 0.55, 0.55).min(limb(p, el, ha, 0.55, 0.50));
             let hang = limb(p, v3(s * 0.88, 5.05, 1.25), v3(s * 1.02, 2.75, 1.22), 0.44, 0.10);
             d = smin(d, smin(sleeve, hang, 0.35) + crease, 0.16);
@@ -38,14 +61,16 @@ pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
         d = d.min(limb(p, v3(0.0, 4.95, 2.12), v3(0.0, 5.85, 2.12), 0.36, 0.33) + (p.y * 13.0).sin() * 0.035);
         // A mantle over the shoulders, its hem standing clear of the robe.
         let hem = 5.75 + 0.10 * (a * 5.0).cos();
-        let cape = robe(p, hem, 8.15, v2(1.98, 1.42), v2(0.72, 0.62)) - (a * 11.0).sin() * 0.055 * smooth(8.0, 6.0, p.y);
+        let fall = smooth(8.0, 6.0, p.y);
+        let trim = 0.035 * smooth(0.04, 0.0, (p.y - hem - 0.22).abs() - 0.07);
+        let cape = robe(p, hem, 8.15, v2(1.94, 1.38), v2(0.72, 0.62)) - (pleats(a, p.y, 19.0, 3.3) * 0.13 - 0.03) * fall - trim;
         d = smin(d, cape, 0.06);
         // Cowl and hood, drawn up to a point.
         d = smin(d, ellipsoid(p, v3(0.0, 7.72, 0.16), v3(1.12, 0.40, 1.02)), 0.22);
         let q = tip * (p - v3(0.0, 8.45, 0.05));
         let mut hood = limb(q, v3(0.0, -0.25, 0.05), v3(0.0, 0.62, 0.02), 1.00, 0.70);
         hood = smin(hood, limb(q, v3(0.0, 0.85, -0.05), v3(0.0, 1.95, -0.40), 0.50, 0.05), 0.55);
-        hood += (q.y * 2.6 + q.z * 2.0).sin() * 0.025;
+        hood += (q.y * 2.6 + q.z * 2.0).sin() * 0.025 - 0.045 * (0.5 + 0.5 * (q.y * 5.0 - q.z * 6.0 + (q.x * 2.0).sin()).sin()).powi(3);
         d = smin(d, hood, 0.18);
         d = smax(d, -hollow(p), 0.10);
         d += noise3(p * 3.1) * 0.018;
@@ -86,7 +111,7 @@ pub fn ball(g: &mut Geo, seg: usize) {
 pub fn kneeler(bow: f32, seed: f32, robe_tint: [f32; 3]) -> Mesh {
     let f = move |p: Vec3| {
         let a = p.x.atan2(p.z + 0.1);
-        let fold = (a * 8.0 + seed + p.y * 5.0).sin() * 0.012 * smooth(0.75, 0.05, p.y);
+        let fold = (pleats(a, p.y * 3.0, 13.0, seed) * 0.034 - 0.012) * smooth(0.80, 0.02, p.y) + pleats(p.y * 5.0 + a * 0.8, a * 2.0, 7.0, seed) * 0.007;
         let lean = |y: f32| 0.02 + bow * 0.16 * y;
         let mut d = ellipsoid(p, v3(0.0, 0.15, -0.10), v3(0.31, 0.24, 0.44)) - fold;
         d = smin(d, limb(p, v3(0.0, 0.25, -0.06), v3(0.0, 0.74, lean(0.74)), 0.235, 0.165) - fold, 0.12);
@@ -96,7 +121,6 @@ pub fn kneeler(bow: f32, seed: f32, robe_tint: [f32; 3]) -> Mesh {
             d = smin(d, limb(p, sh, el, 0.075, 0.075).min(limb(p, el, ha, 0.072, 0.060)), 0.05);
             d = smin(d, limb(p, ha + v3(0.0, -0.02, -0.03), ha + v3(s * 0.05, -0.17, -0.08), 0.055, 0.025), 0.05);
         }
-        d = d.min(ellipsoid(p, v3(0.0, 0.655, 0.30 + lean(0.6)), v3(0.032, 0.062, 0.035)));
         let c = v3(0.0, 0.93, 0.03 + lean(0.93));
         let q = Quat::from_rotation_x(0.15 + bow * 0.8).inverse() * (p - c);
         let mut hood = ellipsoid(q, Vec3::ZERO, v3(0.125, 0.155, 0.145));
@@ -109,9 +133,31 @@ pub fn kneeler(bow: f32, seed: f32, robe_tint: [f32; 3]) -> Mesh {
     let mut g = Geo::default();
     g.uv_scale = 0.6;
     g.mat(Mat::Cloth, robe_tint);
-    sculpt_into(&mut g, v3(-0.42, -0.07, -0.62), v3(0.42, 1.20, 0.66), 0.024, &f);
+    sculpt_into(&mut g, v3(-0.42, -0.07, -0.62), v3(0.42, 1.20, 0.66), 0.0175, &f);
+    hands(&mut g, v3(0.0, 0.655, 0.315 + bow * 0.16 * 0.6));
     face(&mut g, v3(0.0, 0.915, 0.075 + 0.02 + bow * 0.16 * 0.93), 0.15 + bow * 0.8, 0.072, [0.42, 0.32, 0.26]);
     g.mesh
+}
+
+/// Two hands pressed together, fingers up.
+fn hands(g: &mut Geo, at: Vec3) {
+    let f = |p: Vec3| {
+        let mut d = f32::MAX;
+        for s in [-1.0f32, 1.0] {
+            d = d.min(boxd(p, v3(s * 0.011, -0.018, 0.0), v3(0.0095, 0.036, 0.034), 0.008));
+            for i in 0..4 {
+                let z = -0.024 + 0.0162 * i as f32;
+                let l = [0.040, 0.054, 0.058, 0.048][i];
+                d = smin(d, limb(p, v3(s * 0.010, 0.012, z), v3(s * 0.0085, 0.018 + l, z * 0.8), 0.0085, 0.0062), 0.004);
+            }
+            d = smin(d, limb(p, v3(s * 0.013, -0.02, -0.03), v3(s * 0.008, 0.025, -0.046), 0.010, 0.007), 0.006);
+        }
+        d
+    };
+    let (m, t) = (g.mat, g.tint);
+    g.mat(Mat::Wax, [0.42, 0.32, 0.26]);
+    g.place(at, Quat::from_rotation_x(0.22), |g| sculpt_into(g, v3(-0.035, -0.07, -0.07), v3(0.035, 0.10, 0.05), 0.0052, &f));
+    g.mat(m, t);
 }
 
 /// A shadowed face just inside a hood.
@@ -135,7 +181,7 @@ fn face(g: &mut Geo, at: Vec3, tip: f32, r: f32, skin: [f32; 3]) {
 pub fn stander(seed: f32, coat: [f32; 3], ash: [f32; 3], arms: f32) -> Mesh {
     let f = move |p: Vec3| {
         let a = p.x.atan2(p.z);
-        let fold = ((a * 7.0 + seed + p.y * 2.0).sin() * 0.014 + (a * 13.0 - p.y * 3.0).sin() * 0.006) * smooth(1.3, 0.2, p.y);
+        let fold = (pleats(a, p.y * 1.7, 12.0, seed) * 0.036 - 0.010) * smooth(1.35, 0.1, p.y) + pleats(p.y * 4.0 + a, a * 2.0, 8.0, seed) * 0.005;
         let mut d = robe(p, 0.06, 1.42, v2(0.27, 0.23), v2(0.205, 0.135)) - fold;
         d = smin(d, ellipsoid(p, v3(0.0, 1.36, -0.01), v3(0.245, 0.11, 0.145)), 0.10);
         for s in [-1.0f32, 1.0] {
@@ -156,7 +202,7 @@ pub fn stander(seed: f32, coat: [f32; 3], ash: [f32; 3], arms: f32) -> Mesh {
     let mut g = Geo::default();
     g.uv_scale = 0.6;
     g.mat(Mat::Cloth, coat);
-    sculpt_into(&mut g, v3(-0.40, -0.03, -0.36), v3(0.40, 1.82, 0.40), 0.026, &f);
+    sculpt_into(&mut g, v3(-0.40, -0.03, -0.36), v3(0.40, 1.82, 0.40), 0.019, &f);
     // Ash rubbed into the shoulders and the brow.
     for v in &mut g.mesh.verts {
         let k = smooth(0.95, 1.5, v.pos[1]) * (0.55 + 0.45 * noise3(v.p() * 11.0)).clamp(0.0, 1.0);
@@ -171,7 +217,7 @@ pub fn stander(seed: f32, coat: [f32; 3], ash: [f32; 3], arms: f32) -> Mesh {
 /// Someone sitting on something 0.44 m high, facing +z.
 pub fn sitter(coat: [f32; 3], ash: [f32; 3]) -> Mesh {
     let f = move |p: Vec3| {
-        let fold = (p.x * 26.0 + p.y * 9.0).sin() * 0.007;
+        let fold = pleats(p.x * 9.0 + p.y * 4.0 - p.z * 5.0, p.z * 4.0, 5.0, 1.0) * 0.014 - 0.005;
         let mut d = ellipsoid(p, v3(0.0, 0.52, -0.04), v3(0.23, 0.14, 0.22));
         d = smin(d, limb(p, v3(0.0, 0.55, -0.05), v3(0.0, 0.98, 0.04), 0.20, 0.155), 0.10);
         for s in [-1.0f32, 1.0] {
@@ -191,7 +237,7 @@ pub fn sitter(coat: [f32; 3], ash: [f32; 3]) -> Mesh {
     let mut g = Geo::default();
     g.uv_scale = 0.6;
     g.mat(Mat::Cloth, coat);
-    sculpt_into(&mut g, v3(-0.40, -0.03, -0.34), v3(0.40, 1.46, 0.66), 0.026, &f);
+    sculpt_into(&mut g, v3(-0.40, -0.03, -0.34), v3(0.40, 1.46, 0.66), 0.019, &f);
     for v in &mut g.mesh.verts {
         let k = smooth(0.75, 1.15, v.pos[1]) * (0.5 + 0.5 * noise3(v.p() * 11.0)).clamp(0.0, 1.0);
         for c in 0..3 {

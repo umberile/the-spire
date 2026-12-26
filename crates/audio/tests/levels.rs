@@ -50,7 +50,7 @@ fn every_cue_is_heard_and_then_stops() {
                     let mut m = Mixer::new(RATE);
                     m.send(Msg::Scene(quiet()));
                     run(&mut m, 0.5);
-                    m.send(Msg::Play(if matches!(c, Cue::Bell(_)) { Cue::Bell(196.0) } else { c }, At::HERE));
+                    m.send(Msg::Play(match c { Cue::Bell(_) => Cue::Bell(196.0), Cue::Chime(_) => Cue::Chime(440.0), c => c }, At::HERE));
                     // The faint ring swells slowly.
                     let on = run(&mut m, 4.0);
                     assert!(db(peak(&on)) > -32.0, "{c:?} only reaches {:.0} dB", db(peak(&on)));
@@ -78,6 +78,11 @@ fn the_balance_is_right() {
     println!("wind {wind:.0} dB, fire {fire:.0} dB, stillness {still:.0} dB");
     assert!((-38.0..-22.0).contains(&wind), "wind at {wind:.0} dB");
     assert!((-42.0..-22.0).contains(&fire), "fire at {fire:.0} dB");
+    let (stone, chain, engine) = (level(Scene { grind: 1.0, ..quiet() }), level(Scene { chain: 1.0, ..quiet() }), level(Scene { engine: 1.0, ..quiet() }));
+    println!("stone {stone:.0} dB, chain {chain:.0} dB, engine {engine:.0} dB");
+    for (n, v) in [("stone", stone), ("chain", chain), ("engine", engine)] {
+        assert!((-40.0..-18.0).contains(&v), "{n} at {v:.0} dB");
+    }
     assert!(still < -80.0, "silence is not silent: {still:.0} dB");
 }
 
@@ -89,7 +94,7 @@ fn a_crowd_of_sounds_never_clips_or_blows_up() {
     let mut top = 0.0f32;
     for i in 0..600 {
         let c = cues[i % cues.len()];
-        let c = if matches!(c, Cue::Bell(_)) { Cue::Bell(150.0 + i as f32) } else { c };
+        let c = match c { Cue::Bell(_) => Cue::Bell(150.0 + i as f32), Cue::Chime(_) => Cue::Chime(400.0 + i as f32), c => c };
         m.send(Msg::Play(c, At { gain: 1.0, pan: (i as f32).sin(), dull: 0.0 }));
         let x = run(&mut m, 0.02);
         assert!(x.iter().all(|v| v.is_finite()));

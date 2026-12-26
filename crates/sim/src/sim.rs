@@ -5,6 +5,7 @@ use crate::body::{self, Body};
 use crate::geo::Mat;
 use crate::level::*;
 use crate::player::{Input, Player};
+use crate::works::{self, Beam, Moving, Pulse, Shape, Wisp, HEAVY, PART};
 use crate::world::World;
 use glam::{Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +32,27 @@ pub enum Event {
     Found(&'static str),
     Checkpoint,
     Finished,
+    /// A part of the place begins to move, or comes to rest.
+    Starts { area: usize, pos: Vec3, noise: Noise },
+    Stops { area: usize, pos: Vec3, noise: Noise },
+    /// Something has caught for good.
+    Latch { area: usize, pos: Vec3 },
+    Snuffed { area: usize, pos: Vec3 },
+    /// Words from long ago.
+    Echo { area: usize, pos: Vec3, text: &'static str },
+    /// A tuned thing gives its note.
+    Chime { area: usize, pos: Vec3, note: f32 },
+    /// Force takes hold, pushes, or finds nothing there.
+    Grip,
+    Shove,
+    Fizzle,
+    Sang,
+    Sensed,
+    Wisp,
+    Chose(Art),
+    Sat,
+    Think(&'static str),
+    Learned(Art),
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -39,6 +61,9 @@ pub struct Wick {
     pub heat: f32,
     /// Seconds since it caught, for the flare as it takes.
     pub age: f32,
+    /// Burnt up. Nothing left to light.
+    #[serde(default)]
+    pub spent: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +89,12 @@ pub enum Focus {
     Kindle(usize),
     /// An unlit wick and nothing to light it with.
     Cold(usize),
+    /// A lit lamp that fingers can put out.
+    Snuff(usize),
+    /// A loose thing too heavy for arms.
+    Heavy(usize),
+    /// A part that turns when pushed.
+    Turn(usize),
 }
 
 pub struct Sim {
@@ -77,6 +108,30 @@ pub struct Sim {
     pub embers: Vec<Ember>,
     /// What is carried, and the move from the traveller's place to its own.
     pub held: Option<(usize, Iso)>,
+    /// Held by force, this far off, and not in the hands.
+    pub mind: Option<f32>,
+    pub parts: Vec<Moving>,
+    pub poses: Vec<Iso>,
+    pub prev_poses: Vec<Iso>,
+    pub shapes: Vec<Shape>,
+    /// Kilograms felt by each plate.
+    pub loads: Vec<f32>,
+    pub beams: Vec<Beam>,
+    /// How far open each eye is.
+    pub gaze: Vec<f32>,
+    pub wisp: Option<Wisp>,
+    pub pulses: Vec<Pulse>,
+    /// Seconds since things nearby were asked what they answer to.
+    pub sensed: Option<f32>,
+    /// Sung writing on show: place and number, and for how long so far.
+    pub shown: BTreeMap<(usize, usize), f32>,
+    /// An echo, its next line, and the wait before it.
+    pub speaking: Option<(usize, usize, f32)>,
+    pub chosen: Option<Art>,
+    /// Sitting in a circle, and for how long.
+    pub rapt: Option<(usize, f32)>,
+    /// What Manus would take hold of now.
+    pub aimed: works::Aim,
     pub flags: BTreeSet<String>,
     pub journal: Vec<String>,
     pub talk: BTreeMap<String, usize>,
@@ -98,6 +153,12 @@ pub struct Saved {
     pub journal: Vec<String>,
     pub talk: BTreeMap<String, usize>,
     pub time: f64,
+    #[serde(default)]
+    pub parts: BTreeMap<String, Moving>,
+    #[serde(default)]
+    pub spent: BTreeSet<String>,
+    #[serde(default)]
+    pub chosen: Option<Art>,
 }
 
 impl Sim {
@@ -112,11 +173,29 @@ impl Sim {
                 rot: d.pose.q,
                 vel: Vec3::ZERO,
                 spin: Vec3::ZERO,
-                still: 0.0,
+                // Put where they rest, and left there until something touches them.
+                still: 0.5,
             })
             .collect();
-        let wicks = world.wicks.iter().map(|d| Wick { lit: d.lit, heat: 0.0, age: 10.0 }).collect();
-        Sim {
+        let wicks = world.wicks.iter().map(|d| Wick { lit: d.lit, heat: 0.0, age: 10.0, spent: false }).collect();
+        let poses: Vec<Iso> = world.parts.iter().map(|p| p.pose_at(0.0)).collect();
+        let mut sim = Sim {
+            mind: None,
+            parts: vec![Moving::default(); world.parts.len()],
+            prev_poses: poses.clone(),
+            poses,
+            shapes: works::shapes(&world),
+            loads: vec![0.0; world.plates.len()],
+            beams: vec![],
+            gaze: vec![0.0; world.eyes.len()],
+            wisp: None,
+            pulses: vec![],
+            sensed: None,
+            shown: BTreeMap::new(),
+            speaking: None,
+            chosen: world.known.first().copied(),
+            rapt: None,
+            aimed: works::Aim::Nothing,
             player,
             prev: player,
             prev_bodies: bodies.clone(),
@@ -125,7 +204,7 @@ impl Sim {
             swings: vec![Swing::default(); world.nodes.len()],
             embers: vec![],
             held: None,
-            flags: BTreeSet::new(),
+            flags: world.known.iter().map(|a| a.flag().to_string()).collect(),
             journal: vec![],
             talk: BTreeMap::new(),
             time: 0.0,
@@ -134,21 +213,26 @@ impl Sim {
             last: Input::default(),
             touched: 0.0,
             world,
+        };
+        for k in 0..sim.parts.len() {
+            sim.reshape(k);
         }
+        sim
     }
 
     pub fn wick_pos(&self, i: usize) -> (usize, Vec3) {
         let d = &self.world.wicks[i];
-        match d.body {
-            Some(b) => (self.bodies[b].area, self.bodies[b].iso().point(d.pos)),
-            None => (d.area, d.pos),
+        match (d.body, d.part) {
+            (Some(b), _) => (self.bodies[b].area, self.bodies[b].iso().point(d.pos)),
+            (_, Some(p)) => (d.area, self.poses[p].point(d.pos)),
+            _ => (d.area, d.pos),
         }
     }
 
     /// Any heat, from any source, offered to whatever can burn nearby.
     pub fn warm(&mut self, area: usize, at: Vec3, reach: f32, amount: f32, except: Option<usize>) {
         for i in 0..self.wicks.len() {
-            if self.wicks[i].lit || Some(i) == except {
+            if self.wicks[i].lit || self.wicks[i].spent || Some(i) == except {
                 continue;
             }
             let (a, p) = self.wick_pos(i);
@@ -161,6 +245,24 @@ impl Sim {
                 self.wicks[i].lit = true;
                 self.wicks[i].age = 0.0;
                 self.events.push(Event::Lit { area: a, pos: p });
+            }
+        }
+        for k in 0..self.parts.len() {
+            let p = &self.world.parts[k];
+            let Motion::Burn { half } = p.motion else { continue };
+            if p.area != area || self.parts[k].lit {
+                continue;
+            }
+            let l = p.pose.inv().point(at);
+            let on = l.truncate().clamp(-half, half);
+            if l.distance(on.extend(0.0)) > reach {
+                continue;
+            }
+            let m = &mut self.parts[k];
+            m.heat += amount;
+            if m.heat >= 1.0 {
+                (m.lit, m.at) = (true, on);
+                self.events.push(Event::Lit { area, pos: at });
             }
         }
     }
@@ -176,14 +278,15 @@ impl Sim {
         let p = &self.player;
         let (eye, dir) = (p.eye(), p.look());
         let far = 4.5;
-        let hit = w.ray(p.area, eye, dir, far);
+        let hit = self.cast(p.area, eye, dir, far, false);
         let end = hit.map_or(far, |h| h.dist);
-        // Everything is judged in the place the gaze ends up in.
+        // Things are judged in the place the gaze ends up in, but what is written
+        // for a doorway may belong to this side of it.
         let path = w.trace(p.area, eye, eye + dir * end.max(0.01));
         let from = path.via.point(eye);
         let d2 = path.via.dir(dir);
-        let mut best: Option<(f32, Focus, Vec3)> = None;
-        let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| {
+        let mut best: Option<(f32, Focus, Vec3, Iso)> = None;
+        let mut offer_by = |(from, d2, via): (Vec3, Vec3, Iso), f: Focus, at: Vec3, size: f32, reach: f32| {
             let to = at - from;
             let along = to.dot(d2);
             if along < 0.0 || to.length() > reach + size {
@@ -199,18 +302,37 @@ impl Sim {
             }
             let score = miss / size + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
-                best = Some((score, f, at));
+                best = Some((score, f, at, via));
             }
         };
+        let there = |f: &str, u: &str| (f.is_empty() || self.flags.contains(f)) && (u.is_empty() || !self.flags.contains(u));
+        if path.area != p.area {
+            for (i, t) in w.areas[p.area].interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
+                offer_by((eye, dir, Iso::ID), Focus::Thing(i), t.pos, t.size, t.reach);
+            }
+        }
+        let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| offer_by((from, d2, path.via), f, at, size, reach);
         let a = &w.areas[path.area];
-        for (i, t) in a.interacts.iter().enumerate() {
+        for (i, t) in a.interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
             offer(Focus::Thing(i), t.pos, t.size, t.reach);
+        }
+        if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.dist < 2.4) {
+            let k = (h.body & !PART) as usize;
+            if w.parts[k].by == Drive::Hand {
+                offer(Focus::Turn(k), h.pos, 0.25, 2.6);
+            }
         }
         let flame = self.holding_flame();
         for i in 0..self.wicks.len() {
             let (ar, at) = self.wick_pos(i);
             let mine = w.wicks[i].body.is_some() && w.wicks[i].body == self.held.map(|h| h.0);
-            if ar != path.area || self.wicks[i].lit || mine {
+            if ar != path.area || self.wicks[i].spent || mine {
+                continue;
+            }
+            if self.wicks[i].lit {
+                if w.wicks[i].fuel == Fuel::Lamp && self.held.is_none() {
+                    offer(Focus::Snuff(i), at, 0.18, 2.3);
+                }
                 continue;
             }
             if flame.is_some() {
@@ -223,14 +345,16 @@ impl Sim {
             for (i, b) in self.bodies.iter().enumerate() {
                 if b.area == path.area {
                     let h = w.bodies[i].half;
-                    offer(Focus::Lift(i), b.pos, h.max_element().max(0.14), 2.5);
+                    let what = if w.bodies[i].mass > HEAVY { Focus::Heavy(i) } else { Focus::Lift(i) };
+                    offer(what, b.pos, h.max_element().max(0.14), 2.5);
                 }
             }
         }
-        best.map(|(_, f, at)| (f, at, path.via))
+        best.map(|(_, f, at, via)| (f, at, via))
     }
 
     fn drop_held(&mut self, push: Vec3) {
+        self.mind = None;
         if let Some((b, via)) = self.held.take() {
             self.bodies[b].vel = self.bodies[b].vel * 0.35 + via.dir(push);
             self.bodies[b].still = 0.0;
@@ -239,10 +363,7 @@ impl Sim {
 
     /// Is there a flame close enough to read by?
     pub fn lit_near(&self, area: usize, at: Vec3, reach: f32) -> bool {
-        (0..self.wicks.len()).any(|i| {
-            let (a, p) = self.wick_pos(i);
-            self.wicks[i].lit && a == area && p.distance(at) < reach
-        })
+        self.light_at(area, at, reach)
     }
 
     fn say(&mut self, s: &'static str) {
@@ -274,7 +395,20 @@ impl Sim {
                 self.bodies[i].still = 0.0;
                 self.events.push(Event::PickedUp);
             }
-            Some((Focus::Cold(_), _, _)) => self.say("Cold. It wants a flame brought to it."),
+            Some((Focus::Cold(i), _, _)) => self.say(match self.world.wicks[i].fuel {
+                Fuel::Cord => "Tarred cord. It would burn the whole of its length, if something started it.",
+                _ => "Cold. It wants a flame brought to it.",
+            }),
+            Some((Focus::Snuff(i), at, _)) => {
+                self.wicks[i].lit = false;
+                self.wicks[i].heat = 0.0;
+                self.events.push(Event::Snuffed { area: self.world.wicks[i].area, pos: at });
+            }
+            Some((Focus::Heavy(_), _, _)) => self.say("You get your arms round it, and it stays exactly where it is."),
+            Some((Focus::Turn(k), at, via)) => {
+                let d = via.dir(self.player.look());
+                self.turn_part(k, at, d);
+            }
             Some((Focus::Thing(i), _, via)) => {
                 let area = self.world.trace_area(&self.player, &via);
                 let t = self.world.areas[area].interacts[i].clone();
@@ -302,6 +436,10 @@ impl Sim {
                         self.events.push(Event::Bell { area: n.area, pos: n.pose.p, note });
                         self.flags.insert(format!("rang:{}", t.id));
                     }
+                    Verb::Set(flag) => {
+                        self.flags.insert(flag.to_string());
+                    }
+                    Verb::Sit(id) => self.sit(id),
                     Verb::Finish(doc) => {
                         self.note(doc);
                         self.events.push(Event::Read(doc));
@@ -313,11 +451,30 @@ impl Sim {
         }
     }
 
+    /// Everything remembered from before a threshold comes along.
+    pub(crate) fn came_through(&mut self, xf: Iso) {
+        let area = self.player.area;
+        self.prev.transform(&xf, area);
+        self.prev.yaw = self.player.yaw;
+        if let Some(h) = &mut self.held {
+            h.1 = xf.inv().then(&h.1);
+        }
+        if let Some(l) = self.wisp.as_mut().filter(|l| l.away.is_none()) {
+            (l.area, l.pos, l.vel) = (area, xf.point(l.pos), xf.dir(l.vel));
+        }
+        self.events.push(Event::Crossed);
+    }
+
     pub fn tick(&mut self, inp: &Input) {
+        // Nobody walks off in the middle of a thought.
+        let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
+        let inp = if self.rapt.is_some() { &quiet } else { inp };
         let w = self.world.clone();
         self.time += DT as f64;
         self.prev = self.player;
         self.prev_bodies.copy_from_slice(&self.bodies);
+
+        self.move_parts();
 
         // Movable things are solid to the traveller, except the one in hand.
         let mut extra = vec![];
@@ -329,8 +486,13 @@ impl Sim {
                 b.tris(w.bodies[i].half, i as u32, w.bodies[i].sound as u8, &mut extra);
             }
         }
+        let r = Vec3::splat(2.6 + self.player.vel.length() * DT);
+        self.parts_near(self.player.area, self.player.pos + self.player.up() * 0.9 - r, self.player.pos + self.player.up() * 0.9 + r, &mut extra);
         let m = self.player.tick(&w, inp, &extra, DT);
         for (b, d) in m.pushed {
+            if b & PART != 0 {
+                continue;
+            }
             let k = (22.0 / w.bodies[b as usize].mass).min(2.0);
             let b = &mut self.bodies[b as usize];
             if b.vel.dot(d) < 0.8 {
@@ -353,14 +515,7 @@ impl Sim {
             self.events.push(Event::Step { mat, loud });
         }
         if let Some(xf) = m.crossed {
-            // Everything remembered from before the threshold comes along.
-            let area = self.player.area;
-            self.prev.transform(&xf, area);
-            self.prev.yaw = self.player.yaw;
-            if let Some(h) = &mut self.held {
-                h.1 = xf.inv().then(&h.1);
-            }
-            self.events.push(Event::Crossed);
+            self.came_through(xf);
         }
 
         // Carrying.
@@ -375,11 +530,15 @@ impl Sim {
             if self.touched > 0.0 {
                 off = Vec3::new(0.05, -0.1, -reach - 0.35);
             }
+            if let Some(far) = self.mind {
+                off = Vec3::new(0.0, 0.0, -far);
+            }
             let to = p.eye() + rot * off;
             let level = p.frame * Quat::from_rotation_y(p.yaw);
             let body = &self.bodies[b];
             let here = via.point(to);
-            if body.pos.distance(here) > 1.9 {
+            let slack = if self.mind.is_some() { 5.0 } else { 1.9 };
+            if body.pos.distance(here) > slack {
                 self.drop_held(Vec3::ZERO);
                 self.events.push(Event::PutDown);
             } else {
@@ -390,7 +549,9 @@ impl Sim {
 
         let before: Vec<usize> = self.bodies.iter().map(|b| b.area).collect();
         let old: Vec<Iso> = self.bodies.iter().map(|b| b.iso()).collect();
-        let knocks = body::step(&w, &mut self.bodies, drive, DT);
+        let shapes = std::mem::take(&mut self.shapes);
+        let knocks = body::step(&w, &mut self.bodies, drive, DT, &|a, lo, hi, out| works::parts_near(&w, &shapes, a, lo, hi, out));
+        self.shapes = shapes;
         for i in 0..self.bodies.len() {
             let b = self.bodies[i];
             // A jump further than any speed allows means it used a doorway.
@@ -429,6 +590,7 @@ impl Sim {
                 self.prev_bodies[i] = self.bodies[i];
                 if self.held.is_some_and(|h| h.0 == i) {
                     self.held = None;
+                    self.mind = None;
                 }
                 self.say("It has gone back to where it was. Things do, here.");
             }
@@ -450,27 +612,64 @@ impl Sim {
             if self.wicks[i].lit {
                 self.wicks[i].age += DT;
                 let (a, p) = self.wick_pos(i);
-                self.warm(a, p, w.wicks[i].fuel.reach(), DT * 2.5, Some(i));
+                let f = w.wicks[i].fuel;
+                self.warm(a, p, f.reach(), DT * f.eager(), Some(i));
+                if self.wicks[i].age > f.life() {
+                    (self.wicks[i].lit, self.wicks[i].spent) = (false, true);
+                }
             } else {
                 self.wicks[i].heat = (self.wicks[i].heat - DT * 0.4).max(0.0);
             }
         }
-        for v in &w.vigils {
-            if !self.flags.contains(v.flag)
-                && v.wicks.iter().all(|id| w.wicks.iter().zip(&self.wicks).any(|(d, s)| d.id == *id && s.lit))
-            {
-                self.flags.insert(v.flag.into());
-                self.events.push(Event::Say(v.text));
-                self.events.push(Event::Checkpoint);
+        // Burning cloth sets light to what is near its edge.
+        for k in 0..w.parts.len() {
+            let (p, m) = (&w.parts[k], self.parts[k]);
+            if let (Motion::Burn { half }, true) = (p.motion, m.lit && m.x < 1.0) {
+                let r = m.x * works::far_corner(half, m.at);
+                let a = (self.time * 7.3 + k as f64) as f32;
+                let q = m.at + glam::Vec2::from_angle(a) * r;
+                if q.abs().cmple(half).all() {
+                    self.warm(p.area, p.pose.point(q.extend(0.0)), 0.6, 0.35, None);
+                }
             }
         }
+        for v in &w.rules {
+            let lit = |id: &str| w.wicks.iter().zip(&self.wicks).any(|(d, s)| d.id == id && s.lit);
+            let so = v.when.iter().all(|c| match *c {
+                When::Lit(id) => lit(id),
+                When::Out(id) => !lit(id),
+                When::Flag(f) => self.flags.contains(f),
+                When::Not(f) => !self.flags.contains(f),
+                When::Read(d) => self.journal.iter().any(|j| j == d),
+                When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
+                When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
+            });
+            if so {
+                if self.flags.insert(v.flag.into()) {
+                    if !v.text.is_empty() {
+                        self.events.push(Event::Say(v.text));
+                    }
+                    if v.keeps {
+                        self.events.push(Event::Checkpoint);
+                    }
+                }
+            } else if !v.keeps {
+                self.flags.remove(v.flag);
+            }
+        }
+        self.weigh();
+        self.shine();
+        self.resound();
+        self.tend_wisp();
+        self.dream();
+        self.sensed = self.sensed.map(|t| t + DT).filter(|t| *t < 6.0);
         let mut embers = std::mem::take(&mut self.embers);
         embers.retain_mut(|e| {
             e.life -= DT;
             e.vel += Vec3::NEG_Y * 0.9 * DT;
             let step = e.vel * DT;
             let l = step.length();
-            if let Some(h) = w.ray(e.area, e.pos, step / l, l + 0.05) {
+            if let Some(h) = self.cast(e.area, e.pos, step / l, l + 0.05, true) {
                 self.warm(h.area, h.pos, 0.55, 2.4, None);
                 return false;
             }
@@ -515,12 +714,52 @@ impl Sim {
         if inp.use_ && !self.last.use_ {
             self.act();
         }
-        if inp.throw && !self.last.throw && self.held.is_some() {
+        // Which discipline, and how far off a held thing hangs.
+        let mine: Vec<Art> = Art::ALL.into_iter().filter(|a| self.knows(*a)).collect();
+        if let (Some(far), true) = (self.mind, inp.wheel != 0) {
+            let near = 1.3 + self.held.map_or(0.3, |h| w.bodies[h.0].half.max_element()) * 1.5;
+            self.mind = Some((far + inp.wheel as f32 * 0.5).clamp(near, works::REACH - 3.0));
+        } else if !mine.is_empty() {
+            let at = mine.iter().position(|a| Some(*a) == self.chosen).unwrap_or(0) as i32;
+            let to = match inp.pick {
+                0 => mine[(at - inp.wheel as i32).rem_euclid(mine.len() as i32) as usize],
+                k => Art::ALL.into_iter().nth(k as usize - 1).filter(|a| self.knows(*a)).unwrap_or(mine[at as usize]),
+            };
+            if self.chosen != Some(to) {
+                self.chosen = Some(to);
+                self.events.push(Event::Chose(to));
+            }
+        }
+        self.aimed = if self.chosen == Some(Art::Manus) && self.held.is_none() { self.aim().0 } else { works::Aim::Nothing };
+        let cast = inp.cast && !self.last.cast && self.rapt.is_none();
+        let other = inp.throw && !self.last.throw && self.rapt.is_none();
+        if other && self.held.is_some() {
             let dir = self.player.look();
             let mass = w.bodies[self.held.unwrap().0].mass;
-            self.drop_held(dir * (9.0 / (1.0 + mass * 0.06)));
+            let hard = if self.mind.is_some() { (760.0 / mass).min(13.0) } else { 9.0 / (1.0 + mass * 0.06) };
+            if self.mind.is_some() {
+                self.events.push(Event::Shove);
+            }
+            self.drop_held(dir * hard);
             self.events.push(Event::PutDown);
-        } else if w.ignis && inp.cast && !self.last.cast && self.embers.len() < 12 {
+        } else if cast && self.mind.is_some() {
+            self.drop_held(Vec3::ZERO);
+            self.events.push(Event::PutDown);
+        } else if other {
+            match self.chosen {
+                Some(Art::Ignis) => self.will_o_wisp(),
+                Some(Art::Manus) => self.shove(),
+                Some(Art::Vox) => {
+                    self.sensed = Some(0.0);
+                    self.events.push(Event::Sensed);
+                }
+                None => {}
+            }
+        } else if cast && self.chosen == Some(Art::Manus) && self.held.is_none() {
+            self.take_hold();
+        } else if cast && self.chosen == Some(Art::Vox) {
+            self.sing();
+        } else if cast && self.chosen == Some(Art::Ignis) && self.embers.len() < 12 {
             let p = &self.player;
             let from = p.eye() + p.look_rot() * Vec3::new(0.12, -0.12, -0.15);
             let path = w.trace(p.area, p.eye(), from);
@@ -552,6 +791,9 @@ impl Sim {
             journal: self.journal.clone(),
             talk: self.talk.clone(),
             time: self.time,
+            parts: w.parts.iter().zip(&self.parts).map(|(d, m)| (d.id.to_string(), *m)).collect(),
+            spent: w.wicks.iter().zip(&self.wicks).filter(|x| x.1.spent).map(|x| x.0.id.clone()).collect(),
+            chosen: self.chosen,
         }
     }
 
@@ -574,7 +816,7 @@ impl Sim {
                 continue;
             };
             if b.pos.is_finite() && b.rot.is_normalized() {
-                sim.bodies[i] = Body { area: a, still: 0.0, ..*b };
+                sim.bodies[i] = Body { area: a, still: if b.pos == sim.bodies[i].pos { 0.5 } else { 0.0 }, ..*b };
             }
         }
         sim.prev_bodies = sim.bodies.clone();
@@ -582,8 +824,24 @@ impl Sim {
             if let Some(&l) = s.lit.get(&d.id) {
                 sim.wicks[i].lit = l;
             }
+            sim.wicks[i].spent = s.spent.contains(&d.id);
         }
-        sim.flags = s.flags.clone();
+        for (k, d) in world.parts.iter().enumerate() {
+            if let Some(m) = s.parts.get(d.id).filter(|m| m.x.is_finite() && m.to.is_finite()) {
+                sim.parts[k] = Moving { v: 0.0, ..*m };
+                sim.poses[k] = d.pose_at(m.x);
+            }
+        }
+        for k in 0..world.parts.len() {
+            sim.poses[k] = sim.part_pose(k);
+            sim.prev_poses[k] = sim.poses[k];
+            sim.reshape(k);
+        }
+        for (i, e) in world.eyes.iter().enumerate() {
+            sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;
+        }
+        sim.flags.extend(s.flags.iter().cloned());
+        sim.chosen = s.chosen.filter(|a| sim.knows(*a)).or(sim.chosen);
         sim.journal = s.journal.clone();
         sim.talk = s.talk.clone();
         sim.time = s.time;
@@ -611,6 +869,9 @@ impl Sim {
         for w in &self.wicks {
             eat(w.lit as u32);
         }
+        for m in &self.parts {
+            eat(m.x.to_bits());
+        }
         h
     }
 }
@@ -627,7 +888,14 @@ impl Sim {
             }
             Focus::Lift(i) => format!("Pick up the {}", self.world.bodies[i].name),
             Focus::Kindle(_) => "Light it".into(),
-            Focus::Cold(_) => "Touch the wick".into(),
+            Focus::Cold(i) => match self.world.wicks[i].fuel {
+                Fuel::Cord => "Feel the cord".into(),
+                Fuel::Brazier => "Touch the coals".into(),
+                _ => "Touch the wick".into(),
+            },
+            Focus::Snuff(_) => "Put it out".into(),
+            Focus::Heavy(i) => format!("Try to lift the {}", self.world.bodies[i].name),
+            Focus::Turn(_) => "Push it round".into(),
         };
         Some((words, via.inv().point(at)))
     }

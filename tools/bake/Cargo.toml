@@ -1,0 +1,14 @@
+# The workshop: grows every surface in the game and packs it. Not part of the
+# game, and not built with it. See DEVELOPMENT.md.
+[workspace]
+
+[package]
+name = "bake"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Rock, soil, litter and bark are grown by Matsynth (MPL-2.0, by xirtus).
+matsynth = { git = "https://github.com/xirtus/Matsynth", rev = "43de6b6" }
+image = { version = "0.25", default-features = false, features = ["png"] }

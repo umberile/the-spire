@@ -142,6 +142,213 @@ Pell Marable, of the valley. Lamps. Room, none; there is a cupboard.
 Odile, of the steps. To look round. The room is left blank, and the ink has been blotted by somebody careful.
 
 The next line is yours. No name yet, and nothing under purpose. Under room, in a hand you have seen before, it already says 712."),
+    d("statue", "The card", Kind::Letter,
+"THE PROVOST, FROM THE LIFE
+Marble, with ironwork.
+
+The sculptor was asked for a likeness. She said she went by what she had seen on the stairs, and she took eleven years over it.
+
+On the first night it was left alone in here it got as far as the door.
+
+The chains are my own addition. I am told they spoil the line of the arms. C.V."),
+    d("primer-ignis", "A Primer of Ignis", Kind::Letter,
+"For new arrivals. Do not take it out of the hall.
+
+You are warm. I mean that as a measurement. You are the warmest thing in this room, and you have been spending it on the furniture.
+
+Sit down in the ring and stop.
+
+When enough has collected, let a little go, in one direction, at one thing. Decide on the thing first.
+
+Wick burns, and wool, and paper, and tarred rope. Stone does not, and nobody has ever been allowed to try the statue.
+
+Fire will also carry. If the thing you want is out of reach, look at what it hangs from.
+
+~Sir, should there be a line about the east laboratory?
+
+~There is no east laboratory. C.V.
+
+~No, sir. That was the line."),
+    d("property", "Lost property", Kind::Ledger,
+"Articles are held for one year, and then held.
+
+First row. Forty-four coats, left by people who said they would be ten minutes.
+
+Second row. More coats. One has a child's mitten in each pocket, both for the left hand.
+
+Third row. Hats. One umbrella, wet.
+
+Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I was right about the knee. C.V.
+
+On the table. One ring, black, on a saucer. Please do not put it on. He gives advice.
+
+By the brazier. One pair of boots, small, valley mud. Not lost. She took them off at the gate and stood them side by side, and went on in her stockings so as not to mark the floor.
+
+~Somebody brought her up properly. Leave them where they are. C.V."),
+
+    // The Scholar's Wing.
+    d("readers", "To readers", Kind::Letter,
+"Books may not leave the library. Several have tried.
+
+Naked lights are permitted. The books do not burn. It was put to them.
+
+A person on a ladder without a book will be asked what they were looking at.
+
+The gallery is reached by way of the laboratory. The corner stair is kept bolted at the top end, since the business with the soup.
+
+The door behind the lamps knows its own chart. Do not kick it.
+
+~Silence, except for the purposes of Vox. C.V."),
+    d("star-chart", "The star chart", Kind::Letter,
+"THE TABLE
+as it stands over this house at midwinter
+
+Four along the top, two for the legs, and one that came late and sits below.
+
+One of the four has been scratched out. It was done with a key, or a small knife, by someone who went on after the star was gone and stopped when they reached the board.
+
+~Provost, the chart in the lower library has been spoiled.
+
+~It has been corrected. C.V."),
+    d("primer-manus", "A Primer of Manus", Kind::Letter,
+"For those who have got through the fire without incident.
+
+You have two hands. Most people leave it there.
+
+Look at the weight. Now pick it up without going over to it. You will feel foolish. That is only your arm objecting, and it will stop.
+
+Whatever you hold this way weighs nothing to you. It has kept all of it for the floor, so mind where you put it down.
+
+You may also shove. It is rude, and it does very well for anything on a hinge or a pin.
+
+~Do not lift one another. C.V.
+
+~Do not lift the Provost."),
+    d("lab-log", "Weights and measures", Kind::Ledger,
+"Kept beside the balance, in several hands.
+
+Fourteenth. The plate wants three of the irons on it before the gate will go up and stay up. Two irons and one of us does as well. We used Fenn, who was flattered.
+
+Fifteenth. Nobody can carry an iron across the room. That is what they are for.
+
+Nineteenth. Fenn asked whether the plate can tell the difference between Fenn and an iron. We said no. It was a joke.
+
+Twenty-second. Has anyone seen Fenn?
+
+Thirtieth. There used to be two irons. We have looked in the book, and it says two.
+
+~The book is wrong. There are three. C.V."),
+    d("primer-vox", "A Primer of Vox", Kind::Letter,
+"Read this one standing here, where it carries.
+
+Sing a note. It need not be a good one. The room will correct you.
+
+Things made to answer will answer: bells, glasses, some doors. If you are too far off they will only be polite.
+
+Things that were said in a room, and meant, go on being said there. You can hear them if you give them something to stand on.
+
+Ink can be scrubbed out. What it said is harder to shift. It will show for a little, if you ask, and then it will go again.
+
+~It gets into the curtains. I have had the east end re-hung twice. C.V."),
+    d("lamp-note", "Pinned to the great lamp", Kind::Letter,
+"To whoever has the gallery tonight.
+
+Light the lamp. There is no handle on the shutter, because it came off in my hand. It was tuned by the man who did the bells, so ask it nicely, from close by, and it will drop.
+
+Then it is three glasses and the door. The first is down this side. The second is over the way. The third hangs off the planets where nobody can reach, so you will have to shove it. They go round a notch at a time.
+
+I wrote on the floor which way each of them should look. He had it scrubbed off the same afternoon. It is still there, if you know how to ask.
+
+The door has only the one eye. Once it has seen the light it will let you by.
+
+~Pell Marrable, lamps. Two Rs and two Ls, if anybody is writing this down."),
+
+    // The Ascension Chamber and the First Landing.
+    d("ascents", "The attendant's book", Kind::Ledger,
+"Ruled for day, passenger, up, and down.
+
+Second. Harrowmere people, five, up. Four down. The fifth is taking the stairs, which I have never found.
+
+Ninth. The Provost, up.
+
+Tenth. The Provost, up.
+
+Eleventh. The Provost, up. Asked him if I had missed one. He said I had not.
+
+~Up, up, up. Quite right. Do stop crossing it out. C.V.
+
+Twentieth. Told to let the engine go cold. Fires drawn, stones off, cork in the horn. If anybody wants it again they can read the floor. It takes all three, and the horn will not listen until it has the other two.
+
+Twenty-first. The needle is on nine and there is a good foot of dial after that. Nobody has ever said what for."),
+    // For people who read a great deal.
+    d("fallen-note", "Inside the lid", Kind::Letter,
+"TO WHOEVER COMES DOWN NEXT
+
+You will be young, and lately insulted, and you will have landed in the tree.
+
+There was a manual in this box. It went to the first of you, in the year of the floods. The second had the sword. The third had the pill, and most of my good advice.
+
+There is a turnip.
+
+The cushion stays. I have only the one.
+
+When you have finished vowing things, go round by the left of the big stone. There is a path up to the road. It has always been there, and not one of you has asked.
+
+~I used to get four or five of these a year at the door, all with the same look on them. C.V."),
+    d("returns", "Returned this week", Kind::Ledger,
+"The Body as a Furnace. Pages stuck together. It wasn't glue.
+
+Nine Breaths for Beginners. There are eight. We would like to hear from whoever is holding the last one.
+
+Thirty Years on the East Bank, and Thirty Years on the West Bank. Same borrower, one after the other. Mud on both.
+
+On Being Struck by Lightning. Brought back by the family.
+
+A Short Way to Live For Ever. Two thousand four hundred and eight pages.
+
+Against Heaven, volumes 1 to 211. Volume 212 is promised for Thursday.
+
+~Every time the boy wins, there turns out to be another sky on top of that one, with ruder people in it. I have had to buy shelves. C.V."),
+    d("reckoning", "A pocket book", Kind::Ledger,
+"Strength, 2.1. Quickness, 2.6. Constitution, 2.2. Spirit, 3.4.
+
+An ordinary porter comes to 1 all round. I measured some.
+
+Ask it before doing anything. It is never wrong, only blunt.
+
+Chance of the pills taking, 71 in the hundred. Chance of anybody counting the dish, 9.
+
+Chance of Dorrit lending me ten marks, 31. If I bring up the business in the baths, 88.
+
+Brought it up.
+
+Slept eleven days on the warm pipe. Left a skin there. Matron was very civil.
+
+Spirit, 3.9.
+
+~Who is \"it\"? C.V.
+
+~It says not to tell you, sir."),
+    d("landing-card", "The card on the table", Kind::Letter,
+"THE FIRST LANDING
+
+Tea at seven. The pot is hot at all other times, and nobody has been able to say why.
+
+Please don't lean out to look for the bottom. A gentleman did, and it upset the other guests.
+
+The island with the washing is let.
+
+We are often asked about the other one. We ask each other."),
+    d("seven-twelve", "Room 712", Kind::Letter,
+"The handle is warm, as if somebody had only just let go of it.
+
+Inside, a sheet is being shaken out. A tap runs until it is hot. Quick steps go twice round the bed, tucking in, and a light comes on along the bottom of the door.
+
+The handle gives a quarter of an inch and stops. There is a card on a loop of string round it.
+
+YOUR ROOM IS BEING MADE UP
+
+~You are early. Nobody minds."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

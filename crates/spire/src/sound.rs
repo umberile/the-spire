@@ -4,7 +4,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use glam::Vec3;
 use spire_audio::{At, Cue, Mixer, Msg, Scene, Surface};
 use spire_sim::geo::Mat;
-use spire_sim::level::Fuel;
+use spire_sim::level::{Fuel, Motion, Noise};
 use spire_sim::sim::{Event, Sim};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -15,9 +15,9 @@ pub fn surface(m: Mat) -> Surface {
     match m {
         Mat::Earth | Mat::Ground | Mat::Ash => Surface::Earth,
         Mat::Grass => Surface::Grass,
-        Mat::Wood | Mat::Bark => Surface::Wood,
+        Mat::Wood | Mat::Bark | Mat::Panel => Surface::Wood,
         Mat::Bronze | Mat::Gilt | Mat::Iron => Surface::Metal,
-        Mat::Cloth | Mat::Paper => Surface::Cloth,
+        Mat::Cloth | Mat::Paper | Mat::Rug | Mat::Brocade | Mat::Leather => Surface::Cloth,
         _ => Surface::Stone,
     }
 }
@@ -64,7 +64,26 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::PickedUp => (Cue::Take, here(1.0)),
         Event::PutDown => (Cue::Put, here(1.0)),
         Event::Cast => (Cue::Cast, here(0.9)),
-        Event::Say(_) | Event::Checkpoint | Event::Finished => return None,
+        Event::Starts { area, pos, noise } => (if *noise == Noise::Wood { Cue::Hinge } else { return None }, hear(sim, *area, *pos, 5.0)),
+        Event::Stops { area, pos, noise } => match noise {
+            Noise::Iron => (Cue::Clank, hear(sim, *area, *pos, 6.0)),
+            Noise::Stone => (Cue::Land(Surface::Stone), hear(sim, *area, *pos, 6.0)),
+            _ => return None,
+        },
+        Event::Latch { area, pos } => (Cue::Clank, hear(sim, *area, *pos, 9.0)),
+        Event::Snuffed { area, pos } => (Cue::Snuff, hear(sim, *area, *pos, 4.0)),
+        Event::Echo { area, pos, .. } => (Cue::Murmur, hear(sim, *area, *pos, 9.0)),
+        Event::Chime { area, pos, note } => (Cue::Chime(*note), hear(sim, *area, *pos, 14.0)),
+        Event::Grip => (Cue::Grip, here(0.9)),
+        Event::Shove => (Cue::Shove, here(0.9)),
+        Event::Fizzle => (Cue::Fizzle, here(0.8)),
+        Event::Sang => (Cue::Sing, here(0.9)),
+        Event::Sensed => (Cue::Sense, here(0.9)),
+        Event::Wisp => (Cue::Wisp, here(0.9)),
+        Event::Chose(_) => (Cue::Tick, here(0.8)),
+        Event::Sat => (Cue::Put, here(0.8)),
+        Event::Learned(_) => (Cue::Learn, here(1.0)),
+        Event::Say(_) | Event::Think(_) | Event::Checkpoint | Event::Finished => return None,
     })
 }
 
@@ -88,7 +107,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
     for (i, k) in sim.wicks.iter().enumerate() {
         let loud = match sim.world.wicks[i].fuel {
-            Fuel::Candle => continue,
+            Fuel::Candle | Fuel::Lamp => continue,
             Fuel::Torch => 0.45,
             _ => 1.0,
         };
@@ -99,7 +118,27 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             lean += h.gain * loud * h.pan;
         }
     }
-    Scene { wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), volume, paused }
+    let (mut grind, mut chain, mut engine) = (0.0f32, 0.0f32, 0.0f32);
+    for (k, d) in sim.world.parts.iter().enumerate() {
+        let m = &sim.parts[k];
+        if let Motion::Burn { .. } = d.motion {
+            if m.lit && m.x < 1.0 {
+                fire += hear(sim, d.area, sim.poses[k].p, 4.0).gain * 1.4;
+            }
+            continue;
+        }
+        if m.v == 0.0 || d.noise == Noise::None {
+            continue;
+        }
+        let g = hear(sim, d.area, sim.poses[k].p, if d.noise == Noise::Engine { 12.0 } else { 5.0 }).gain;
+        match d.noise {
+            Noise::Stone => grind = grind.max(g),
+            Noise::Iron => chain = chain.max(g),
+            Noise::Engine => engine = engine.max(g * m.v.abs().min(1.0).max(if matches!(d.motion, Motion::Climb { .. }) { 1.0 } else { 0.0 })),
+            _ => {}
+        }
+    }
+    Scene { grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), volume, paused }
 }
 
 /// The speakers, if there are any. Without them the game plays on in silence.

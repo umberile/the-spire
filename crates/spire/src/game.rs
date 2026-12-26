@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use spire_audio::{At, Cue, Msg};
 use spire_render::scene::{Camera, Frame};
 use spire_render::Stats;
-use spire_sim::level::Iso;
+use spire_sim::level::{Art, Iso};
 use spire_sim::player::Input;
 use spire_sim::sim::{Event, Saved, Sim, DT};
 use spire_sim::world::World;
@@ -87,6 +87,14 @@ pub struct Line {
     pub text: String,
     pub left: f32,
     pub age: f32,
+    /// Spoken long ago, or only thought.
+    pub old: bool,
+}
+
+impl Line {
+    fn new(text: &str, left: f32) -> Line {
+        Line { text: text.into(), left, age: 0.0, old: false }
+    }
 }
 
 type Loader = (&'static str, Receiver<Arc<World>>);
@@ -105,6 +113,8 @@ pub struct Game {
     pub card: Option<Line>,
     pub hint: Option<Line>,
     pub fade: f32,
+    /// How wide the traveller's eyes are open; none until there is something to see.
+    eyes: Option<f32>,
     pub overlay: bool,
     pub stats: Stats,
     /// Screens this computer has, for the settings page.
@@ -129,6 +139,9 @@ pub struct Game {
     /// Keys still down from before a page closed; they mean nothing until let go.
     stale: HashSet<Btn>,
     look: Vec2,
+    notches: i32,
+    /// Seconds since the discipline in hand last changed.
+    pub fresh: f32,
     acc: f32,
     bob: f32,
     clock: f32,
@@ -170,6 +183,7 @@ impl Game {
             card: None,
             hint: None,
             fade: 1.0,
+            eyes: None,
             overlay: false,
             stats: Stats::default(),
             monitors: vec!["Main screen".into()],
@@ -188,6 +202,8 @@ impl Game {
             tapped: HashSet::new(),
             stale: HashSet::new(),
             look: Vec2::ZERO,
+            notches: 0,
+            fresh: 9.0,
             acc: 0.0,
             bob: 0.0,
             clock: 0.0,
@@ -296,7 +312,10 @@ impl Game {
     }
 
     fn show_card(&mut self, s: &str) {
-        self.card = Some(Line { text: s.into(), left: 5.5, age: 0.0 });
+        // Places on the way to somewhere else have no name.
+        if !s.is_empty() {
+            self.card = Some(Line::new(s, 5.5));
+        }
     }
 
     fn to_title(&mut self) {
@@ -352,12 +371,12 @@ impl Game {
 
     pub fn toast(&mut self, s: &str) {
         self.toasts.retain(|t| t.text != s);
-        self.toasts.push(Line { text: s.into(), left: 3.5, age: 0.0 });
+        self.toasts.push(Line::new(s, 3.5));
     }
 
     fn say(&mut self, s: &str) {
         self.lines.clear();
-        self.lines.push_back(Line { text: s.into(), left: 2.2 + s.len() as f32 * 0.058, age: 0.0 });
+        self.lines.push_back(Line::new(s, 2.2 + s.len() as f32 * 0.058));
     }
 
     // ---- Pages ----
@@ -386,6 +405,7 @@ impl Game {
 
     /// Whatever is pressed right now was meant for the page that just went.
     fn settle_keys(&mut self) {
+        self.notches = 0;
         let doing = [Btn::Key(K::KeyE), Btn::Key(K::Space), Btn::Key(K::Enter), Btn::Key(K::KeyF), Btn::Mouse(0), Btn::Mouse(1)];
         self.stale = self.held.iter().copied().filter(|b| doing.contains(b)).collect();
         self.tapped.clear();
@@ -697,6 +717,7 @@ impl Game {
                     self.turn(if up { -1 } else { 1 });
                 }
             }
+            None if self.playing => self.notches += if up { 1 } else { -1 },
             _ => {}
         }
     }
@@ -727,6 +748,13 @@ impl Game {
         }
     }
 
+    /// Q goes round the disciplines you know.
+    fn next_art(&self) -> u8 {
+        let Some(s) = self.sim.as_ref().filter(|_| self.tapped.contains(&Btn::Key(K::KeyQ))) else { return 0 };
+        let at = s.chosen.map_or(0, |a| a as usize);
+        (1..=3).map(|i| Art::ALL[(at + i) % 3]).find(|a| s.knows(*a)).map_or(0, |a| a as u8 + 1)
+    }
+
     fn input(&self) -> Input {
         let on = |b: Btn| (self.held.contains(&b) || self.tapped.contains(&b)) && !self.stale.contains(&b);
         let k = |c: K| on(Btn::Key(c));
@@ -740,6 +768,8 @@ impl Game {
             use_: k(K::KeyE) || k(K::Enter),
             cast: on(Btn::Mouse(0)),
             throw: on(Btn::Mouse(1)) || k(K::KeyF),
+            pick: [K::Digit1, K::Digit2, K::Digit3].iter().position(|c| k(*c)).map_or(if k(K::KeyQ) { self.next_art() } else { 0 }, |i| i as u8 + 1),
+            wheel: 0,
         }
     }
 
@@ -755,19 +785,34 @@ impl Game {
             self.acc += dt.min(0.1);
             while self.acc >= DT {
                 self.acc -= DT;
-                self.tick();
+                let mut inp = if self.playing { self.input() } else { Input::default() };
+                inp.look = std::mem::take(&mut self.look);
+                inp.wheel = std::mem::take(&mut self.notches).clamp(-8, 8) as i8;
+                self.tapped.clear();
+                self.tick(inp);
                 if self.playing && !self.in_hand() {
                     self.acc = 0.0;
                 }
             }
         }
         self.sim_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        self.pass(dt, hand);
+    }
+
+    /// Time going by for everything that is not the world: eyes, words, sound.
+    fn pass(&mut self, dt: f32, hand: bool) {
+        // Eyes take about a second to get used to a change of light.
+        self.eyes = self.sim.as_ref().map(|s| {
+            let want = Frame::of(s, 1.0, self.fov(), Vec3::ZERO, Vec2::ZERO).meter();
+            self.eyes.map_or(want, |e| e * (want / e).powf(1.0 - (-dt * 2.2).exp()))
+        });
 
         let step = |l: &mut Line| {
             l.left -= dt;
             l.age += dt;
             l.left > 0.0
         };
+        self.fresh += dt;
         if !self.playing || hand {
             self.lines.retain_mut(step);
             for o in [&mut self.card, &mut self.hint] {
@@ -793,10 +838,7 @@ impl Game {
         }
     }
 
-    fn tick(&mut self) {
-        let mut inp = if self.playing { self.input() } else { Input::default() };
-        inp.look = std::mem::take(&mut self.look);
-        self.tapped.clear();
+    fn tick(&mut self, inp: Input) {
         let Some(s) = &mut self.sim else { return };
         s.tick(&inp);
         let events = std::mem::take(&mut s.events);
@@ -813,10 +855,24 @@ impl Game {
         let area = s.player.area;
         let title = s.world.areas[area].title;
         let walked = s.player.pos.distance(self.from);
-        let (held, ignis) = (s.held.is_some(), s.world.ignis);
+        let (held, ignis) = (s.held.is_some(), !s.world.known.is_empty());
         for e in events {
             match e {
                 Event::Say(t) => self.say(t),
+                Event::Echo { text, .. } | Event::Think(text) => {
+                    self.say(text);
+                    self.lines.back_mut().unwrap().old = true;
+                }
+                Event::Chose(_) => self.fresh = 0.0,
+                Event::Learned(a) => {
+                    self.fresh = 0.0;
+                    self.show_card(a.name());
+                    self.hint = Some(Line::new(match a {
+                        Art::Ignis => "Left button: loose an ember.  Right button: call a light, send it, call it back",
+                        Art::Manus => "Left button: take hold, and let go.  Right button: push.  Wheel: nearer and farther",
+                        Art::Vox => "Left button: sing.  Right button: ask what things answer to",
+                    }, 14.0));
+                }
                 Event::Read(id) => {
                     self.open(Page::Reader { doc: id, leaf: 0 });
                     self.leaves = usize::MAX;
@@ -847,7 +903,7 @@ impl Game {
         };
         if let Some(t) = teach {
             self.taught += 1;
-            self.hint = Some(Line { text: t.into(), left: 7.0, age: 0.0 });
+            self.hint = Some(Line::new(t, 7.0));
         }
     }
 
@@ -876,6 +932,7 @@ impl Game {
             f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: 50f32.to_radians() };
         }
         f.fade = self.fade;
+        f.exposure = self.eyes.unwrap_or(f.exposure);
         Some(f)
     }
 
@@ -923,8 +980,9 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pages;
+    use crate::{pages, scripts};
     use spire_render::ui::Ui;
+    use spire_sim::bot::Bot;
 
     fn game(name: &str) -> Game {
         let d = std::env::temp_dir().join(format!("spire-game-{}-{name}", std::process::id()));
@@ -1106,7 +1164,7 @@ mod tests {
                 g.pages.clear();
                 g.overlay = true;
                 g.say("There is writing here. You would need a light to make it out. There is writing here. You would need a light to make it out. There is writing here.");
-                g.hint = Some(Line { text: "E to use what you are looking at, left button to loose an ember".into(), left: 5.0, age: 1.0 });
+                g.hint = Some(Line { age: 1.0, ..Line::new("E to use what you are looking at, left button to loose an ember", 5.0) });
                 g.toast("Kept in your journal");
                 g.toast("The game could not be saved. The log says why.");
                 tidy(&mut g, &mut ui, &tag("playing"));
@@ -1134,8 +1192,12 @@ mod tests {
         let mut ui = Ui::new();
         for name in ["lab", "approach"] {
             let w = places::by_name(name).unwrap();
-            let mut all: Vec<String> = w.vigils.iter().map(|v| v.text.to_string()).collect();
+            let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
+            all.extend(w.tuned.iter().map(|t| t.deaf.to_string()));
+            all.extend(w.echoes.iter().flat_map(|e| e.lines.iter().map(|s| s.to_string())));
+            all.extend(w.circles.iter().flat_map(|c| c.thoughts.iter().map(|s| s.to_string())));
             for a in &w.areas {
+                all.extend(a.triggers.iter().map(|t| t.text.to_string()));
                 for t in &a.interacts {
                     all.push(t.prompt.into());
                     if let spire_sim::level::Verb::Listen(l) = &t.verb {
@@ -1143,6 +1205,10 @@ mod tests {
                     }
                 }
             }
+            all.retain(|s| !s.is_empty());
+            all.sort();
+            all.dedup();
+            assert!(name == "lab" || all.len() > 150, "only {} lines in {name}", all.len());
             for s in all {
                 for size in [(1280, 720), (640, 400)] {
                     g.size = size;
@@ -1152,6 +1218,86 @@ mod tests {
                 }
             }
         }
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// The scripted player's walk through the whole tower, gone through again in
+    /// the game itself: words, saves, letters and the end page. With
+    /// SPIRE_TOUR=folder it also takes pictures of what the player sees.
+    #[test]
+    fn the_whole_tower_is_played_through_the_game() {
+        let mut b = Bot::new(Sim::new(Arc::new(places::by_name(HOME).unwrap())));
+        scripts::whole(&mut b).unwrap();
+
+        let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);
+        let mut r = dir.as_ref().map(|d| {
+            std::fs::create_dir_all(d).unwrap();
+            crate::shot::renderer(spire_render::Quality::level(2)).unwrap()
+        });
+        let mut g = game("tour");
+        g.worlds.push(b.sim.world.clone());
+        g.size = (960, 540);
+        g.go(HOME, Start::New);
+        settle(&mut g);
+        // `settle` lets time go by; begin again from the very start.
+        g.sim = Some(Sim::new(b.sim.world.clone()));
+        g.pages.clear();
+        assert!(g.playing);
+        if let Some(r) = &mut r {
+            r.set_world(&b.sim.world);
+        }
+        let mut ui = Ui::new();
+        let (mut last, mut due, mut said, mut open) = (0, usize::MAX, String::new(), false);
+        let (mut shown, mut places_seen) = (HashSet::new(), String::new());
+        for (n, i) in b.did.iter().enumerate() {
+            g.tick(*i);
+            g.pass(DT, true);
+            let page = !g.pages.is_empty();
+            // What is new on the screen: caught once it has had time to appear.
+            let new = [g.lines.back(), g.card.as_ref(), g.hint.as_ref()].into_iter().flatten().map(|l| l.text.clone()).collect::<Vec<_>>().join("/");
+            if new != said {
+                due = if new.is_empty() { usize::MAX } else { n + 75 };
+                said = new;
+            }
+            if n % 30 == 0 || page {
+                tidy(&mut g, &mut ui, "on the way");
+            }
+            if let (Some(r), true) = (&mut r, page && !open || n == due || n > last + 360) {
+                (last, due) = (n, usize::MAX);
+                let (w, h) = g.size;
+                // Reflections come from the picture before.
+                for _ in 0..2 {
+                    r.ui.begin(w as f32, h as f32);
+                    pages::draw(&mut g, &mut r.ui);
+                    let px = r.snapshot(w, h, g.frame().as_ref());
+                    let s = g.sim.as_ref().unwrap();
+                    let name = format!("{n:05}-{}.png", s.world.areas[s.player.area].name);
+                    crate::shot::save_png(&dir.as_ref().unwrap().join(name), w, h, &px).unwrap();
+                }
+                let line = format!("{n:05} {} eyes {:.2}\n", g.whereabouts(), g.eyes.unwrap_or(0.0));
+                places_seen.push_str(&line);
+            }
+            for l in g.lines.iter() {
+                if !shown.contains(&l.text) {
+                    shown.insert(l.text.clone());
+                }
+            }
+            open = page;
+            if page && g.ending.is_none() {
+                g.pages.clear();
+            }
+        }
+        for _ in 0..400 {
+            g.pass(DT, true);
+        }
+        if let Some(d) = &dir {
+            std::fs::write(d.join("where.txt"), places_seen).unwrap();
+        }
+        assert!(matches!(g.pages.last(), Some(Page::End)), "the last door did not end it: {:?}", g.pages);
+        tidy(&mut g, &mut ui, "the end");
+        assert!(shown.len() > 60, "only {} things were said", shown.len());
+        assert_eq!(b.sim.digest(), g.sim.as_ref().unwrap().digest(), "the same keys gave a different game");
+        assert!(g.store.has_save(HOME));
         std::fs::remove_dir_all(&g.store.dir).unwrap();
     }
 }

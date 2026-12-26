@@ -10,6 +10,7 @@ pub struct Tri {
     pub n: Vec3,
     pub piece: u32,
     pub mat: u8,
+    pub tint: [u8; 3],
     /// Walking on this turns "down" to face it.
     pub plumb: bool,
     /// Index of the movable body this belongs to, or `u32::MAX`.
@@ -22,7 +23,7 @@ impl Tri {
         if n.length_squared() < 1e-12 {
             return None;
         }
-        Some(Tri { a, b, c, n: n.normalize(), piece, mat, plumb, body: u32::MAX })
+        Some(Tri { a, b, c, n: n.normalize(), piece, mat, tint: [255; 3], plumb, body: u32::MAX })
     }
     pub fn lo(&self) -> Vec3 {
         self.a.min(self.b).min(self.c)

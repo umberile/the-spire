@@ -71,6 +71,11 @@ pub struct Piece {
     pub plumb: bool,
     /// Distant scenery: drawn in one go and given no shadow.
     pub far: bool,
+    /// Near enough flat, or tucked into something that already throws a shadow.
+    pub shadowless: bool,
+    /// Never drawn: the plain shape that stands in for something too finely
+    /// made to bump into.
+    pub unseen: bool,
 }
 
 /// A doorway onto somewhere else. Stands at `pose.p` (middle of its threshold),
@@ -88,6 +93,9 @@ pub struct Portal {
     pub to_portal: usize,
     /// Moves points of this place into the other.
     pub xf: Iso,
+    /// The part on this side that covers it while at rest: from here nothing
+    /// shows until that has moved. Empty if it always stands open.
+    pub door: &'static str,
 }
 
 impl Portal {
@@ -164,6 +172,10 @@ pub struct Env {
     pub weather: f32,
     /// Dust or ash in the air.
     pub motes: f32,
+    /// How bright the stars are, below as well as above.
+    pub stars: f32,
+    /// Height of a sea of cloud that goes on to the horizon, if there is one.
+    pub sea: Option<f32>,
 }
 
 impl Default for Env {
@@ -195,6 +207,8 @@ impl Default for Env {
             echo: 0.2,
             weather: 0.0,
             motes: 0.3,
+            stars: 0.0,
+            sea: None,
         }
     }
 }
@@ -253,6 +267,10 @@ pub enum Verb {
     Ring { node: usize, note: f32 },
     /// Read this document, and that is the end of the milestone.
     Finish(&'static str),
+    /// Sets this flag for good: opens a door, pulls a pin.
+    Set(&'static str),
+    /// Sit down in a learning circle.
+    Sit(&'static str),
 }
 
 /// Something you can look at and press E on.
@@ -267,15 +285,243 @@ pub struct Interact {
     pub reach: f32,
     /// Writing in the dark: there must be a flame near enough to read it by.
     pub dark: bool,
+    /// Offered only once this flag is set (always, if empty) ...
+    pub when: &'static str,
+    /// ... and only until this one is.
+    pub until: &'static str,
 }
 
-/// Flames that mean something together. When all of them burn at once, words
-/// come and a flag is set for good.
+impl Interact {
+    pub fn new(id: &'static str, prompt: &'static str, verb: Verb, pos: Vec3, size: f32, reach: f32) -> Interact {
+        Interact { id, verb, prompt, pos, size, reach, dark: false, when: "", until: "" }
+    }
+    pub fn after(self, when: &'static str) -> Interact {
+        Interact { when, ..self }
+    }
+    pub fn until(self, until: &'static str) -> Interact {
+        Interact { until, ..self }
+    }
+    pub fn dark(self) -> Interact {
+        Interact { dark: true, ..self }
+    }
+}
+
+/// A discipline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Art {
+    Ignis,
+    Manus,
+    Vox,
+}
+
+impl Art {
+    pub const ALL: [Art; 3] = [Art::Ignis, Art::Manus, Art::Vox];
+    pub fn name(self) -> &'static str {
+        ["Ignis", "Manus", "Vox"][self as usize]
+    }
+    /// The flag that says it has been learned.
+    pub fn flag(self) -> &'static str {
+        ["knows:ignis", "knows:manus", "knows:vox"][self as usize]
+    }
+}
+
+/// A ring on the floor where a discipline is learned, once its text is read.
 #[derive(Clone, Debug)]
-pub struct Vigil {
-    pub flag: &'static str,
-    pub wicks: Vec<&'static str>,
+pub struct Circle {
+    pub id: &'static str,
+    pub area: usize,
+    pub pos: Vec3,
+    pub art: Art,
+    /// The document that must have been read first.
     pub text: &'static str,
+    /// What comes to mind while sitting, in order.
+    pub thoughts: &'static [&'static str],
+}
+
+/// How a part moves as its measure `x` goes from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Motion {
+    Slide(Vec3),
+    /// Swings about its own origin by this many radians.
+    Turn { axis: Vec3, angle: f32 },
+    /// Turned by hand in even steps; `x` counts them and never ends.
+    Step { axis: Vec3, step: f32 },
+    /// Turns for as long as it is driven, this many radians a second.
+    Spin { axis: Vec3, rate: f32 },
+    /// A long smooth journey; `soft` is the share spent gathering speed.
+    Climb { by: Vec3, soft: f32 },
+    /// A hanging cloth of this half-width and half-height, facing +z. It burns
+    /// away from wherever it catches.
+    Burn { half: Vec2 },
+}
+
+/// What a part answers to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drive {
+    /// All the way out while the flag is set.
+    Flag(&'static str),
+    /// As far as a plate is loaded, and for good once it is fully loaded.
+    Plate(&'static str),
+    /// As far as an eye is open.
+    Eye(&'static str),
+    /// Pushed round by a hand or by force.
+    Hand,
+    /// Heat.
+    Heat,
+}
+
+/// What a moving part sounds like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Noise {
+    None,
+    Stone,
+    Iron,
+    Wood,
+    Engine,
+}
+
+/// Something that moves as a whole and is solid while it does.
+#[derive(Clone, Debug)]
+pub struct Part {
+    /// Fixed to this other part, listed before it, and goes where that goes.
+    pub on: Option<usize>,
+    pub id: &'static str,
+    pub area: usize,
+    pub pose: Iso,
+    pub mesh: usize,
+    /// A simpler shape to bump into; its own if absent.
+    pub hull: Option<usize>,
+    pub solid: bool,
+    pub motion: Motion,
+    pub by: Drive,
+    /// How much of its journey it covers in a second.
+    pub speed: f32,
+    pub noise: Noise,
+}
+
+impl Part {
+    pub fn pose_at(&self, x: f32) -> Iso {
+        let ease = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let q = self.pose.q;
+        match self.motion {
+            Motion::Slide(v) => Iso::new(self.pose.p + v * ease(x), q),
+            Motion::Turn { axis, angle } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, angle * ease(x))),
+            Motion::Step { axis, step } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, step * x)),
+            Motion::Spin { axis, rate } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, rate * x)),
+            Motion::Climb { by, soft } => {
+                // Steady acceleration, a steady middle, a steady stop.
+                let (x, s) = (x.clamp(0.0, 1.0), soft.clamp(0.01, 0.5));
+                let v = 1.0 / (1.0 - s);
+                let d = if x < s {
+                    v * x * x / (2.0 * s)
+                } else if x > 1.0 - s {
+                    1.0 - v * (1.0 - x) * (1.0 - x) / (2.0 * s)
+                } else {
+                    v * (x - s * 0.5)
+                };
+                Iso::new(self.pose.p + by * d, q)
+            }
+            Motion::Burn { .. } => self.pose,
+        }
+    }
+}
+
+/// Where weight counts. Anything heavy inside the box is felt.
+#[derive(Clone, Debug)]
+pub struct Plate {
+    pub id: &'static str,
+    pub area: usize,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// Kilograms.
+    pub need: f32,
+    /// Set, for good, once it has borne that much.
+    pub flag: &'static str,
+}
+
+/// A flame put at the focus throws a beam from `pos` along `dir`.
+#[derive(Clone, Debug)]
+pub struct Lens {
+    pub area: usize,
+    pub focus: Vec3,
+    pub pos: Vec3,
+    pub dir: Vec3,
+}
+
+/// The polished face of a part.
+#[derive(Clone, Debug)]
+pub struct Mirror {
+    pub part: &'static str,
+    /// Middle of the face and its way out, in the part's own terms.
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub half: Vec2,
+}
+
+/// Opens to a beam that comes at it nearly straight on.
+#[derive(Clone, Debug)]
+pub struct Eye {
+    pub id: &'static str,
+    pub area: usize,
+    pub pos: Vec3,
+    pub axis: Vec3,
+    pub radius: f32,
+    pub flag: &'static str,
+}
+
+/// Something that answers a voice with its own note.
+#[derive(Clone, Debug)]
+pub struct Tuned {
+    pub id: &'static str,
+    pub area: usize,
+    pub pos: Vec3,
+    pub note: f32,
+    /// Turned on by being sung to; off again too, if `toggles`.
+    pub flag: &'static str,
+    pub toggles: bool,
+    /// Deaf until this flag is set (never deaf, if empty) ...
+    pub when: &'static str,
+    /// ... saying this instead.
+    pub deaf: &'static str,
+    /// Hears only from this close.
+    pub within: f32,
+}
+
+/// Old speech left in a place. A voice wakes it.
+#[derive(Clone, Debug)]
+pub struct Echo {
+    pub id: &'static str,
+    pub area: usize,
+    pub pos: Vec3,
+    pub lines: &'static [&'static str],
+}
+
+/// One thing that can be so or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum When {
+    Lit(&'static str),
+    Out(&'static str),
+    Flag(&'static str),
+    Not(&'static str),
+    /// This document has been read.
+    Read(&'static str),
+    /// This part has got exactly this far, and stopped.
+    At(&'static str, f32),
+    /// This part is on the move.
+    Moves(&'static str),
+}
+
+/// When everything in `when` is so at once, words come and a flag is set.
+#[derive(Clone, Debug)]
+pub struct Rule {
+    pub flag: &'static str,
+    pub when: Vec<When>,
+    pub text: &'static str,
+    /// Set for good, and worth saving. Otherwise it lapses when things change.
+    pub keeps: bool,
 }
 
 /// A far-off light that shows once its flag is set.
@@ -293,6 +539,10 @@ pub enum Fuel {
     Torch,
     Brazier,
     Campfire,
+    /// A lamp on a stand, behind glass. Fingers can put it out.
+    Lamp,
+    /// Tarred cord: burns along its length and is gone.
+    Cord,
 }
 
 impl Fuel {
@@ -303,6 +553,8 @@ impl Fuel {
             Fuel::Torch => (Vec3::new(1.0, 0.50, 0.17) * 5.0, 13.0, 0.26),
             Fuel::Brazier => (Vec3::new(1.0, 0.48, 0.16) * 9.0, 17.0, 0.55),
             Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
+            Fuel::Lamp => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.11),
+            Fuel::Cord => (Vec3::new(1.0, 0.46, 0.15) * 1.6, 6.0, 0.16),
         }
     }
     /// How far its flame can kindle something else.
@@ -310,8 +562,18 @@ impl Fuel {
         match self {
             Fuel::Candle => 0.16,
             Fuel::Torch => 0.35,
+            Fuel::Lamp => 0.14,
+            Fuel::Cord => 0.48,
             Fuel::Brazier | Fuel::Campfire => 0.7,
         }
+    }
+    /// How fast it heats what it touches.
+    pub fn eager(self) -> f32 {
+        if self == Fuel::Cord { 7.0 } else { 2.5 }
+    }
+    /// Seconds until there is nothing left of it.
+    pub fn life(self) -> f32 {
+        if self == Fuel::Cord { 1.1 } else { f32::INFINITY }
     }
 }
 
@@ -322,9 +584,13 @@ pub struct WickDef {
     pub area: usize,
     pub pos: Vec3,
     pub body: Option<usize>,
+    /// Or fixed to a part, `pos` being where on it.
+    pub part: Option<usize>,
     pub fuel: Fuel,
     pub lit: bool,
     pub shadow: bool,
+    /// Drawn until it has burnt up: a length of cord.
+    pub mesh: Option<(usize, Iso)>,
 }
 
 /// A small movable thing.
@@ -359,6 +625,8 @@ pub struct Scatter {
     /// xyz, yaw / scale, lean x, lean z, tint
     pub inst: Vec<[Vec4; 2]>,
     pub range: f32,
+    /// A plainer mesh to use beyond a distance.
+    pub far: Option<(usize, f32)>,
 }
 
 /// Thin sheets of cloud that drift across the tower.
@@ -388,6 +656,8 @@ pub struct Sign {
     pub h: f32,
     pub size: f32,
     pub ink: [f32; 3],
+    /// Not there to be seen until a voice has passed over it.
+    pub sung: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -415,6 +685,19 @@ pub struct Area {
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.
     pub underfoot: Option<fn(f32, f32) -> Mat>,
+    /// Rooms with bounced light: the box it is worked out in, and how far
+    /// apart the points are at which it is.
+    pub probes: Option<(Vec3, Vec3, f32)>,
+    /// Coloured windows the sun falls through.
+    pub panes: Vec<Pane>,
+}
+
+/// One flat stretch of leaded glass, however many openings it fills.
+#[derive(Clone, Debug)]
+pub struct Pane {
+    /// Middle of it, facing +z. The picture is measured from here in metres.
+    pub pose: Iso,
+    pub half: Vec2,
 }
 
 #[derive(Default)]
@@ -444,6 +727,8 @@ impl AreaBuilder {
             hi,
             plumb: false,
             far: false,
+            shadowless: false,
+            unseen: false,
         });
         self.a.pieces.last_mut().unwrap()
     }
@@ -462,6 +747,13 @@ impl AreaBuilder {
         self.push(name, support, false, g.mesh)
     }
 
+    /// The plain shape to walk into, for a `ghost` that is finely made.
+    pub fn rough(&mut self, name: &str, support: Support, f: impl FnOnce(&mut Geo)) -> &mut Piece {
+        let p = self.solid(name, support, f);
+        p.unseen = true;
+        p
+    }
+
     /// A doorway shaped like the opening `o`, whose own x is ignored.
     pub fn portal(&mut self, name: &str, pose: Iso, o: crate::geo::Hole) {
         self.a.portals.push(Portal {
@@ -474,7 +766,17 @@ impl AreaBuilder {
             to_area: usize::MAX,
             to_portal: usize::MAX,
             xf: Iso::ID,
+            door: "",
         });
+    }
+
+    /// The last doorway made is covered by this part until it moves.
+    pub fn door(&mut self, part: &'static str) {
+        self.a.portals.last_mut().unwrap().door = part;
+    }
+
+    pub fn interact(&mut self, i: Interact) {
+        self.a.interacts.push(i);
     }
 
     pub fn opening(&mut self, name: &str, path: &[Vec3]) {
@@ -489,7 +791,8 @@ impl AreaBuilder {
             }
             for t in self.a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                 let v = [t[0], t[1], t[2]].map(|i| self.a.mesh.verts[i as usize]);
-                tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb));
+                let c = v[0].color;
+                tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb).map(|t| Tri { tint: [c[0], c[1], c[2]], ..t }));
             }
         }
         self.a.bvh = Bvh::build(tris);

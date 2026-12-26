@@ -99,32 +99,43 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for _ in 0..90 {
         sim.tick(&Default::default());
     }
+    let n = |v: &str| v.parse::<f32>().map_err(|e| format!("{v}: {e}"));
     for v in rest {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
-        // `name@candle` brings a movable thing along; `name@some-flag` sets a flag.
-        if let Some((_, with)) = v.name.split_once('@') {
+        // `name@candle` brings a movable thing along, `name@some-wick` lights it,
+        // `name@some-part=0.4` puts a part there, and `name@some-flag` sets a flag.
+        for with in v.name.split('@').skip(1) {
             if let Some(i) = world.bodies.iter().position(|b| b.id == with) {
                 let q = Quat::from_rotation_y(v.yaw.to_radians());
                 sim.bodies[i].area = v.area;
                 sim.bodies[i].pos = v.pos + q * Vec3::new(0.32, -0.30, -0.62);
                 sim.bodies[i].rot = q;
                 sim.prev_bodies[i] = sim.bodies[i];
+            } else if let Some(i) = world.wicks.iter().position(|k| k.id == with) {
+                sim.wicks[i].lit = true;
+                sim.wicks[i].age = 3f32.min(world.wicks[i].fuel.life() * 0.4);
+            } else if let Some((id, x)) = with.split_once('=') {
+                let k = world.part(id).ok_or_else(|| format!("no part called {id}"))?;
+                sim.put_part(k, n(x)?);
             } else {
                 sim.flags.insert(with.to_string());
             }
         }
+        sim.shine();
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
         f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
-        f.exposure = f.exposure_at(v.area, v.pos);
+        f.exposure = f.meter();
+        // Reflections come from the picture before.
+        r.snapshot(w, h, Some(&f));
         let px = r.snapshot(w, h, Some(&f));
-        let path = Path::new(dir).join(format!("{}.png", v.name));
+        let path = Path::new(dir).join(format!("{}.png", v.name.split('@').next().unwrap()));
         save_png(&path, w, h, &px)?;
         let s = r.stats;
         eprintln!(
-            "{}: {} draws, {}k tris, {} shadow draws, {}k shadow tris, {} lights, {} views, {:.0} MB, {:.1}s",
-            path.display(), s.draws, s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, s.lights, s.views, s.vram_mb, t.elapsed().as_secs_f32()
+            "{}: eyes {:.2}, {} draws, {}k tris, {} shadow draws, {}k shadow tris, {} lights, {} views, {:.0} MB, {:.1}s",
+            path.display(), f.exposure, s.draws, s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, s.lights, s.views, s.vram_mb, t.elapsed().as_secs_f32()
         );
     }
     Ok(())
@@ -202,11 +213,42 @@ mod tests {
         }
     }
 
+    /// Whether the darkness at `from` is a spot by itself, and not part of a
+    /// thin shadow line that runs on across the picture. `dark` is darker than
+    /// what is round about.
+    fn spot(from: (u32, u32), w: u32, h: u32, dark: i32, at: &dyn Fn(u32, u32) -> i32) -> bool {
+        let mut seen = vec![from];
+        let mut next = 0;
+        while next < seen.len() && seen.len() <= 60 {
+            let (x, y) = seen[next];
+            next += 1;
+            for (dx, dy) in [(-1i32, -1i32), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let p = ((x as i32 + dx).clamp(0, w as i32 - 1) as u32, (y as i32 + dy).clamp(0, h as i32 - 1) as u32);
+                if at(p.0, p.1) < dark && !seen.contains(&p) {
+                    seen.push(p);
+                }
+            }
+        }
+        seen.len() <= 60
+    }
+
+    #[test]
+    fn a_dead_pixel_is_told_from_a_thin_line() {
+        let dot = |x: u32, y: u32| if (x, y) == (20, 20) { 0 } else { 300 };
+        let blot = |x: u32, y: u32| if x.abs_diff(20) < 2 && y.abs_diff(20) < 2 { 0 } else { 300 };
+        let line = |x: u32, y: u32| if x == y || x == y + 1 { 40 * (x % 2) as i32 } else { 300 };
+        assert!(spot((20, 20), 64, 64, 60, &dot) && spot((20, 20), 64, 64, 60, &blot));
+        assert!(!spot((20, 20), 64, 64, 60, &line));
+    }
+
     /// Draw a world from many places and look for faults a person would see at once:
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
         listen();
+        // One at a time: each holds the whole tower and all its pictures.
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
             Ok(r) => r,
@@ -236,7 +278,7 @@ mod tests {
                 let q = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
                 let pos = Vec3::new(top.x, y, p[2]);
                 f.cam = Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() };
-                f.exposure = f.exposure_at(*area, pos);
+                f.exposure = f.meter();
                 let px = r.snapshot(w, h, Some(&f));
                 let at = |x: u32, y: u32| {
                     let i = ((y * w + x) * 4) as usize;
@@ -249,10 +291,26 @@ mod tests {
                 if mean < 4.0 || spread < 3.0 {
                     bad.push(format!("{say}: nothing to see (brightness {mean:.0}, contrast {spread:.0})"));
                 }
+                let mut dead = vec![];
                 for y in 3..h - 3 {
                     for x in 3..w - 3 {
                         let near = [at(x - 3, y), at(x + 3, y), at(x, y - 3), at(x, y + 3)];
                         if at(x, y) < 9 && near.iter().all(|v| *v > 150) {
+                            dead.push((x, y));
+                        }
+                    }
+                }
+                if !dead.is_empty() {
+                    // Drawn larger, a thin shadow is plainly a line.
+                    let k = 2560 / w;
+                    let px = r.snapshot(w * k, h * k, Some(&f));
+                    let big = |x: u32, y: u32| {
+                        let i = ((y * w * k + x) * 4) as usize;
+                        px[i] as i32 + px[i + 1] as i32 + px[i + 2] as i32
+                    };
+                    for (x, y) in dead {
+                        let seed = (0..k * k).map(|i| (x * k + i % k, y * k + i / k)).min_by_key(|p| big(p.0, p.1)).unwrap();
+                        if spot(seed, w * k, h * k, 60, &big) {
                             bad.push(format!("{say}: a dead pixel at {x},{y}"));
                         }
                     }
@@ -273,6 +331,17 @@ mod tests {
     #[test]
     fn the_valley_draws_cleanly() {
         look_over("approach", 2, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0), (0.0, 45.0), (180.0, 0.0)]), (0, [-46.0, 1.64, 165.0], ROUND), (0, [0.0, 1.64, 120.0], &[(0.0, 10.0), (90.0, 0.0), (-90.0, 0.0)])]);
+    }
+    #[test]
+    fn the_first_floor_draws_cleanly() {
+        const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
+        look_over("approach", 2, (640, 360), &[
+            (2, [0.0, 1.64, -6.0], TWO), (2, [5.0, 1.64, -20.0], &[(80.0, 10.0)]),
+            (4, [0.0, 1.64, -4.0], TWO), (4, [-8.6, 7.04, -30.0], &[(-60.0, 0.0)]),
+            (5, [0.0, 1.64, -2.0], TWO),
+            (6, [0.0, 1.64, -3.0], TWO), (7, [0.0, 30.0, -12.0], TWO), (7, [0.0, 140.0, -12.0], &[(0.0, 60.0)]),
+            (8, [0.0, 30.0, -12.0], TWO), (9, [0.0, 230.0, -12.0], TWO), (10, [0.0, 328.0, -12.0], TWO), (10, [0.0, 341.64, -8.0], TWO),
+        ]);
     }
     #[test]
     fn low_quality_draws_cleanly() {

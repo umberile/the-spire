@@ -26,7 +26,12 @@ pub struct Input {
     pub crouch: bool,
     pub use_: bool,
     pub cast: bool,
+    /// A discipline's second use; throws what is carried in the hands.
     pub throw: bool,
+    /// Choose a discipline: 1, 2, 3, or 0 for no change.
+    pub pick: u8,
+    /// Notches of the wheel.
+    pub wheel: i8,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -47,6 +52,13 @@ pub struct Player {
     pub sway: Quat,
     pub stride: f32,
     pub ground: u8,
+    /// The loose thing or moving part underfoot, or `u32::MAX`.
+    #[serde(skip, default = "nothing")]
+    pub on: u32,
+}
+
+fn nothing() -> u32 {
+    u32::MAX
 }
 
 pub struct Moved {
@@ -74,6 +86,7 @@ impl Player {
             sway: Quat::IDENTITY,
             stride: 0.0,
             ground: Mat::Earth as u8,
+            on: u32::MAX,
         }
     }
     pub fn up(&self) -> Vec3 {
@@ -301,6 +314,7 @@ impl Player {
         }
         self.grounded = true;
         self.ground = best.mat;
+        self.on = best.body;
         self.vel -= up * self.vel.dot(up);
         if best.plumb {
             // This stone tells you which way is down.

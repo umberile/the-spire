@@ -244,6 +244,9 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         shadow_range: 40.0,
         ..Default::default()
     };
+    // What daylight finds its way in by the crack.
+    b.a.zones.push(Zone { name: "hall", center: v3(0.0, h * 0.5, (z0 + z1) * 0.5), half: v3(hx + 1.0, h, 9.0), yaw: 0.0, sky: 0.0, echo: 0.85, fill: v3(0.020, 0.021, 0.026), soft: 0.5 });
+    b.a.probes = Some((v3(-hx + 0.3, 0.25, z1 + 0.3), v3(hx - 0.3, h - 0.5, z0 - 0.3), 1.7));
     b.solid("hall doors", Support::Shell, |g| doors(g, hx + 1.0, h, true, stone));
     b.solid("hall floor", Support::Shell, |g| {
         g.split = 3.0;
@@ -271,31 +274,12 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         }
         g.boxy(v3(-hx - 1.0, h, z1 - 1.0), v3(hx + 1.0, h + 0.8, -1.0));
     });
-    b.solid("inner doors", Support::Fixed, |g| {
-        for s in [-1.0f32, 1.0] {
-            g.mat(Mat::Wood, [0.34, 0.23, 0.15]);
-            g.boxy(v3(s * 0.015, 0.01, z1 - 0.62), v3(s * 2.2, 5.2, z1 - 0.42));
-            for k in 0..4 {
-                g.bevel(v3(s * 0.2, 0.25 + 1.25 * k as f32, z1 - 0.45), v3(s * 2.0, 1.3 + 1.25 * k as f32, z1 - 0.36), 0.03);
-            }
-            g.mat(Mat::Iron, [0.3, 0.29, 0.28]);
-            g.bevel(v3(s * 0.1, 1.35, z1 - 0.42), v3(s * 0.28, 1.75, z1 - 0.30), 0.02);
-        }
-        g.mat(Mat::Wood, [0.30, 0.20, 0.13]);
-        g.at(v3(0.0, 0.0, z1 - 0.52), |g| {
-            let o = Hole { x: 0.0, w: 4.4, sill: 0.0, spring: 5.2, rise: 1.55 };
-            g.wall_top(-2.2, 2.2, 5.2, 0.2, &[], &|x| arch_y(&o, x), 14)
-        });
-    });
-    b.a.interacts.push(Interact {
-        id: "inner-doors",
-        verb: Verb::Listen(&["Locked. On the far side somebody has hung a coat over the keyhole."]),
-        prompt: "Try the door",
-        pos: v3(0.2, 1.5, z1 - 0.36),
-        size: 0.45,
-        reach: 2.4,
-        dark: false,
-    });
+    // Beyond them is the Vestibule, and so are they.
+    b.portal("vestibule", Iso::yaw(v3(0.0, 0.0, z1 - 1.0), 0.0), super::vestibule::IN);
+    b.opening("inner doors", &[v3(0.0, 0.0, z1 + 4.0), v3(0.0, 0.0, z1 - 0.4), v3(0.0, 0.0, z1 - 2.4)]);
+    let door = |id, prompt, verb| Interact::new(id, prompt, verb, v3(0.30, 1.40, z1 - 0.96), 0.5, 3.0);
+    b.interact(door("inner-doors", "Try the door", Verb::Listen(&["Locked. On the far side somebody has hung a coat over the keyhole."])).until("signed-in"));
+    b.interact(door("inner-doors-open", "Push the doors", Verb::Set("vestibule-doors")).after("signed-in").until("vestibule-doors"));
 
     // The porter's corner.
     let desk = v3(4.9, 0.0, -11.4);
@@ -335,12 +319,14 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
     }));
     b.a.interacts.push(Interact {
         id: "register",
-        verb: Verb::Finish("register"),
+        verb: Verb::Read("register"),
         prompt: "Read the register",
         pos: on(v3(-0.15, 1.08, 0.0)),
         size: 0.36,
         reach: 2.4,
         dark: false,
+        when: "",
+        until: "",
     });
     let lamp = on(v3(0.72, 1.05, -0.12));
     b.solid("desk candle", Support::Rests, |g| g.at(lamp, |g| {
@@ -393,6 +379,8 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         size: 0.7,
         reach: 3.8,
         dark: false,
+        when: "",
+        until: "",
     });
     // A bed, made up.
     b.solid("bed", Support::Rests, |g| g.at(v3(7.3, 0.0, -16.2), |g| {
@@ -417,6 +405,8 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         size: 0.6,
         reach: 2.8,
         dark: false,
+        when: "",
+        until: "",
     });
     // A bell board and a row of empty hooks.
     b.solid("key board", Support::Fixed, |g| g.place(v3(hx - 0.02, 1.75, -14.0), Quat::from_rotation_y(-FRAC_PI_2), |g| {
@@ -442,6 +432,8 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         size: 0.6,
         reach: 2.8,
         dark: false,
+        when: "",
+        until: "",
     });
     b.solid("broom", Support::Rests, |g| {
         g.mat(Mat::Wood, props::OAK);
@@ -450,7 +442,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         g.place(v3(-8.52, 0.0, -9.6), Quat::from_rotation_z(0.21), |g| g.lathe(&[v2(0.0, 0.0), v2(0.16, 0.0), v2(0.05, 0.30), v2(0.0, 0.32)], 9));
     });
     // Sconces, one either side of the inner doors.
-    let mut wicks = vec![WickDef { id: "desk".into(), area: 1, pos: lamp + v3(0.0, 0.34, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: true }];
+    let mut wicks = vec![WickDef { part: None, id: "desk".into(), area: 1, pos: lamp + v3(0.0, 0.34, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None }];
     for (i, s) in [-1.0f32, 1.0].iter().enumerate() {
         let at = v3(s * 3.4, 2.3, z1 + 0.22);
         b.solid("sconce", Support::Fixed, |g| {
@@ -461,7 +453,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
                 props::candle(g, 0.032, 0.20);
             });
         });
-        wicks.push(WickDef { id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: false });
+        wicks.push(WickDef { part: None, id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     }
     let (pose, o) = gate_pose(Vec3::ZERO, true);
     b.portal("door", pose, o);

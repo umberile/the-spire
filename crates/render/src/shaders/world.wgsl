@@ -16,6 +16,7 @@ struct VOut {
     @location(2) @interpolate(perspective, centroid) uv: vec2f,
     @location(3) @interpolate(perspective, centroid) color: vec4f,
     @location(4) @interpolate(flat) mat: u32,
+    @location(5) @interpolate(flat) burn: vec4f, // from where, how far (0: not at all)
 }
 
 fn place(v: VIn) -> vec3f {
@@ -43,7 +44,8 @@ fn place(v: VIn) -> vec3f {
     let n = v.normal.xyz;
     o.normal = vec3f(dot(v.m0.xyz, n), dot(v.m1.xyz, n), dot(v.m2.xyz, n));
     o.uv = v.uv;
-    o.color = vec4f(v.color.rgb * v.extra.rgb, v.color.a);
+    o.burn = vec4f(v.extra.xyz, max(-v.extra.w, 0.0));
+    o.color = vec4f(v.color.rgb * select(v.extra.rgb, vec3f(1.0), v.extra.w < 0.0), v.color.a);
     o.mat = v.mat;
     return o;
 }
@@ -55,10 +57,10 @@ fn place(v: VIn) -> vec3f {
     return V.vp * vec4f(place(v), 1.0);
 }
 
-// Metres per repeat for each material; shininess of metals.
-const SCALE = array<f32, 21>(3.2, 1.6, 2.4, 2.0, 3.0, 2.6, 6.0, 1.2, 1.4, 2.0, 0.8, 0.7, 0.42, 1.5, 2.8, 0.5, 0.9, 0.5, 3.0, 1.0, 1.0);
-const METAL = array<f32, 21>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85, 1.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const STONE = array<f32, 21>(1.0, 0.9, 1.0, 0.25, 0.0, 0.0, 0.5, 0.0, 0.0, 0.35, 0.0, 0.0, 0.0, 0.2, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+// SCALE, RELIEF, METAL and STONE are written out from the materials themselves.
+
+
+
 
 struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32 }
 
@@ -98,32 +100,168 @@ fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
     return s * 0.25;
 }
 
+struct Look { al: vec4f, su: vec4f }
+/// Rock and ground never show where they repeat: two copies, shifted by a slow
+/// noise, trade places wherever one stands higher than the other.
+fn loose(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
+    let l = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
+    let k = floor(l);
+    let f = l - k;
+    let a = uv + sin(vec2f(3.1, 7.7) * k) * 3.0;
+    let b = uv + sin(vec2f(3.1, 7.7) * (k + 1.0)) * 3.0;
+    var o: Look;
+    if (f < 0.68) {
+        o.al = textureSampleGrad(tex_albedo, samp, a, m, dx, dy);
+        o.su = textureSampleGrad(tex_surface, samp, a, m, dx, dy);
+        if (f < 0.32) { return o; }
+    }
+    var q: Look;
+    q.al = textureSampleGrad(tex_albedo, samp, b, m, dx, dy);
+    q.su = textureSampleGrad(tex_surface, samp, b, m, dx, dy);
+    if (f >= 0.68) { return q; }
+    let w = smoothstep(0.40, 0.60, f + (q.al.a - o.al.a) * 0.22);
+    return Look(mix(o.al, q.al, w), mix(o.su, q.su, w));
+}
+fn plain(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
+    return Look(textureSampleGrad(tex_albedo, samp, uv, m, dx, dy), textureSampleGrad(tex_surface, samp, uv, m, dx, dy));
+}
+fn pick(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
+    if (m == ROCK) { return loose(uv, m, dx, dy); }
+    return plain(uv, m, dx, dy);
+}
+
 struct Tex { al: vec4f, su: vec4f, bend: vec3f }
+/// Sun that came through leaded glass brings its colours along.
+fn stained(p: vec3f) -> vec3f {
+    let l = V.sun_dir.xyz;
+    for (var i = 0u; i < u32(V.probe_n.w); i++) {
+        let g = V.panes[i];
+        let n = cross(g.r.xyz, g.u.xyz);
+        let dn = dot(l, n);
+        if (abs(dn) < 1e-3) { continue; }
+        let t = dot(g.o.xyz - p, n) / dn;
+        if (t <= 0.0) { continue; }
+        let q = p + l * t - g.o.xyz;
+        let at = vec2f(dot(q, g.r.xyz), dot(q, g.u.xyz));
+        if (abs(at.x) > g.r.w || abs(at.y) > g.u.w) { continue; }
+        // Edges soften with distance, as the sun is not a point.
+        let c = textureSampleLevel(tex_albedo, samp, vec2f(at.x, -at.y) / SCALE[GLASS], GLASS, clamp(log2(1.0 + t * 0.9) + 1.0, 0.0, 6.0)).rgb;
+        return pow(c, vec3f(1.25)) * 1.5;
+    }
+    return vec3f(1.0);
+}
+
+/// What a smooth surface shows of the room, taken from the last picture drawn.
+fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
+    if (V.prev_t.z < 0.5 || rough > 0.52) { return vec4f(0.0); }
+    let d = pos - V.cam.xyz;
+    let p = (V.prev * vec4f(dot(d, V.right.xyz), dot(d, V.up.xyz), dot(d, V.back.xyz), 1.0)).xyz;
+    let q = (V.prev * vec4f(dot(r, V.right.xyz), dot(r, V.up.xyz), dot(r, V.back.xyz), 0.0)).xyz;
+    let size = vec2f(textureDimensions(last_depth));
+    let j = ign(frag + 3.1);
+    var step = 0.05 - p.z * 0.012;
+    var t = step * (0.6 + 0.8 * j);
+    var before = 0.0;
+    for (var i = 0; i < 26; i++) {
+        let x = p + q * t;
+        if (x.z > -0.07) { break; }
+        let s = x.xy / (-x.z * V.prev_t.xy) * vec2f(0.5, -0.5) + 0.5;
+        if (any(s < vec2f(0.0)) || any(s > vec2f(1.0))) { break; }
+        let gap = -x.z - textureLoad(last_depth, vec2i(s * size), 0).r;
+        if (gap > 0.0 && gap < step * 1.6 + 0.12) {
+            var lo = before; var hi = t;
+            var at = s;
+            for (var k = 0; k < 5; k++) {
+                let m = (lo + hi) * 0.5;
+                let y = p + q * m;
+                at = y.xy / (-y.z * V.prev_t.xy) * vec2f(0.5, -0.5) + 0.5;
+                if (-y.z > textureLoad(last_depth, vec2i(at * size), 0).r) { hi = m; } else { lo = m; }
+            }
+            let e = min(at, 1.0 - at);
+            let sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z);
+            let lod = clamp(log2(1.0 + rough * rough * hi / max(-p.z, 0.3) * size.y * 0.9), 0.0, 4.0);
+            return vec4f(min(textureSampleLevel(last_color, samp_clamp, at, lod).rgb, vec3f(12.0)), sure);
+        }
+        before = t;
+        step *= 1.21;
+        t += step;
+    }
+    return vec4f(0.0);
+}
+
 /// A texture laid on from three sides, for shapes too curved to unwrap.
 fn from_sides(p: vec3f, n: vec3f, m: u32, scale: f32, px: vec3f, py: vec3f) -> Tex {
-    var w = pow(abs(n), vec3f(5.0));
+    var w = pow(abs(n), vec3f(6.0));
+    w /= w.x + w.y + w.z;
+    w = max(w - 0.05, vec3f(0.0));
     w /= w.x + w.y + w.z;
     var t = Tex(vec4f(0.0), vec4f(0.0), vec3f(0.0));
     let q = p / scale; let dx = px / scale; let dy = py / scale;
-    if (w.x > 0.02) {
-        let s = textureSampleGrad(tex_surface, samp, vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
-        t.al += w.x * textureSampleGrad(tex_albedo, samp, vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
-        t.su += w.x * s;
-        t.bend += w.x * vec3f(0.0, 1.0 - s.y * 2.0, s.x * 2.0 - 1.0);
+    if (w.x > 0.0) {
+        let s = pick(vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
+        t.al += w.x * s.al;
+        t.su += w.x * s.su;
+        t.bend += w.x * vec3f(0.0, 1.0 - s.su.y * 2.0, s.su.x * 2.0 - 1.0);
     }
-    if (w.y > 0.02) {
-        let s = textureSampleGrad(tex_surface, samp, q.xz, m, dx.xz, dy.xz);
-        t.al += w.y * textureSampleGrad(tex_albedo, samp, q.xz, m, dx.xz, dy.xz);
-        t.su += w.y * s;
-        t.bend += w.y * vec3f(s.x * 2.0 - 1.0, 0.0, s.y * 2.0 - 1.0);
+    if (w.y > 0.0) {
+        let s = pick(q.xz, m, dx.xz, dy.xz);
+        t.al += w.y * s.al;
+        t.su += w.y * s.su;
+        t.bend += w.y * vec3f(s.su.x * 2.0 - 1.0, 0.0, s.su.y * 2.0 - 1.0);
     }
-    if (w.z > 0.02) {
-        let s = textureSampleGrad(tex_surface, samp, vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
-        t.al += w.z * textureSampleGrad(tex_albedo, samp, vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
-        t.su += w.z * s;
-        t.bend += w.z * vec3f(s.x * 2.0 - 1.0, 1.0 - s.y * 2.0, 0.0);
+    if (w.z > 0.0) {
+        let s = pick(vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
+        t.al += w.z * s.al;
+        t.su += w.z * s.su;
+        t.bend += w.z * vec3f(s.su.x * 2.0 - 1.0, 1.0 - s.su.y * 2.0, 0.0);
     }
     return t;
+}
+
+/// Where the eye really meets a surface with depth to it: follow the view
+/// down through the relief. `v` points to the eye; its z is out of the surface.
+fn delve(uv: vec2f, m: u32, v: vec3f, depth: f32, dx: vec2f, dy: vec2f) -> vec3f {
+    let n = ceil(mix(22.0, 8.0, v.z));
+    let step = -v.xy / max(v.z, 0.14) * depth / n;
+    var at = uv;
+    var level = 1.0;
+    var h = textureSampleGrad(tex_albedo, samp, at, m, dx, dy).a;
+    var before = h;
+    for (var i = 0; i < 24; i++) {
+        if (h >= level) { break; }
+        before = h - level;
+        at += step;
+        level -= 1.0 / n;
+        h = textureSampleGrad(tex_albedo, samp, at, m, dx, dy).a;
+    }
+    if (level < 1.0) {
+        let after = h - level;
+        let t = clamp(after / max(after - before, 1e-4), 0.0, 1.0);
+        at -= step * t;
+        level += t / n;
+    }
+    return vec3f(at, level);
+}
+/// Rock lies in beds, and no two are quite one colour.
+fn beds(p: vec3f) -> vec3f {
+    let warp = textureSampleLevel(tex_noise, samp, p.xz * 0.0021, 0.0).b * 26.0 + textureSampleLevel(tex_noise, samp, p.xz * 0.021, 0.0).a * 2.2;
+    let b = textureSampleLevel(tex_noise, samp, vec2f(0.37, (p.y + warp) * 0.0105), 0.0);
+    let stain = textureSampleLevel(tex_noise, samp, vec2f((p.x + p.z) * 0.0137 + warp * 0.004, p.y * 0.0042), 0.0);
+    let hue = mix(vec3f(0.55, 0.47, 0.40), vec3f(0.42, 0.44, 0.48), smoothstep(0.35, 0.65, b.b));
+    return hue * (0.62 + 0.75 * b.g) * (0.84 + 0.24 * smoothstep(0.30, 0.62, stain.b));
+}
+/// How much of a light from direction `l` gets past the relief around a point.
+fn relief_shade(at: vec3f, m: u32, l: vec3f, depth: f32, dx: vec2f, dy: vec2f) -> f32 {
+    if (l.z < 0.02) { return 1.0; }
+    let far = min((1.0 - at.z) * depth / l.z, 0.05);
+    let n = 6.0;
+    var s = 0.0;
+    for (var i = 1.0; i <= n; i += 1.0) {
+        let t = far * i / n;
+        let h = textureSampleGrad(tex_albedo, samp, at.xy + l.xy * t, m, dx, dy).a;
+        s = max(s, (h - at.z - l.z * t / depth) * (1.0 - 0.6 * i / n));
+    }
+    return clamp(1.0 - s * 5.0, 0.0, 1.0);
 }
 
 fn shade(i: VOut, front: bool) -> vec4f {
@@ -135,41 +273,54 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let sides = (i.mat & 0x100u) != 0u;
     var n = normalize(i.normal);
     // Blades of grass are lit alike from either side.
-    if (!front && m != 5u) { n = -n; }
+    if (!front && m != GRASS) { n = -n; }
 
-    if (m == 19u) {
+    if (m == GLOW) {
         let g = air(i.pos, dir, dist, sky_soft(dir));
         return vec4f(i.color.rgb * 6.0 * g.through + g.add, 0.0);
     }
 
-    let uv = i.uv / SCALE[m];
+    var uv = i.uv / SCALE[m];
     let dx = dpdx(uv); let dy = dpdy(uv);
     let px = dpdx(i.pos); let py = dpdy(i.pos);
+    // Tangent frame from the way the texture lies on the screen.
+    let c1 = cross(py, n); let c2 = cross(n, px);
+    let tt = c1 * dx.x + c2 * dy.x;
+    let bb = c1 * dx.y + c2 * dy.y;
+    let mx = max(dot(tt, tt), dot(bb, bb));
+    let im = select(0.0, inverseSqrt(mx), mx > 1e-20);
+    let vt = vec3f(-dot(dir, tt) * im, -dot(dir, bb) * im, max(-dot(dir, n), 0.0));
     var bend = vec3f(0.0);
     var al: vec4f;
     var su: vec4f;
     var tint = i.color.rgb;
-    if (m == 20u) {
+    var sunk = 1.0;
+    if (m == GROUND) {
         // Ground: earth, grass, rock and paving, each showing through where
         // the one above it is thin.
-        let far = smoothstep(18.0, 90.0, dist);
-        let e = textureSampleGrad(tex_albedo, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0);
-        let g = textureSampleGrad(tex_albedo, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6);
-        var r = Tex(vec4f(0.5), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
-        if (i.color.g > 0.02) { r = from_sides(i.pos, n, 6u, 7.0, px, py); }
-        let c = textureSampleGrad(tex_albedo, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2);
+        let lean = -vt.xy / max(vt.z, 0.35) * smoothstep(14.0, 5.0, dist);
+        let ue = uv / SCALE[EARTH]; let ug = uv * 1.45 / SCALE[GRASS]; let uc = uv / SCALE[COBBLE];
+        let ka = 1.0 / SCALE[EARTH]; let kg = 1.45 / SCALE[GRASS]; let kc = 1.0 / SCALE[COBBLE];
+        var c = Look(vec4f(0.0), vec4f(0.0));
+        if (i.color.b > 0.02) {
+            let h = textureSampleGrad(tex_albedo, samp, uc, COBBLE, dx * kc, dy * kc).a;
+            c = plain(uc + lean * (1.0 - h) * RELIEF[COBBLE] * kc, COBBLE, dx * kc, dy * kc);
+        }
+        let e = loose(ue, EARTH, dx * ka, dy * ka);
+        var g = Look(vec4f(0.0), vec4f(0.0));
+        if (i.color.r > 0.02) { g = loose(ug, GRASS, dx * kg, dy * kg); }
+        var r = Tex(vec4f(0.0), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
+        if (i.color.g > 0.02) { r = from_sides(i.pos, n, ROCK, SCALE[ROCK] * 1.35, px, py); }
         let nz = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.021, 0.0);
         let wob = (nz.b - 0.5) * 0.7 + (nz.a - 0.5) * 0.4;
-        var w = vec4f(0.35 + e.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.a * 0.35 - 0.25, i.color.g * 2.4 + r.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.a * 0.9 - 0.75);
-        w = max(w - (max(max(w.x, w.y), max(w.z, w.w)) - 0.28), vec4f(0.0));
+        var w = vec4f(0.35 + e.al.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.al.a * 0.35 - 0.25, i.color.g * 2.4 + r.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.al.a * 0.9 - 0.75);
+        w = max(w - (max(max(w.x, w.y), max(w.z, w.w)) - 0.22), vec4f(0.0));
+        w *= vec4f(1.0, f32(i.color.r > 0.02), f32(i.color.g > 0.02), f32(i.color.b > 0.02));
         w /= w.x + w.y + w.z + w.w;
-        al = e * w.x + g * w.y + r.al * w.z + c * w.w;
+        al = e.al * w.x + g.al * w.y + r.al * w.z + c.al * w.w;
         bend = r.bend * w.z;
-        su = textureSampleGrad(tex_surface, samp, uv / 3.0, 4u, dx / 3.0, dy / 3.0) * w.x
-            + textureSampleGrad(tex_surface, samp, uv / 2.6, 5u, dx / 2.6, dy / 2.6) * w.y
-            + vec4f(0.5, 0.5, r.su.z, r.su.w) * w.z
-            + textureSampleGrad(tex_surface, samp, uv / 2.2, 3u, dx / 2.2, dy / 2.2) * w.w;
-        tint = vec3f(0.74, 0.66, 0.57) * w.x + vec3f(1.05, 0.93, 0.66) * w.y + vec3f(0.47, 0.45, 0.45) * w.z + vec3f(0.66, 0.62, 0.56) * w.w;
+        su = e.su * w.x + g.su * w.y + vec4f(0.5, 0.5, r.su.z, r.su.w) * w.z + c.su * w.w;
+        tint = vec3f(0.80, 0.70, 0.60) * w.x + vec3f(1.25, 1.08, 0.80) * w.y + beds(i.pos) * w.z + vec3f(0.70, 0.66, 0.60) * w.w;
         let patches = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.0045, 0.0);
         tint *= 0.72 + 0.56 * mix(patches.g, nz.r, 0.4);
         tint = mix(tint, tint * vec3f(0.85, 0.95, 0.80), patches.b);
@@ -179,24 +330,36 @@ fn shade(i: VOut, front: bool) -> vec4f {
         su = vec4f(0.5, 0.5, t.su.zw);
         bend = t.bend;
     } else {
-        al = textureSampleGrad(tex_albedo, samp, uv, m, dx, dy);
-        su = textureSampleGrad(tex_surface, samp, uv, m, dx, dy);
+        // Up close, stone has depth.
+        let near = smoothstep(20.0, 9.0, dist);
+        if (RELIEF[m] > 0.004 && near > 0.0 && im > 0.0 && V.screen.z > 0.0) {
+            let depth = RELIEF[m] / SCALE[m] * near;
+            let at = delve(uv, m, vt, depth, dx, dy);
+            uv = at.xy;
+            let l = V.sun_dir.xyz;
+            if (V.sun_col.w >= 0.0 && dist < 12.0) {
+                sunk = relief_shade(at, m, vec3f(dot(l, tt) * im, dot(l, bb) * im, dot(l, n)), depth, dx, dy);
+            }
+        }
+        let t = plain(uv, m, dx, dy);
+        al = t.al;
+        su = t.su;
     }
-    // Tangent frame from the way the texture lies on the screen.
-    let c1 = cross(py, n); let c2 = cross(n, px);
-    let tt = c1 * dx.x + c2 * dy.x;
-    let bb = c1 * dx.y + c2 * dy.y;
-    let mx = max(dot(tt, tt), dot(bb, bb));
     let sm = su.xy * 2.0 - 1.0;
     let geo_n = n;
-    if (mx > 1e-20) {
-        let im = inverseSqrt(mx);
-        n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y);
+    n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y + bend);
+    // A last grain, for when a surface is right under the nose.
+    let close = smoothstep(3.6, 0.8, dist);
+    if (close > 0.0 && METAL[m] < 0.5) {
+        let q = select(i.uv, i.pos.xz + i.pos.y * vec2f(0.71, 0.70), sides || m == GROUND);
+        let f = textureSampleGrad(tex_noise, samp, q * 3.7, dpdx(q) * 3.7, dpdy(q) * 3.7) - 0.5;
+        al = vec4f(al.rgb * (1.0 + (f.a * 0.30 + f.b * 0.12) * close), al.a);
+        n = normalize(n + (tt * f.b + bb * f.a) * im * 0.16 * close * f32(m != GLASS));
     }
-    n = normalize(n + bend);
 
     var base = al.rgb * tint;
-    if (m == 5u) { base *= 1.9; }
+    // A blade of grass is its own colour; the litter texture is for the ground.
+    if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
     var rough = su.z;
     let stone = STONE[m];
     let weather = V.horizon.w;
@@ -214,7 +377,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let s2 = textureSampleLevel(tex_noise, samp, vec2f(along * 0.41, i.pos.y * 0.021), 0.0).b;
         let s3 = textureSampleLevel(tex_noise, samp, vec2f(along * 0.0105, i.pos.y * 0.0016), 0.0).g;
         let streak = smoothstep(0.42, 0.74, mix(s1 * 0.6 + s2 * 0.4, s3 * 0.55 + s1 * 0.45, far_s));
-        let soot = smoothstep(0.54, 0.78, textureSampleLevel(tex_noise, samp, vec2f(along * 0.017 + 0.3, i.pos.y * 0.012), 0.0).r);
+        let flat_s = i.pos.xz * 0.019;
+        let soot = smoothstep(0.54, 0.78, textureSampleLevel(tex_noise, samp, select(vec2f(along * 0.017 + 0.3, i.pos.y * 0.012), flat_s, geo_n.y > 0.7), 0.0).r);
         let w = weather * stone;
         base *= 1.0 - w * wall * 0.52 * streak;
         base = mix(base, base * vec3f(0.30, 0.27, 0.25), w * soot * 0.72 * (0.35 + 0.65 * wall));
@@ -228,27 +392,39 @@ fn shade(i: VOut, front: bool) -> vec4f {
     s.n = n;
     s.v = -dir;
     s.rough = clamp(rough, 0.08, 1.0);
-    s.metal = METAL[m] * (1.0 - smoothstep(0.62, 0.8, rough) * 0.8);
+    s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
 
     let z = zones_at(i.pos);
     let open = i.color.a;
     let cav = su.w;
-    let hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
+    let r = reflect(dir, n);
+    var hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
+    var shine = sky_soft(r) * z.sky * open * V.ground.w;
+    if (V.probe_o.w > 0.5) {
+        let s = round_at(i.pos, geo_n);
+        hemi = towards(s, n, 0.667) * mix(1.0, open, 0.6) + z.fill;
+        shine = towards(s, r, 0.9) * open;
+    }
+    let seen = mirrored(i.pos, r, s.rough, i.clip.xy);
+    shine = mix(shine, seen.rgb, seen.a);
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
-    let r = reflect(dir, n);
     let f0 = mix(vec3f(0.035), s.base, s.metal);
     let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
-    ambient += sky_soft(r) * fr * z.sky * open * cav * (1.0 - s.rough * 0.55) * V.ground.w;
-    ambient += hemi * f0 * s.metal * 0.6;
+    ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
+    ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
+    // Glass is lit from behind.
+    if (m == GLASS) { ambient += pow(al.rgb, vec3f(1.2)) * (sky_soft(dir) * 2.6 + V.sun_col.rgb * 0.035 + V.sun_col.rgb * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 24.0) * 0.6) * V.ground.w; }
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
     if (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 && V.sun_col.r > 0.0) {
-        let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos);
-        direct += brdf(s, V.sun_dir.xyz, V.sun_col.rgb * sh);
+        let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk;
+        var tone = V.sun_col.rgb * sh;
+        if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
+        direct += brdf(s, V.sun_dir.xyz, tone);
         // Light comes through a dry blade as well as off it.
-        if (m == 5u) { direct += s.base * V.sun_col.rgb * sh * (0.10 + 0.55 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
+        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {
@@ -286,14 +462,19 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (att <= 0.0) { continue; }
         att *= point_shadow(l, i.pos, geo_n);
         direct += brdf(s, ld, l.col.rgb * att * PI);
-        ambient += s.base * l.col.rgb * att * 0.045;
+        ambient += s.base * l.col.rgb * att * select(0.045, 0.012, V.probe_o.w > 0.5);
     }
 
     var lit = ambient + direct;
+    // A note washing over things as it passes.
+    if (V.pulse.w >= 0.0) {
+        let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
+        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
+    }
     let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
     let a = air(i.pos, dir, dist, near_sky);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
-    lit = lit * a.through + a.add + beams(dir, dist, i.clip.xy);
+    lit = lit * a.through + a.add + beams(dir, dist, i.clip.xy, V.screen.z);
     return vec4f(lit, clamp(share, 0.0, 1.0) * f32(dist < 120.0));
 }
 
@@ -301,7 +482,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     return shade(i, front);
 }
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    let c = shade(i, front);
+    var c = shade(i, front);
+    if (i.burn.w > 0.0) {
+        // Cloth burns away from where it caught, black and then gone.
+        let q = vec2f(i.pos.x + i.pos.z, i.pos.y);
+        let ragged = (textureSampleLevel(tex_noise, samp, q * 0.13, 0.0).b - 0.5) * 0.9 + (textureSampleLevel(tex_noise, samp, q * 0.61, 0.0).a - 0.5) * 0.28;
+        let e = distance(i.pos, i.burn.xyz) + ragged * min(i.burn.w, 1.0) - i.burn.w;
+        if (e < 0.0) { discard; }
+        c = vec4f(c.rgb * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
+    }
     if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
     return c;
 }

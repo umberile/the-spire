@@ -4,6 +4,8 @@ pub mod gpu;
 pub mod renderer;
 pub mod scene;
 pub mod text;
+pub mod pack;
+pub mod probes;
 pub mod textures;
 pub mod ui;
 

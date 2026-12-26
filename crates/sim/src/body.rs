@@ -77,7 +77,7 @@ pub type Knocks = Vec<(usize, f32)>;
 
 /// Advance all bodies one tick. `held` names one that is being carried and
 /// where (in its own place's coordinates) the hand wants it.
-pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, dt: f32) -> Knocks {
+pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, dt: f32, parts: &dyn Fn(usize, Vec3, Vec3, &mut Vec<Tri>)) -> Knocks {
     let mut knocks = vec![];
     let h = dt / SUB as f32;
     let defs = &w.bodies;
@@ -93,11 +93,12 @@ pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, d
         })
         .collect();
 
-    // Wake anything touched by something moving.
+    // Wake anything touched by something moving. Lying awake is not moving, or
+    // two crates would keep each other up all night.
     let moving: Vec<(usize, Vec3, f32)> = bodies
         .iter()
         .enumerate()
-        .filter(|(i, b)| b.still < 0.5 || held.is_some_and(|x| x.0 == *i))
+        .filter(|(i, b)| b.still < 0.1 || held.is_some_and(|x| x.0 == *i))
         .map(|(i, b)| (b.area, b.pos, defs[i].half.length()))
         .collect();
     for (i, b) in bodies.iter_mut().enumerate() {
@@ -117,6 +118,7 @@ pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, d
         if b.still < 0.5 {
             let r = Vec3::splat(defs[i].half.length() + 0.15 + b.vel.length() * dt);
             w.gather(b.area, b.pos, b.pos - r, b.pos + r, &mut t);
+            parts(b.area, b.pos - r, b.pos + r, &mut t);
         }
         near.push(t);
     }
@@ -307,6 +309,7 @@ pub fn step(w: &World, bodies: &mut [Body], held: Option<(usize, Vec3, Quat)>, d
                 near[i].clear();
                 let r = Vec3::splat(defs[i].half.length() + 0.15);
                 w.gather(b.area, path.pos, path.pos - r, path.pos + r, &mut near[i]);
+                parts(b.area, path.pos - r, path.pos + r, &mut near[i]);
             }
             b.pos = path.pos;
             let a = b.spin.length();

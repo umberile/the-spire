@@ -7,13 +7,14 @@
 //! two places can have entirely different suns.
 
 use crate::gpu::*;
-use crate::scene::{Frame, Fx};
+use crate::probes::Probes;
+use crate::scene::{Frame, Fx, Thing};
 use crate::text::{Atlas, Face, Fonts};
 use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Mesh, Vertex};
+use spire_sim::geo::{Mat, Mesh, Vertex};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -21,10 +22,10 @@ use wgpu::*;
 const NEAR: f32 = 0.05;
 const MAX_VIEWS: usize = 12;
 const MAX_LEVEL: u32 = 4;
-const SLOT: u64 = 2048;
+const SLOT: u64 = 4096;
 const SLOTS: usize = 64;
 const MAX_LIGHTS: usize = 1024;
-const MAX_INDEX: usize = 65536;
+const MAX_INDEX: usize = 1 << 17;
 const CX: usize = 16;
 const CY: usize = 9;
 const CZ: usize = 24;
@@ -40,14 +41,18 @@ pub struct Quality {
     pub scale: f32,
     pub ao: bool,
     pub grass: f32,
+    /// Half-size surfaces. Takes effect at the next start.
+    pub coarse: bool,
+    /// Smooth floors show the room.
+    pub mirrors: bool,
 }
 
 impl Quality {
     pub fn level(n: u32) -> Quality {
         match n {
-            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45 },
-            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75 },
-            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0 },
+            0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45, coarse: true, mirrors: false },
+            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75, coarse: false, mirrors: true },
+            _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false, mirrors: true },
         }
     }
 }
@@ -111,6 +116,14 @@ struct ViewU {
     gates: [GateU; 4],
     counts: [u32; 4],
     screen: Vec4,
+    prev: Mat4,
+    prev_t: Vec4,
+    probes: [Vec4; 3],
+    probe_n: Vec4,
+    panes: [[Vec4; 3]; 4],
+    pulse: Vec4,
+    pulse_c: Vec4,
+    heaven: Vec4,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -174,6 +187,7 @@ struct GpuScatter {
     cells: Vec<(u32, u32, Vec3, Vec3)>,
     mesh: usize,
     range: f32,
+    far: Option<(usize, f32)>,
 }
 
 struct GpuArea {
@@ -182,6 +196,8 @@ struct GpuArea {
     chunks: Vec<Chunk>,
     scatter: Vec<GpuScatter>,
     signs: Option<(Buffer, u32)>,
+    /// Writing that has to be sung to, kept back until it is.
+    sung: Vec<(usize, Vec<SignV>)>,
     /// For each doorway, how much sun stands in it on this side: 0..1.
     gate_sun: Vec<f32>,
 }
@@ -216,9 +232,15 @@ struct Targets {
     resolve: TextureView,
     depth: TextureView,
     depth_read: TextureView,
+    /// Light shafts at half size, rough and then smooth.
+    beams: [TextureView; 2],
     ao: TextureView,
     ao_size: (u32, u32),
     bloom: Vec<(TextureView, u32, u32)>,
+    /// The last picture at half size, and blurrier and blurrier; then its depth.
+    last: Vec<(TextureView, u32, u32)>,
+    last_all: TextureView,
+    last_deep: TextureView,
     bytes: u64,
 }
 
@@ -234,7 +256,10 @@ struct Pipes {
     fx: RenderPipeline,
     mote: RenderPipeline,
     sign: RenderPipeline,
+    sung: RenderPipeline,
     ao: RenderPipeline,
+    beams: RenderPipeline,
+    deep: RenderPipeline,
 }
 
 struct View {
@@ -250,6 +275,7 @@ struct View {
     scissor: [u32; 4],
     lights: (u32, u32),
     fx: (u32, u32),
+    sung: (u32, u32),
 }
 
 pub struct Renderer {
@@ -258,12 +284,15 @@ pub struct Renderer {
     clock: Option<crate::gpu::Clock>,
     pub stats: Stats,
     pub quality: Quality,
+    /// For pictures: wait until bounced light has settled.
+    pub careful: bool,
     out: TextureFormat,
     view_buf: Buffer,
     light_buf: Buffer,
     cluster_buf: Buffer,
     inst_buf: Buffer,
     fx_buf: Buffer,
+    sung_buf: Buffer,
     gate_buf: Buffer,
     post_buf: Buffer,
     ui_buf: Buffer,
@@ -292,11 +321,16 @@ pub struct Renderer {
     ui_tex: Texture,
     pipes: Pipes,
     shadow_pipe: RenderPipeline,
-    post_pipes: [RenderPipeline; 4],
+    post_pipes: [RenderPipeline; 5],
     ui_pipe: RenderPipeline,
     targets: Option<Targets>,
     world: Option<GpuWorld>,
     bind: Option<(BindGroup, BindGroup)>,
+    /// Each material's average colour.
+    mean: Vec<Vec3>,
+    probes: Option<Probes>,
+    /// Where the last picture was taken from: place, pose, half its field of view.
+    from: Option<(usize, Iso, f32, f32)>,
 }
 
 const VERT: &[VertexAttribute] = &vertex_attr_array![0 => Float32x3, 1 => Snorm16x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint32];
@@ -364,7 +398,7 @@ fn world_pipe(d: &Device, layout: &PipelineLayout, samples: u32, s: PipeSpec) ->
 
 fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout, samples: u32) -> Pipes {
     let common = include_str!("shaders/common.wgsl");
-    let world = module(d, "world", format!("{common}\n{}", include_str!("shaders/world.wgsl")));
+    let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
     let sky = module(d, "sky", format!("{common}\n{}", include_str!("shaders/sky.wgsl")));
     let fx = module(d, "fx", format!("{common}\n{}", include_str!("shaders/fx.wgsl")));
     let dep = if samples > 1 { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
@@ -377,6 +411,10 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
     let sb = [vbl(size_of::<SignV>(), VertexStepMode::Vertex, SIGN)];
     let keep = StencilOperation::Keep;
     let premul = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    let plus = Some(BlendState {
+        color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+        alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+    });
     let times = Some(BlendState {
         color: BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
         alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
@@ -423,6 +461,22 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: true,
         })
     };
+    let shafts = module(d, "beams", format!("{common}\n{}", include_str!("shaders/beams.wgsl").replace("DEPTH_TYPE", dep)));
+    let bpl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(layout), Some(ao_layout)], immediate_size: 0 });
+    let flat = |fs: &str, format: TextureFormat| {
+        let (ao, vs, apl) = if fs == "fs_beams" { (&shafts, "vs_beams", &bpl) } else { (&ao, "vs_ao", &apl) };
+        d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some(fs),
+            layout: Some(apl),
+            vertex: VertexState { module: ao, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState { module: ao, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(format.into())] }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
     Pipes {
         opaque: solid("opaque", "fs", Some(wgpu::Face::Back)),
         opaque_clip: solid("opaque beyond", "fs_clip", Some(wgpu::Face::Back)),
@@ -446,22 +500,10 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         fx: soft("fx", "vs_fx", "fs_fx", &fb, premul),
         mote: soft("motes", "vs_mote", "fs_mote", &[], premul),
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
-        ao: d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("ao"),
-            layout: Some(&apl),
-            vertex: VertexState { module: &ao, entry_point: Some("vs_ao"), compilation_options: Default::default(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(FragmentState {
-                module: &ao,
-                entry_point: Some("fs_ao"),
-                compilation_options: Default::default(),
-                targets: &[Some(TextureFormat::R8Unorm.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        }),
+        sung: soft("sung writing", "vs_sign", "fs_sung", &sb, plus),
+        ao: flat("fs_ao", TextureFormat::R8Unorm),
+        beams: flat("fs_beams", HDR),
+        deep: flat("fs_deep", TextureFormat::R16Float),
     }
 }
 
@@ -514,6 +556,11 @@ impl Renderer {
                 entry(9, vf, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(10, fr, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(11, fr, BindingType::Sampler(SamplerBindingType::Filtering)),
+                entry(12, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(13, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(14, fr, tex(FLOAT, TextureViewDimension::D3, false)),
+                entry(15, fr, tex(FLOAT, TextureViewDimension::D2, false)),
+                entry(16, fr, tex(FLOAT, TextureViewDimension::D2, false)),
             ],
         });
         let post_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -524,6 +571,7 @@ impl Renderer {
                 entry(2, fr, BindingType::Sampler(SamplerBindingType::Filtering)),
                 entry(3, fr, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(4, fr, tex(FLOAT, TextureViewDimension::D2, false)),
+                entry(5, fr, tex(FLOAT, TextureViewDimension::D2, false)),
             ],
         });
         let ui_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -554,7 +602,9 @@ impl Renderer {
 
         // Materials.
         let layers = textures::all();
-        let n = textures::SIZE as u32;
+        // On the lowest setting the largest size is left on disk.
+        let skip = quality.coarse as u32;
+        let n = textures::SIZE as u32 >> skip;
         let mips = n.ilog2() + 1;
         let array = |label: &str, format: TextureFormat| {
             d.create_texture(&TextureDescriptor {
@@ -578,33 +628,19 @@ impl Renderer {
                 Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
         };
-        // Mip chains, several at a time.
-        let chains: Vec<[Vec<Vec<u8>>; 2]> = std::thread::scope(|s| {
-            let hs: Vec<_> = layers
-                .into_iter()
-                .map(|l| {
-                    s.spawn(move || {
-                        [(l.albedo, true), (l.surface, false)].map(|(top, srgb)| {
-                            let mut v = vec![top];
-                            let mut m = n as usize;
-                            while m > 1 {
-                                let next = textures::half(v.last().unwrap(), m, srgb);
-                                v.push(next);
-                                m /= 2;
-                            }
-                            v
-                        })
-                    })
-                })
-                .collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        for (i, [a, s]) in chains.iter().enumerate() {
+        for (i, l) in layers.iter().enumerate() {
             for m in 0..mips {
-                put(&ta, i as u32, m, n >> m, &a[m as usize]);
-                put(&ts, i as u32, m, n >> m, &s[m as usize]);
+                put(&ta, i as u32, m, n >> m, &l.albedo[(m + skip) as usize]);
+                put(&ts, i as u32, m, n >> m, &l.surface[(m + skip) as usize]);
             }
         }
+        let mean = layers
+            .iter()
+            .map(|l| {
+                let c = l.albedo.last().unwrap();
+                Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32).map(|v| (v / 255.0).powf(2.2))
+            })
+            .collect();
         let arr = |t: &Texture| t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
         let tn = d.create_texture(&TextureDescriptor {
             label: Some("noise"),
@@ -629,7 +665,7 @@ impl Renderer {
 
         // Shadow drawing.
         let common = include_str!("shaders/common.wgsl");
-        let world = module(d, "world", format!("{common}\n{}", include_str!("shaders/world.wgsl")));
+        let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let shadow_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("shadow"),
@@ -679,7 +715,7 @@ impl Renderer {
                 cache: None,
             })
         };
-        let post_pipes = [pp("fs_first", HDR, None), pp("fs_down", HDR, None), pp("fs_up", HDR, add), pp("fs_final", out, None)];
+        let post_pipes = [pp("fs_first", HDR, None), pp("fs_down", HDR, None), pp("fs_up", HDR, add), pp("fs_final", out, None), pp("fs_calm", HDR, None)];
         let uim = module(d, "ui", include_str!("shaders/ui.wgsl").into());
         let upl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&ui_layout)], immediate_size: 0 });
         let ui_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -722,9 +758,10 @@ impl Renderer {
             light_buf: buf("lights", (MAX_LIGHTS * size_of::<LightU>()) as u64, BufferUsages::STORAGE),
             cluster_buf: buf("clusters", (MAX_INDEX * 4) as u64, BufferUsages::STORAGE),
             inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
+            sung_buf: buf("sung writing", (6 * 1024 * size_of::<SignV>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
-            gate_buf: buf("doorways", (MAX_VIEWS * 256 * 12) as u64, BufferUsages::VERTEX),
-            post_buf: buf("post", 256 * 16, BufferUsages::UNIFORM),
+            gate_buf: buf("doorways", (MAX_VIEWS * 512 * 12) as u64, BufferUsages::VERTEX),
+            post_buf: buf("post", 256 * 24, BufferUsages::UNIFORM),
             ui_buf: buf("ui", (65536 * size_of::<UiVert>()) as u64, BufferUsages::VERTEX),
             ui_size: buf("ui size", 16, BufferUsages::UNIFORM),
             albedo: arr(&ta),
@@ -754,8 +791,12 @@ impl Renderer {
             targets: None,
             world: None,
             bind: None,
+            mean,
+            probes: None,
+            from: None,
             stats: Stats::default(),
             quality,
+            careful: false,
             out,
             ui,
             gpu,
@@ -763,6 +804,7 @@ impl Renderer {
     }
 
     pub fn set_quality(&mut self, q: Quality) {
+        let q = Quality { coarse: self.quality.coarse, ..q };
         if q == self.quality {
             return;
         }
@@ -794,7 +836,9 @@ impl Renderer {
     }
 
     /// Send a whole world to the graphics card.
-    pub fn set_world(&mut self, w: &World) {
+    pub fn set_world(&mut self, w: &std::sync::Arc<World>) {
+        self.probes = Some(Probes::new(&self.gpu, w, &self.mean));
+        self.from = None;
         self.kept = Default::default();
         self.lamps = [None; POINT_SHADOWS];
         let mut bytes = 0u64;
@@ -804,13 +848,15 @@ impl Renderer {
         for a in &w.areas {
             // Group triangles into blocks of space so whole blocks can be skipped.
             let mut cells: std::collections::BTreeMap<(bool, bool, i32, i32, i32), Vec<u32>> = Default::default();
-            for p in &a.pieces {
+            for p in a.pieces.iter().filter(|p| !p.unseen) {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
-                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(26.0, 90.0, 26.0) };
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(13.0, 11.0, 13.0) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
-                    cells.entry((p.far, !p.far, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
+                    // Coloured glass is dealt with where the light lands.
+                    let glass = a.mesh.verts[t[0] as usize].mat == Mat::Glass as u32;
+                    cells.entry((p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
             let mut idx: Vec<u32> = Vec::with_capacity(a.mesh.idx.len());
@@ -832,7 +878,7 @@ impl Renderer {
                     for [p, e] in &s.inst {
                         let q = glam::Quat::from_rotation_y(p.w) * glam::Quat::from_rotation_x(e.y) * glam::Quat::from_rotation_z(e.z);
                         let i = inst(&Iso::new(p.truncate(), q), e.x, Vec4::new(e.w, e.w, e.w, s.range));
-                        cells.entry(((p.x / 24.0).floor() as i32, (p.z / 24.0).floor() as i32)).or_default().push(i);
+                        cells.entry(((p.x / 14.0).floor() as i32, (p.z / 14.0).floor() as i32)).or_default().push(i);
                     }
                     let r = w.meshes[s.mesh].verts.iter().map(|v| v.p().length()).fold(0.0, f32::max) * 2.0;
                     let mut all = vec![];
@@ -848,11 +894,13 @@ impl Renderer {
                         all.extend(v);
                     }
                     bytes += (all.len() * size_of::<Inst>()) as u64;
-                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range }
+                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far }
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
-            for s in &a.signs {
+            let mut sung = vec![];
+            for (si, s) in a.signs.iter().enumerate() {
+                let mut one: Vec<SignV> = vec![];
                 layout_sign(s, &fonts, |c, px, x, y, k| {
                     let g = atlas.glyph(&fonts, Face::Bold, px, c);
                     if g.size[0] <= 0.0 {
@@ -863,8 +911,13 @@ impl Renderer {
                     let v = |x: f32, y: f32, u: f32, w: f32| SignV { pos: s.pose.point(Vec3::new(x, y, 0.004)).into(), uv: [u, w], ink: s.ink };
                     let [u0, w0, u1, w1] = g.uv;
                     let q = [v(x0, y1, u0, w1), v(x1, y1, u1, w1), v(x1, y0, u1, w0), v(x0, y0, u0, w0)];
-                    sv.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+                    one.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
                 });
+                if s.sung {
+                    sung.push((si, one));
+                } else {
+                    sv.extend(one);
+                }
             }
             let gate_sun = a
                 .portals
@@ -892,6 +945,7 @@ impl Renderer {
                 chunks,
                 scatter,
                 signs: (!sv.is_empty()).then(|| (self.gpu.buffer("signs", BufferUsages::VERTEX, bytemuck::cast_slice(&sv)), sv.len() as u32)),
+                sung,
                 gate_sun,
             });
         }
@@ -914,6 +968,8 @@ impl Renderer {
 
     fn make_bind(&mut self) {
         let w = self.world.as_ref().expect("a world is loaded");
+        let pr = self.probes.as_ref().unwrap().tex.each_ref().map(|t| t.create_view(&Default::default()));
+        let t = self.targets.as_ref().expect("targets are made first");
         let mk = |sun: &TextureView, point: &TextureView| {
             let r = |b| BindingResource::TextureView(b);
             self.gpu.device.create_bind_group(&BindGroupDescriptor {
@@ -935,6 +991,11 @@ impl Renderer {
                     BindGroupEntry { binding: 9, resource: r(&self.noise) },
                     BindGroupEntry { binding: 10, resource: r(&w.glyphs) },
                     BindGroupEntry { binding: 11, resource: BindingResource::Sampler(&self.samp_clamp) },
+                    BindGroupEntry { binding: 12, resource: r(&pr[0]) },
+                    BindGroupEntry { binding: 13, resource: r(&pr[1]) },
+                    BindGroupEntry { binding: 14, resource: r(&pr[2]) },
+                    BindGroupEntry { binding: 15, resource: r(&t.last_all) },
+                    BindGroupEntry { binding: 16, resource: r(&t.last_deep) },
                 ],
             })
         };
@@ -965,6 +1026,7 @@ impl Renderer {
         }
         let ao_size = (rw.div_ceil(2), rh.div_ceil(2));
         let ao = v(&g.target("ao", ao_size.0, ao_size.1, 1, 1, TextureFormat::R8Unorm, at | bi));
+        let beams = [0, 1].map(|_| v(&g.target("beams", ao_size.0, ao_size.1, 1, 1, HDR, at | bi)));
         let mut bloom = vec![];
         let (mut bw, mut bh) = (rw / 2, rh / 2);
         for _ in 0..BLOOM {
@@ -972,6 +1034,23 @@ impl Renderer {
             bw /= 2;
             bh /= 2;
         }
+        let lt = g.device.create_texture(&TextureDescriptor {
+            label: Some("last picture"),
+            size: Extent3d { width: (rw / 2).max(16), height: (rh / 2).max(16), depth_or_array_layers: 1 },
+            mip_level_count: 5,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: HDR,
+            usage: at | bi,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let last = (0..5u32)
+            .map(|m| (lt.create_view(&TextureViewDescriptor { base_mip_level: m, mip_level_count: Some(1), ..Default::default() }), ((rw / 2).max(16) >> m).max(1), ((rh / 2).max(16) >> m).max(1)))
+            .collect();
+        let last_deep = v(&g.target("last depth", ao_size.0, ao_size.1, 1, 1, TextureFormat::R16Float, at | bi));
+        self.bind = None;
+        self.from = None;
         let px = rw as u64 * rh as u64;
         self.targets = Some(Targets {
             w: rw,
@@ -980,10 +1059,14 @@ impl Renderer {
             resolve,
             depth: v(&depth),
             depth_read: depth.create_view(&TextureViewDescriptor { aspect: TextureAspect::DepthOnly, ..Default::default() }),
+            beams,
             ao,
             ao_size,
             bloom,
-            bytes: px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3,
+            last,
+            last_all: v(&lt),
+            last_deep,
+            bytes: px * 13 / 4 + px * (8 + if ms > 1 { 8 * ms as u64 } else { 0 } + 8 * ms as u64 + 1) + px * 8 / 3 + px * 4,
         });
     }
 
@@ -1022,8 +1105,9 @@ impl Renderer {
         }
         let t = self.targets.as_ref().map_or(0, |t| t.bytes);
         let s = self.quality.shadow as u64;
-        let fixed = 512 * 512 * 4 * 2 * 20 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
-        self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes)) as f32 / 1048576.0;
+        let side = textures::SIZE as u64 >> self.quality.coarse as u32;
+        let fixed = side * side * 4 * 2 * 27 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
+        self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes) + self.probes.as_ref().map_or(0, |p| p.bytes())) as f32 / 1048576.0;
     }
 
     fn world_passes(&mut self, enc: &mut CommandEncoder, f: &Frame) {
@@ -1047,6 +1131,7 @@ impl Renderer {
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
             fx: (0, 0),
+            sung: (0, 0),
         }];
         let mut gate_verts: Vec<[f32; 3]> = vec![];
         let mut i = 0;
@@ -1056,8 +1141,8 @@ impl Renderer {
                 continue;
             }
             let (area, cam, level) = (views[i].area, views[i].cam, views[i].level);
-            for p in w.areas[area].portals.iter() {
-                if p.to_area == usize::MAX || views.len() >= MAX_VIEWS {
+            for (pi, p) in w.areas[area].portals.iter().enumerate() {
+                if p.to_area == usize::MAX || views.len() >= MAX_VIEWS || f.shut.contains(&(area, pi)) {
                     continue;
                 }
                 let l = p.local(cam.p);
@@ -1091,6 +1176,10 @@ impl Renderer {
                     }
                 }
                 planes.push(n.extend(-n.dot(q.pose.p)));
+                // A door shut on the far side: only its back is to be seen.
+                if f.shut.contains(&(p.to_area, p.to_portal)) {
+                    planes.push((-n).extend(n.dot(q.pose.p) + 2.0));
+                }
                 let k = views.len();
                 views[i].kids.push(k);
                 views.push(View {
@@ -1105,6 +1194,7 @@ impl Renderer {
                     scissor: sc,
                     lights: (0, 0),
                     fx: (0, 0),
+                    sung: (0, 0),
                 });
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
@@ -1130,7 +1220,32 @@ impl Renderer {
             }
             i += 1;
         }
-        self.gpu.queue.write_buffer(&self.gate_buf, 0, bytemuck::cast_slice(&gate_verts));
+        self.gpu.fill(&self.gate_buf, bytemuck::cast_slice(&gate_verts));
+
+        // Bounced light in the places in sight.
+        let mut near: Vec<usize> = views.iter().map(|v| v.area).collect();
+        near.sort_unstable();
+        near.dedup();
+        let pr = self.probes.as_mut().unwrap();
+        if self.careful {
+            pr.settle(&self.gpu.queue, &near, &f.lights, f.time);
+        } else {
+            pr.tend(&self.gpu.queue, &near, &f.lights, f.time);
+        }
+        // Where things stood in the last picture. Walking through a doorway
+        // changes the place's coordinates, not the picture.
+        let (mut prev, mut prev_t) = (Mat4::IDENTITY, Vec4::ZERO);
+        if let Some((area, pose, px, py)) = self.from.filter(|_| self.quality.mirrors) {
+            let mut old = (area == f.cam.area).then_some(pose);
+            if old.is_none_or(|o| o.p.distance(f.cam.pose.p) > 2.0) {
+                old = w.areas[area].portals.iter().filter(|p| p.to_area == f.cam.area).map(|p| pose.then(&p.xf)).find(|o| o.p.distance(f.cam.pose.p) < 2.0);
+            }
+            if let Some(o) = old {
+                prev = f.cam.pose.then(&o.inv()).mat4();
+                prev_t = Vec4::new(px, py, 1.0, 0.0);
+            }
+        }
+        self.from = Some((f.cam.area, f.cam.pose, tx, ty));
 
         // Sun shadows for the first two places that have a sun.
         let mut slots: Vec<ViewU> = vec![];
@@ -1156,8 +1271,8 @@ impl Renderer {
                     let need = splits[i] * (1.0 + tx * tx + ty * ty).sqrt();
                     let slack = (need * 0.06).max(2.0);
                     // Things close by are in the near slices; things far off are too small to see.
-                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.0 == v.area && t.1.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
-                        let q = (t.1.p * 40.0).round().as_ivec3();
+                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
+                        let q = (t.iso.p * 40.0).round().as_ivec3();
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
                     let old = self.kept[si][i - 2];
@@ -1182,11 +1297,12 @@ impl Renderer {
 
         // Movable things.
         let mut insts = vec![inst(&Iso::ID, 1.0, Vec4::new(1.0, 1.0, 1.0, 0.0))];
-        for (_, iso, _) in &f.things {
-            insts.push(inst(iso, 1.0, Vec4::new(1.0, 1.0, 1.0, 0.0)));
+        for th in &f.things {
+            // A negative last number says it burns, and from where.
+            insts.push(inst(&th.iso, 1.0, th.burn.map_or(Vec4::new(1.0, 1.0, 1.0, 0.0), |(p, r)| p.extend(-r - 0.001))));
         }
         insts.truncate(512);
-        self.gpu.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&insts));
+        self.gpu.fill(&self.inst_buf, bytemuck::cast_slice(&insts));
 
         // Lamps with shadows: the nearest few that are in sight.
         let mut casters: Vec<(f32, usize)> = f
@@ -1226,8 +1342,8 @@ impl Renderer {
         let mut redraw = [false; POINT_SHADOWS];
         for (p, i) in pages.iter().enumerate() {
             let Some(l) = i.map(|i| &f.lights[i]) else { continue };
-            let near = f.things.iter().filter(|t| t.0 == l.area && t.1.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
-                let (q, r) = ((t.1.p * 200.0).round().as_ivec3(), (t.1.q.xyz() * 200.0).round().as_ivec3());
+            let near = f.things.iter().filter(|t| t.area == l.area && t.iso.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
+                let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
                 h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22) as u32)
             });
             let now = Some((l.area, l.pos, near));
@@ -1240,7 +1356,9 @@ impl Renderer {
         let mut lights: Vec<LightU> = vec![];
         let mut clusters: Vec<u32> = vec![];
         let mut fx: Vec<FxU> = vec![];
-        for v in views.iter_mut() {
+        let mut sung: Vec<SignV> = vec![];
+        let many = views.len();
+        for (vi, v) in views.iter_mut().enumerate() {
             let a = &w.areas[v.area];
             let e = &a.env;
             let cam = v.cam;
@@ -1271,6 +1389,7 @@ impl Renderer {
             u.amb_down = e.ambient_down.extend(0.0);
             u.mist = e.mist.extend(e.mist_density);
             u.air = Vec4::new(e.mist_height, e.air, e.air_pow, e.motes);
+            u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, 0.0);
             if v.shadow >= 0 {
                 let s = &sun_sets[v.shadow as usize / 4];
                 u.casc = s.1;
@@ -1306,7 +1425,13 @@ impl Renderer {
             }
             // Light that comes in from the places beyond.
             let mut ng = 0;
-            for p in a.portals.iter().filter(|p| p.to_area != usize::MAX) {
+            for (pi, p) in a.portals.iter().enumerate().filter(|(_, p)| p.to_area != usize::MAX) {
+                // A shut door keeps light in, except on the side it is seen from.
+                let entered = v.clip.truncate() != Vec3::ZERO && (p.pose.p.dot(v.clip.truncate()) + v.clip.w).abs() < 0.01;
+                let shut = f.shut.contains(&(v.area, pi)) || f.shut.contains(&(p.to_area, p.to_portal));
+                if shut && !entered {
+                    continue;
+                }
                 if ng >= 4 || p.pose.p.distance(cam.p) > 90.0 {
                     continue;
                 }
@@ -1332,7 +1457,9 @@ impl Renderer {
                 }
                 let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };
                 let mid = p.pose.point(Vec3::new(0.0, p.h * 0.55, -0.35));
-                push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
+                if !shut {
+                    push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
+                }
                 ng += 1;
             }
             let count = lights.len() - first_light;
@@ -1372,15 +1499,39 @@ impl Renderer {
                 }
             }
             clusters.resize(first_cell + CX * CY * CZ, 0);
+            // Neighbours are mostly lit by the same lamps, so they share a list. Every
+            // view still to come keeps room for its own grid.
+            let room = MAX_INDEX - (many - vi - 1) * CX * CY * CZ;
+            let mut same: (usize, u32) = (usize::MAX, 0);
             for (i, c) in grid.iter().enumerate() {
-                if clusters.len() + c.len() >= MAX_INDEX {
-                    break;
+                if same.0 == usize::MAX || grid[same.0] != *c {
+                    if clusters.len() + c.len() > room {
+                        // Rather a neighbour's lamps than none.
+                        clusters[first_cell + i] = same.1;
+                        continue;
+                    }
+                    same = (i, (clusters.len() as u32) << 8 | c.len() as u32);
+                    clusters.extend(c.iter().map(|&b| b as u32));
                 }
-                clusters[first_cell + i] = (clusters.len() as u32) << 8 | c.len() as u32;
-                clusters.extend(c.iter().map(|&b| b as u32));
+                clusters[first_cell + i] = same.1;
             }
             u.counts = [zs.len() as u32, ng as u32, first_light as u32, first_cell as u32];
-            u.screen = Vec4::new(t.w as f32, t.h as f32, self.quality.beams as f32, self.quality.shadow as f32);
+            u.prev = prev;
+            u.prev_t = prev_t;
+            let pr = self.probes.as_ref().unwrap();
+            u.probes = pr.table(v.area);
+            // Only glass between here and the sun matters.
+            let panes: Vec<&Pane> = a.panes.iter().filter(|g| (g.pose.q * Vec3::Z).dot(e.sun_dir).abs() > 0.05).take(4).collect();
+            u.probe_n = pr.size.extend(panes.len() as f32);
+            for (k, g) in panes.iter().enumerate() {
+                u.panes[k] = [g.pose.p.extend(0.0), (g.pose.q * Vec3::X).extend(g.half.x), (g.pose.q * Vec3::Y).extend(g.half.y)];
+            }
+            u.pulse = Vec4::new(0.0, 0.0, 0.0, -1.0);
+            if let Some((_, p, r, k)) = f.pulse.filter(|p| p.0 == v.area) {
+                u.pulse = p.extend(r);
+                u.pulse_c = Vec4::new(0.30, 0.62, 0.46, 0.0) * k;
+            }
+            u.screen = Vec4::new(t.w as f32, t.h as f32, if vi == 0 { 0.0 } else { self.quality.beams as f32 }, self.quality.shadow as f32);
 
             // Glows, back to front.
             let first_fx = fx.len();
@@ -1390,7 +1541,8 @@ impl Renderer {
                 }
                 fx.push(match *k {
                     Fx::Flame { size, big, seed, bright } => FxU { a: p.extend(size), b: Vec4::new(1.0, 1.0, 1.0, seed), c: Vec4::new(0.0, bright, big, 0.0) },
-                    Fx::Glow { size, color } => FxU { a: p.extend(size), b: color.extend(0.0), c: Vec4::new(1.0, 0.0, 0.0, 0.0) },
+                    Fx::Glow { size, color, floor } => FxU { a: p.extend(size), b: color.extend(0.0), c: Vec4::new(1.0, floor.unwrap_or(0.0), if floor.is_some() { 1.0 } else { 0.0 }, 0.0) },
+                    Fx::Beam { to, width, color } => FxU { a: p.extend(width), b: color.extend(p.x * 0.37 + p.z), c: Vec4::new(5.0, to.x, to.y, to.z) },
                     Fx::Ember { size } => FxU { a: p.extend(size), b: Vec4::ONE, c: Vec4::new(2.0, 0.0, 0.0, 0.0) },
                 });
             }
@@ -1404,13 +1556,23 @@ impl Renderer {
             fx[first_fx..].sort_by(|p, q| q.a.truncate().distance_squared(cam.p).total_cmp(&p.a.truncate().distance_squared(cam.p)));
             fx.truncate(2048);
             v.fx = (first_fx as u32, fx.len() as u32);
+            v.sung.0 = sung.len() as u32;
+            for &(_, i, k) in f.sung.iter().filter(|s| s.0 == v.area) {
+                if let Some((_, vs)) = gw.areas[v.area].sung.iter().find(|s| s.0 == i) {
+                    if sung.len() + vs.len() <= 6 * 1024 {
+                        sung.extend(vs.iter().map(|v| SignV { ink: v.ink.map(|c| c * k), ..*v }));
+                    }
+                }
+            }
+            v.sung.1 = sung.len() as u32;
             slots.push(u);
         }
         self.stats.views = views.len() as u32;
         self.stats.lights = lights.len() as u32;
-        self.gpu.queue.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&lights));
-        self.gpu.queue.write_buffer(&self.cluster_buf, 0, bytemuck::cast_slice(&clusters));
-        self.gpu.queue.write_buffer(&self.fx_buf, 0, bytemuck::cast_slice(&fx));
+        self.gpu.fill(&self.light_buf, bytemuck::cast_slice(&lights));
+        self.gpu.fill(&self.cluster_buf, bytemuck::cast_slice(&clusters));
+        self.gpu.fill(&self.sung_buf, bytemuck::cast_slice(&sung));
+        self.gpu.fill(&self.fx_buf, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
         let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>)> = vec![];
@@ -1464,7 +1626,7 @@ impl Renderer {
         for (i, s) in slots.iter().enumerate() {
             raw[i * SLOT as usize..][..size_of::<ViewU>()].copy_from_slice(bytemuck::bytes_of(s));
         }
-        self.gpu.queue.write_buffer(&self.view_buf, 0, &raw);
+        self.gpu.fill(&self.view_buf, &raw);
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
@@ -1507,9 +1669,9 @@ impl Renderer {
                 p.draw_indexed(a..b, 0, 0..1);
                 st.shadow_draws += 1;
             }
-            for (i, (ar, iso, m)) in f.things.iter().enumerate().take(511) {
-                let gm = &gw.meshes[*m];
-                if ar == area && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
+            for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
+                let gm = &gw.meshes[*mesh];
+                if ar == area && burn.is_none() && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                     p.draw_indexed(0..gm.count, 0, i as u32 + 1..i as u32 + 2);
@@ -1554,7 +1716,9 @@ impl Renderer {
         let tx = ty * t.w as f32 / t.h as f32;
         let proj = Vec4::new(tx, ty, NEAR, f.time);
         let look = Vec4::new(f.exposure, 0.085, if self.quality.ao { 1.0 } else { 0.0 }, 0.42);
-        let misc = Vec4::new(f.fade, 0.0, 0.0, 0.0);
+        let e = &f.world.areas[f.cam.area].env;
+        let shafts = self.quality.beams > 0 && e.shafts > 0.0 && e.sun != Vec3::ZERO;
+        let misc = Vec4::new(f.fade, 0.0, shafts as u32 as f32, self.quality.beams as f32);
         let mut us: Vec<PostU> = vec![];
         let size = |a: u32, b: u32, c: u32, d: u32| Vec4::new(1.0 / a as f32, 1.0 / b as f32, 1.0 / c as f32, 1.0 / d as f32);
         us.push(PostU { proj, size: Vec4::new(t.w as f32, t.h as f32, t.ao_size.0 as f32, t.ao_size.1 as f32), look, misc });
@@ -1567,13 +1731,17 @@ impl Renderer {
             us.push(PostU { proj, size: size(t.bloom[i + 1].1, t.bloom[i + 1].2, 1, 1), look, misc });
         }
         us.push(PostU { proj, size: size(t.w, t.h, w, h), look, misc });
+        let (end, last_at) = (us.len() - 1, us.len());
+        for l in &t.last[..t.last.len() - 1] {
+            us.push(PostU { proj, size: size(l.1, l.2, 1, 1), look, misc });
+        }
         let mut raw = vec![0u8; us.len() * 256];
         for (i, u) in us.iter().enumerate() {
             raw[i * 256..][..size_of::<PostU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
-        self.gpu.queue.write_buffer(&self.post_buf, 0, &raw);
+        self.gpu.fill(&self.post_buf, &raw);
         let ub = || BindingResource::Buffer(BufferBinding { buffer: &self.post_buf, offset: 0, size: std::num::NonZeroU64::new(size_of::<PostU>() as u64) });
-        let bg = |src: &TextureView, a: &TextureView, b: &TextureView| {
+        let bg4 = |src: &TextureView, a: &TextureView, b: &TextureView, c: &TextureView| {
             self.gpu.device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &self.post_layout,
@@ -1583,9 +1751,30 @@ impl Renderer {
                     BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&self.samp_clamp) },
                     BindGroupEntry { binding: 3, resource: BindingResource::TextureView(a) },
                     BindGroupEntry { binding: 4, resource: BindingResource::TextureView(b) },
+                    BindGroupEntry { binding: 5, resource: BindingResource::TextureView(c) },
                 ],
             })
         };
+        let bg = |src: &TextureView, a: &TextureView, b: &TextureView| bg4(src, a, b, &self.noise);
+        let look_deep = |what| {
+            self.gpu.device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &self.ao_layout,
+                entries: &[BindGroupEntry { binding: 0, resource: ub() }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(what) }],
+            })
+        };
+        if shafts {
+            let g = look_deep(&t.depth_read);
+            let mut p = enc.begin_render_pass(&RenderPassDescriptor {
+                label: Some("beams"),
+                color_attachments: &[Some(RenderPassColorAttachment { view: &t.beams[0], depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store } })],
+                ..Default::default()
+            });
+            p.set_pipeline(&self.pipes.beams);
+            p.set_bind_group(0, &self.bind.as_ref().unwrap().0, &[0]);
+            p.set_bind_group(1, &g, &[0]);
+            p.draw(0..3, 0..1);
+        }
         let mut pass = |to: &TextureView, load: LoadOp<Color>, pipe: &RenderPipeline, g: &BindGroup, slot: usize| {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("post"),
@@ -1597,15 +1786,20 @@ impl Renderer {
             p.draw(0..3, 0..1);
         };
         let clear = LoadOp::Clear(Color::WHITE);
+        let g = look_deep(&t.depth_read);
         if self.quality.ao {
-            let g = self.gpu.device.create_bind_group(&BindGroupDescriptor {
-                label: None,
-                layout: &self.ao_layout,
-                entries: &[BindGroupEntry { binding: 0, resource: ub() }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&t.depth_read) }],
-            });
             pass(&t.ao, clear, &self.pipes.ao, &g, 0);
+            if self.quality.mirrors {
+                pass(&t.last_deep, clear, &self.pipes.deep, &g, 0);
+            }
         }
         let nz = &self.noise;
+        if self.quality.mirrors {
+            pass(&t.last[0].0, clear, &self.post_pipes[1], &bg(&t.resolve, nz, nz), 1);
+            for i in 1..t.last.len() {
+                pass(&t.last[i].0, clear, &self.post_pipes[1], &bg(&t.last[i - 1].0, nz, nz), last_at + i - 1);
+            }
+        }
         pass(&t.bloom[0].0, clear, &self.post_pipes[0], &bg(&t.resolve, nz, nz), 1);
         for i in 1..n {
             pass(&t.bloom[i].0, clear, &self.post_pipes[1], &bg(&t.bloom[i - 1].0, nz, nz), 1 + i);
@@ -1613,8 +1807,11 @@ impl Renderer {
         for (k, i) in (0..n - 1).rev().enumerate() {
             pass(&t.bloom[i].0, LoadOp::Load, &self.post_pipes[2], &bg(&t.bloom[i + 1].0, nz, nz), 1 + n + k);
         }
+        if shafts {
+            pass(&t.beams[1], clear, &self.post_pipes[4], &bg(&t.beams[0], nz, nz), 0);
+        }
         let ao = if self.quality.ao { &t.ao } else { nz };
-        pass(out, clear, &self.post_pipes[3], &bg(&t.resolve, ao, &t.bloom[0].0), us.len() - 1);
+        pass(out, clear, &self.post_pipes[3], &bg4(&t.resolve, ao, &t.bloom[0].0, &t.beams[1]), end);
     }
 
     fn ui_pass(&mut self, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, clear: bool) {
@@ -1623,8 +1820,8 @@ impl Renderer {
             self.ui.atlas.dirty = false;
         }
         let n = self.ui.verts.len().min(65536 / 6 * 6);
-        self.gpu.queue.write_buffer(&self.ui_buf, 0, bytemuck::cast_slice(&self.ui.verts[..n]));
-        self.gpu.queue.write_buffer(&self.ui_size, 0, bytemuck::cast_slice(&[w as f32, h as f32, 0.0, 0.0]));
+        self.gpu.fill(&self.ui_buf, bytemuck::cast_slice(&self.ui.verts[..n]));
+        self.gpu.fill(&self.ui_size, bytemuck::cast_slice(&[w as f32, h as f32, 0.0, 0.0]));
         let g = self.gpu.device.create_bind_group(&BindGroupDescriptor {
             label: Some("ui"),
             layout: &self.ui_layout,
@@ -1651,7 +1848,9 @@ impl Renderer {
     /// Draw a frame straight to pixels, with no window anywhere.
     pub fn snapshot(&mut self, w: u32, h: u32, frame: Option<&Frame>) -> Vec<u8> {
         let t = self.gpu.target("snapshot", w, h, 1, 1, self.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
+        let was = std::mem::replace(&mut self.careful, true);
         self.render(&t.create_view(&Default::default()), w, h, frame);
+        self.careful = was;
         let row = (w * 4).next_multiple_of(256);
         let b = self.gpu.device.create_buffer(&BufferDescriptor {
             label: Some("read back"),
@@ -1701,15 +1900,25 @@ impl Draw<'_> {
         p.set_bind_group(0, self.bind, &[slot]);
         p.set_pipeline(if beyond { &pipes.opaque_clip } else { &pipes.opaque });
         p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
-        for (k, (ar, iso, m)) in self.f.things.iter().enumerate().take(511) {
-            let gm = &self.gw.meshes[*m];
+        let mut with_holes = beyond;
+        for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
+            let gm = &self.gw.meshes[*mesh];
             if *ar == v.area && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
+                // Only the pipeline that can leave holes will do for cloth on fire.
+                let holes = beyond || burn.is_some();
+                if holes != with_holes {
+                    with_holes = holes;
+                    p.set_pipeline(if holes { &pipes.opaque_clip } else { &pipes.opaque });
+                }
                 p.set_vertex_buffer(0, gm.vb.slice(..));
                 p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..gm.count, 0, k as u32 + 1..k as u32 + 2);
                 st.draws += 1;
                 st.tris += gm.count as u64 / 3;
             }
+        }
+        if with_holes != beyond {
+            p.set_pipeline(&pipes.opaque);
         }
         p.set_vertex_buffer(0, ga.vb.slice(..));
         p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
@@ -1728,16 +1937,25 @@ impl Draw<'_> {
         if !ga.scatter.is_empty() {
             p.set_pipeline(if beyond { &pipes.leaf_clip } else { &pipes.leaf });
             for s in &ga.scatter {
-                let gm = &self.gw.meshes[s.mesh];
-                p.set_vertex_buffer(0, gm.vb.slice(..));
-                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                 p.set_vertex_buffer(1, s.inst.slice(..));
-                for (first, n, lo, hi) in &s.cells {
-                    if v.cam.p.clamp(*lo, *hi).distance(v.cam.p) < s.range && sees(&v.planes, *lo, *hi) {
-                        let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
-                        p.draw_indexed(0..gm.count, 0, *first..*first + n);
-                        st.draws += 1;
-                        st.tris += (gm.count / 3 * n) as u64;
+                for near in [true, false] {
+                    let (mesh, from) = match (near, s.far) {
+                        (true, _) => (s.mesh, 0.0),
+                        (false, Some(f)) => f,
+                        (false, None) => continue,
+                    };
+                    let to = if near { s.far.map_or(s.range, |f| f.1) } else { s.range };
+                    let gm = &self.gw.meshes[mesh];
+                    p.set_vertex_buffer(0, gm.vb.slice(..));
+                    p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                    for (first, n, lo, hi) in &s.cells {
+                        let d = v.cam.p.clamp(*lo, *hi).distance(v.cam.p);
+                        if d >= from && d < to && sees(&v.planes, *lo, *hi) {
+                            let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
+                            p.draw_indexed(0..gm.count, 0, *first..*first + n);
+                            st.draws += 1;
+                            st.tris += (gm.count / 3 * n) as u64;
+                        }
                     }
                 }
             }
@@ -1774,6 +1992,12 @@ impl Draw<'_> {
             p.set_pipeline(&pipes.sign);
             p.set_vertex_buffer(0, b.slice(..));
             p.draw(0..*n, 0..1);
+            st.draws += 1;
+        }
+        if v.sung.1 > v.sung.0 {
+            p.set_pipeline(&pipes.sung);
+            p.set_vertex_buffer(0, self.r.sung_buf.slice(..));
+            p.draw(v.sung.0..v.sung.1, 0..1);
             st.draws += 1;
         }
         if v.fx.1 > v.fx.0 {

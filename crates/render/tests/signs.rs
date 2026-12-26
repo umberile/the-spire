@@ -2,6 +2,7 @@
 use glam::Vec3;
 use spire_render::renderer::layout_sign;
 use spire_render::text::Fonts;
+use spire_sim::bvh::Tri;
 use spire_sim::{places, words};
 
 #[test]
@@ -15,6 +16,12 @@ fn every_sign_fits_and_lies_on_its_stone() {
             for s in &a.signs {
                 n += 1;
                 let mut missing = String::new();
+                let near: Vec<Tri> = a.pieces.iter().filter(|p| !p.solid && s.pose.p.cmpgt(p.lo - 0.3).all() && s.pose.p.cmplt(p.hi + 0.3).all()).flat_map(|p| {
+                    a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3).filter_map(|k| {
+                        let [x, y, z] = [k[0], k[1], k[2]].map(|i| a.mesh.verts[i as usize].p());
+                        (x.distance(s.pose.p) < 3.0).then(|| Tri::new(x, y, z, 0, 0, false)).flatten()
+                    }).collect::<Vec<_>>()
+                }).collect();
                 let (wide, tall) = layout_sign(s, &fonts, |c, _, _, _, _| {
                     if !fonts.has(c) {
                         missing.push(c);
@@ -31,9 +38,13 @@ fn every_sign_fits_and_lies_on_its_stone() {
                 // Every corner of the writing has stone right behind it, and none in front.
                 for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (0.0, 0.0)] {
                     let p = s.pose.point(Vec3::new(x * wide, y * tall * 0.92, 0.12));
-                    match a.bvh.ray(p, s.pose.dir(Vec3::NEG_Z), 0.30, true) {
-                        Some((d, _)) if (0.085..0.16).contains(&d) => {}
-                        Some((d, _)) => say(format!("stands {:.3} m off its surface at {x},{y}", d - 0.12)),
+                    let d = s.pose.dir(Vec3::NEG_Z);
+                    let solid = a.bvh.ray(p, d, 0.30, true).map(|h| h.0);
+                    // What nobody can reach may be drawn without being solid.
+                    let drawn = near.iter().filter_map(|t| t.ray(p, d, 0.30, true)).chain(solid).reduce(f32::min);
+                    match drawn {
+                        Some(d) if (0.085..0.16).contains(&d) => {}
+                        Some(d) => say(format!("stands {:.3} m off its surface at {x},{y}", d - 0.12)),
                         None => say(format!("runs off the edge at {x},{y}")),
                     }
                 }

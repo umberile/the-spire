@@ -2,7 +2,9 @@
 
 A first-person game about climbing a tower. It is written in Rust on its own engine: the renderer, collision, physics, sound and interface are all in this repository.
 
-**What there is so far:** the valley below the tower (the Approach), from the pass to the porter's desk inside the door, and a test room that shows the engine's harder tricks. The climb itself comes next.
+**What there is so far:** the valley below the tower, and the whole first floor. You walk down to the door, learn three disciplines in the Vestibule and the Scholar's Wing (fire, the unseen hand, and the voice), and wake the lift that goes up to the First Landing. A scripted player who knows every answer gets there in eleven minutes; nobody has timed a person yet. There is also a test room that shows the engine's harder tricks.
+
+![The library](docs/pictures/5-the-library.jpg)
 
 ## Play on Windows
 
@@ -19,8 +21,10 @@ If the picture is wrong or it won't start, try `"The Spire.exe" --graphics=dx12`
 | W A S D, mouse | walk, look |
 | Shift, Space, Ctrl or C | run, jump, crouch |
 | E | read, take, set down, use |
-| Left button | loose an ember (once you know how; for now, in the test room) |
-| Right button or F | throw what you carry |
+| Left button | use the discipline in hand: loose an ember, take hold or let go, sing |
+| Right button or F | its other use: call and send a light, push, ask what things answer to. Throws what you carry in your hands |
+| 1 2 3, or Q | choose a discipline, once you know more than one |
+| Wheel | nearer and farther, while the unseen hand holds something |
 | J or Tab | journal of everything you have read |
 | Esc or P | pause, settings |
 | F5 | save (it also saves by itself as you go) |
