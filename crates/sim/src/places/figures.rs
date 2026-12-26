@@ -1,6 +1,5 @@
 //! People, statues, trees and stones: anything a box would spoil.
 
-use super::props::BRASS;
 use crate::geo::*;
 use crate::rng::{fbm3, noise3, smooth, Rng};
 use crate::sdf::*;
@@ -246,89 +245,6 @@ pub fn sitter(coat: [f32; 3], ash: [f32; 3]) -> Mesh {
     }
     face(&mut g, v3(0.0, 1.205, 0.140), 0.35, 0.078, [0.50, 0.47, 0.45]);
     g.mesh
-}
-
-/// His emblem, one unit tall and standing on y = 0, facing +z: a tall gilt
-/// crown over a smooth mask, green veils, and rust running from the eyes.
-pub fn emblem(g: &mut Geo, mask_tint: [f32; 3]) {
-    // Mask: a smooth oval, pointed at the chin.
-    let f = |p: Vec3| {
-        let w = 0.185 * (1.0 - 0.45 * smooth(0.30, 0.02, p.y));
-        let d = ellipsoid(p, v3(0.0, 0.32, 0.0), v3(w.max(0.05), 0.285, 0.135));
-        let brow = ellipsoid(p, v3(0.0, 0.42, 0.10), v3(0.14, 0.02, 0.045));
-        let nose = limb(p, v3(0.0, 0.41, 0.125), v3(0.0, 0.27, 0.150), 0.010, 0.022);
-        let mut d = smin(smin(d, brow, 0.05), nose, 0.03);
-        for s in [-1.0f32, 1.0] {
-            let q = Quat::from_rotation_z(s * 0.16).inverse() * (p - v3(s * 0.078, 0.372, 0.13));
-            d = smax(d, -ellipsoid(q, Vec3::ZERO, v3(0.056, 0.016, 0.07)), 0.006);
-        }
-        d.max(-p.z - 0.01)
-    };
-    g.mat(Mat::Wax, mask_tint);
-    sculpt_into(g, v3(-0.24, 0.0, -0.04), v3(0.24, 0.64, 0.20), 0.011, &f);
-    g.mat(Mat::Wax, [0.01, 0.01, 0.012]);
-    g.boxy(v3(-0.145, 0.345, 0.03), v3(0.145, 0.40, 0.072));
-    // Tears.
-    g.mat(Mat::Iron, [0.42, 0.13, 0.07]);
-    for s in [-1.0f32, 1.0] {
-        for (x, y1, l, w) in [(0.062, 0.352, 0.20, 0.0075), (0.088, 0.356, 0.30, 0.010), (0.112, 0.362, 0.13, 0.006)] {
-            let pts: Vec<Vec3> = (0..7)
-                .map(|i| {
-                    let y = y1 - l * i as f32 / 6.0;
-                    // Follow the mask's face down.
-                    let wx = 0.185 * (1.0 - 0.45 * smooth(0.30, 0.02, y));
-                    let r = 1.0 - (x / wx).powi(2) - ((y - 0.32) / 0.285).powi(2);
-                    v3(s * x * (1.0 - 0.10 * i as f32 / 6.0), y, 0.135 * r.max(0.0).sqrt() + 0.004)
-                })
-                .collect();
-            g.sweep(&[v2(-w, -0.003), v2(w, -0.003), v2(w, 0.003), v2(-w, 0.003)], &pts, Vec3::Z, false, true);
-        }
-    }
-    // Crown: a band and nine tall points, the middle one tallest.
-    g.mat(Mat::Gilt, BRASS);
-    let n = 9;
-    let at = |t: f32, r: f32| v3((t * 1.25).sin() * r, 0.0, (t * 1.25).cos() * r * 0.72);
-    let band: Vec<Vec3> = (0..=16).map(|i| at(i as f32 / 8.0 - 1.0, 0.192) + v3(0.0, 0.565, -0.01)).collect();
-    g.sweep(&[v2(-0.010, -0.026), v2(0.010, -0.026), v2(0.010, 0.026), v2(-0.010, 0.026)], &band, Vec3::Y, false, true);
-    for i in 0..n {
-        let t = (i as f32 / (n - 1) as f32) * 2.0 - 1.0;
-        let h = 0.40 * (1.0 - 0.42 * t.abs().powf(1.3)) * if i % 2 == 0 { 1.0 } else { 0.72 };
-        let p = at(t, 0.192) + v3(0.0, 0.588, -0.01);
-        g.place(p, Quat::from_rotation_y(t * 1.25), |g| {
-            g.with(Affine3A::from_scale(v3(1.0, 1.0, 0.45)), |g| g.taper(&[v2(-0.021, -0.014), v2(0.021, -0.014), v2(0.021, 0.014), v2(-0.021, 0.014)], 0.0, h, 0.12, v2(0.0, 0.0)));
-            if i % 2 == 0 {
-                g.at(v3(0.0, h, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.013)), |g| ball(g, 8)));
-            }
-        });
-    }
-    // Veils.
-    g.mat(Mat::Cloth, [0.12, 0.27, 0.19]);
-    for s in [-1.0f32, 1.0] {
-        let m = 10;
-        let row = |k: usize| {
-            let t = k as f32 / m as f32;
-            let y = 0.60 - 0.62 * t;
-            let x = 0.175 + 0.10 * smooth(0.0, 0.5, t) + 0.015 * (t * 9.0).sin();
-            (x, y, 0.085 + 0.02 * t)
-        };
-        for k in 0..m {
-            let ((xa, ya, wa), (xb, yb, wb)) = (row(k), row(k + 1));
-            for strip in 0..4 {
-                let (u0, u1) = (strip as f32 / 4.0, (strip + 1) as f32 / 4.0);
-                let z = |u: f32, y: f32| 0.022 + 0.020 * (u * 9.4 + y * 4.0).sin() - 0.03 * u;
-                let p = |x: f32, w: f32, y: f32, u: f32| v3(s * (x + w * (u - 0.3) * 1.3), y, z(u, y));
-                let (a, b, c, d) = (p(xb, wb, yb, u0), p(xb, wb, yb, u1), p(xa, wa, ya, u1), p(xa, wa, ya, u0));
-                let back = v3(0.0, 0.0, -0.008);
-                if s > 0.0 {
-                    g.quad(a, b, c, d);
-                    g.quad(b + back, a + back, d + back, c + back);
-                } else {
-                    g.quad(b, a, d, c);
-                    g.quad(a + back, b + back, c + back, d + back);
-                }
-            }
-        }
-    }
 }
 
 /// A dead tree: its trunk and great limbs, and separately its thin crown.

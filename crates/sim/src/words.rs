@@ -143,14 +143,14 @@ Odile, of the steps. To look round. The room is left blank, and the ink has been
 
 The next line is yours. No name yet, and nothing under purpose. Under room, in a hand you have seen before, it already says 712."),
     d("statue", "The card", Kind::Letter,
-"THE PROVOST, FROM THE LIFE
+"AN ANGEL, FROM THE LIFE
 Marble, with ironwork.
 
-The sculptor was asked for a likeness. She said she went by what she had seen on the stairs, and she took eleven years over it.
+The sculptor said she could not carve what she had never seen, so I had her shown. She was eleven years over it, and in all that time asked for nothing except that the window be kept shut.
 
 On the first night it was left alone in here it got as far as the door.
 
-The chains are my own addition. I am told they spoil the line of the arms. C.V."),
+The chains are my own addition. I am told they spoil the line of the wings. C.V."),
     d("primer-ignis", "A Primer of Ignis", Kind::Letter,
 "For new arrivals. Do not take it out of the hall.
 

@@ -2,7 +2,7 @@
 //! porter's hall just inside. Outside and inside are built from the same
 //! drawing, so the doorway between them always agrees with itself.
 
-use super::{figures, props, tower};
+use super::{emblem, figures, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::Rng;
@@ -204,7 +204,7 @@ pub fn porch(g: &mut Geo, stone: [f32; 3]) {
         g.bar(c + d * 1.5, c + d * 4.6, 0.20, 0.20, 6);
     }
     // His face over the door.
-    g.at(v3(0.0, LEAF_H - 0.1, -1.92), |g| g.with(Affine3A::from_scale(v3(9.0, 9.0, 9.0)), |g| figures::emblem(g, [0.80, 0.76, 0.68])));
+    g.at(v3(0.0, LEAF_H - 0.1, -1.92), |g| g.with(Affine3A::from_scale(v3(9.0, 9.0, 9.0)), |g| emblem::emblem(g, 0.0035)));
     g.mat(Mat::Carved, stone);
     g.bevel(v3(-6.5, LEAF_H - 0.55, -1.95), v3(6.5, LEAF_H + 0.15, -1.05), 0.12);
     // Dark glass and mullions in the tall side lights.

@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{cliff, front, nods, props, tower};
+use super::{cliff, emblem, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -987,11 +987,11 @@ fn camps(s: &mut Site, w: &mut World) {
         g.mat(Mat::Wood, [0.36, 0.27, 0.20]);
         g.bar(v3(0.0, 0.0, 0.0), v3(0.0, 4.7, 0.0), 0.05, 0.04, 8);
         g.bar(v3(-0.75, 4.35, 0.03), v3(0.75, 4.35, 0.03), 0.03, 0.03, 7);
-        g.mat(Mat::Cloth, [0.17, 0.20, 0.30]);
+        g.mat(Mat::Cloth, [0.085, 0.095, 0.150]);
         g.boxy(v3(-0.68, 2.0, 0.055), v3(0.68, 4.35, 0.075));
         g.mat(Mat::Cloth, [0.52, 0.42, 0.20]);
         g.boxy(v3(-0.68, 2.0, 0.050), v3(0.68, 2.10, 0.085));
-        g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.55)), |g| figures::emblem(g, [0.80, 0.76, 0.66])));
+        g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.70)), |g| emblem::emblem(g, 0.005)));
     });
     let _ = ban;
     let tb = s.stand("candle table", -14.4, 119.6, PI, 0.5, 0.05, |g| {
