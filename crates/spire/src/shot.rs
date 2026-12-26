@@ -114,7 +114,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sim.prev_bodies[i] = sim.bodies[i];
             } else if let Some(i) = world.wicks.iter().position(|k| k.id == with) {
                 sim.wicks[i].lit = true;
-                sim.wicks[i].age = 3.0;
+                sim.wicks[i].age = 3f32.min(world.wicks[i].fuel.life() * 0.4);
             } else if let Some((id, x)) = with.split_once('=') {
                 let k = world.part(id).ok_or_else(|| format!("no part called {id}"))?;
                 sim.put_part(k, n(x)?);

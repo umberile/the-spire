@@ -337,6 +337,24 @@ fn prompts_are_on_things_you_can_see() {
     report("prompts are out of place", bad);
 }
 
+/// Texture laid on from three sides stays put in the room, so on a thing that
+/// moves it would crawl.
+#[test]
+fn nothing_that_moves_has_a_crawling_surface() {
+    let mut bad = vec![];
+    for w in worlds() {
+        let moving = w.bodies.iter().map(|b| (&b.id[..], b.mesh)).chain(w.parts.iter().map(|p| (&p.id[..], p.mesh))).chain(w.nodes.iter().map(|n| ("something that swings", n.mesh)));
+        for (id, m) in moving {
+            if w.meshes[m].verts.iter().any(|v| v.mat & spire_sim::geo::FROM_SIDES != 0) {
+                bad.push(format!("{}: {id}", w.name));
+            }
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    report("things whose surface would crawl", bad);
+}
+
 /// Things that can be picked up stay where they were put until someone does.
 #[test]
 fn loose_things_lie_still() {

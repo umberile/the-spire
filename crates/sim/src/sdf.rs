@@ -167,7 +167,14 @@ pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn 
 
 /// Sculpt directly into a builder.
 pub fn sculpt_into(g: &mut Geo, lo: Vec3, hi: Vec3, cell: f32, f: &(dyn Fn(Vec3) -> f32 + Sync)) {
-    let m = sculpt(lo, hi, cell, g.mat, g.tint, f);
+    let mut m = sculpt(lo, hi, cell, g.mat, g.tint, f);
+    // Nothing this curved can be unwrapped without smears. (Something small
+    // with a finer weave than usual keeps its own.)
+    if g.uv_scale == 1.0 {
+        for v in &mut m.verts {
+            v.mat |= crate::geo::FROM_SIDES;
+        }
+    }
     g.add(&m);
 }
 
