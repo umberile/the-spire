@@ -57,7 +57,7 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - Every opening is clear and wide enough; nobody can get out of an area; no ray sees the void.
 - Prompts are on things you can see; carved words fit their stones and lie on them; every line in the game fits its plate at seven window sizes and three text sizes.
 - Pictures from many viewpoints have no dead pixels and are never blank.
-- While those pictures are drawn, the graphics library has nothing to complain of, and nor does the system's own checker where it is installed (`vulkan-validationlayers` on Ubuntu, the optional feature "Graphics Tools" on Windows). `SPIRE_CHECKED=1` makes the tests fail if it is missing, `SPIRE_DRIVER=1.0.23` if another driver is in use. The checkers only speak in builds with debug assertions.
+- While those pictures are drawn, the graphics library has nothing to complain of, and nor does the system's own checker where it is installed (`vulkan-validationlayers` on Ubuntu, the optional feature "Graphics Tools" on Windows). `SPIRE_CHECKED=1` makes the tests fail if it is missing, `SPIRE_DRIVER=1.0.23` if another driver is in use. The checkers only speak in builds with debug assertions. `wgpu` 31 loses what DirectX's checker says, so `oops::watch` listens to it directly.
 - The hall is quieter than the pass, steps can be heard over wind, nothing clips.
 - Saves come back the same; damaged saves are kept and explained.
 

@@ -61,7 +61,35 @@ pub fn watch() {
     // SAFETY: the handler is a plain function that lives as long as the program.
     unsafe {
         win::SetUnhandledExceptionFilter(Some(crashed));
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        if cfg!(debug_assertions) {
+            ONCE.call_once(|| {
+                win::AddVectoredExceptionHandler(1, overheard);
+            });
+        }
     }
+}
+
+/// DirectX's own checker, when a debugging build turns it on, speaks by raising a harmless
+/// exception that carries its text. Put that in the log. The graphics library means to do
+/// this as well, but version 31 reads the numbers around the text in place of the text.
+#[cfg(windows)]
+extern "system" fn overheard(x: *const win::Pointers) -> i32 {
+    // SAFETY: Windows hands over a valid record. With this code its first two numbers are how
+    // long the text is, counting the zero at its end, and where it is.
+    let text = unsafe {
+        let r = &*(*x).record;
+        if r.code != 0x4001_0006 || r.count < 2 || r.info[1] == 0 {
+            return 0;
+        }
+        String::from_utf8_lossy(std::slice::from_raw_parts(r.info[1] as *const u8, r.info[0]))
+    };
+    let text = text.trim_end_matches(['\0', '\n']);
+    if text.starts_with("D3D12 ") || text.starts_with("DXGI ") {
+        let bad = text.contains(" ERROR: ") || text.contains(" CORRUPTION: ");
+        log::log!(target: "directx", if bad { log::Level::Error } else { log::Level::Debug }, "{text}");
+    }
+    0 // Not handled: whoever raised it carries on.
 }
 
 #[cfg(windows)]
@@ -157,6 +185,7 @@ mod win {
     extern "system" {
         pub fn AttachConsole(pid: u32) -> i32;
         pub fn SetUnhandledExceptionFilter(f: Option<extern "system" fn(*const Pointers) -> i32>) -> *mut core::ffi::c_void;
+        pub fn AddVectoredExceptionHandler(first: u32, f: extern "system" fn(*const Pointers) -> i32) -> *mut core::ffi::c_void;
         pub fn RtlCaptureStackBackTrace(skip: u32, n: u32, out: *mut *mut core::ffi::c_void, hash: *mut u32) -> u16;
         fn GetModuleHandleExW(flags: u32, at: *const core::ffi::c_void, out: *mut *mut core::ffi::c_void) -> i32;
         fn GetModuleFileNameW(module: *mut core::ffi::c_void, out: *mut u16, n: u32) -> u32;

@@ -134,35 +134,79 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// What the graphics library complains of while the tests draw. In a build with debug
-    /// assertions it passes on what the system's own checker says too, if that is installed:
-    /// the Khronos layer for Vulkan, "Graphics Tools" for DirectX.
-    struct Complaints(std::sync::Mutex<Vec<String>>);
-    static SAID: Complaints = Complaints(std::sync::Mutex::new(vec![]));
-    impl log::Log for Complaints {
+    /// What the graphics library says while the tests draw. In a build with debug assertions
+    /// the system's own checker is heard too, if it is installed: the Khronos layer for Vulkan
+    /// through the library, "Graphics Tools" for DirectX through `oops::watch`.
+    struct Said(std::sync::Mutex<Vec<(log::Level, String, String)>>);
+    static SAID: Said = Said(std::sync::Mutex::new(vec![]));
+    const MISSING: &[&str] = &["VALIDATION requested, but", "debug interface"];
+    impl log::Log for Said {
         fn enabled(&self, _: &log::Metadata) -> bool {
             true
         }
         fn log(&self, m: &log::Record) {
-            let text = m.args().to_string();
-            // GitHub's machines set this, so that a missing checker cannot pass for a silent one.
-            let missing = std::env::var_os("SPIRE_CHECKED").is_some() && (text.contains("VALIDATION requested, but") || text.contains("debug interface"));
+            let (level, from, text) = (m.level(), m.target(), m.args().to_string());
             // Other tests damage saves on purpose, and the game says so in the same log.
-            if m.target().starts_with("wgpu") && (m.level() == log::Level::Error || missing) {
-                self.0.lock().unwrap_or_else(|e| e.into_inner()).push(text);
+            if from == "directx" || from.starts_with("wgpu") && (level == log::Level::Error || MISSING.iter().any(|s| text.contains(s))) {
+                self.0.lock().unwrap_or_else(|e| e.into_inner()).push((level, from.into(), text));
             }
         }
         fn flush(&self) {}
+    }
+    fn listen() {
+        crate::oops::watch();
+        let _ = log::set_logger(&SAID);
+        // The library only whispers that a checker is missing.
+        log::set_max_level(log::LevelFilter::Debug);
+    }
+    /// Complaints about the way of drawing that was used; the other may not even be installed.
+    fn complaints(used: wgpu::Backend) -> Vec<String> {
+        let all = SAID.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let directx = used == wgpu::Backend::Dx12;
+        let ours: Vec<_> = all
+            .iter()
+            .filter(|(_, from, text)| !text.contains("(planted)") && !from.contains(if directx { "vulkan" } else { "dx" }) && (directx || from != "directx"))
+            .collect();
+        // GitHub's machines set this, so that a missing or a mute checker cannot pass for a content one.
+        let must = std::env::var_os("SPIRE_CHECKED").is_some();
+        let mut bad: Vec<String> = ours
+            .iter()
+            .filter(|(level, from, _)| *level == log::Level::Error || must && from != "directx")
+            .map(|(_, _, text)| format!("the graphics library says: {text}"))
+            .collect();
+        // DirectX always has some small remark, such as which clears could be quicker.
+        if must && directx && !ours.iter().any(|(_, from, _)| from == "directx") {
+            bad.push("DirectX's checker never said a word, so it cannot have been listening".into());
+        }
+        bad.sort();
+        bad.dedup();
+        bad
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directx_is_overheard() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OutputDebugStringA(text: *const u8);
+        }
+        listen();
+        // SAFETY: both texts end in a zero.
+        unsafe {
+            OutputDebugStringA(c"D3D12 ERROR: something wrong (planted)\n".as_ptr().cast());
+            OutputDebugStringA(c"D3D12 WARNING: something slow (planted)\n".as_ptr().cast());
+        }
+        let all = SAID.0.lock().unwrap().clone();
+        for want in [(log::Level::Error, "D3D12 ERROR: something wrong (planted)"), (log::Level::Debug, "D3D12 WARNING: something slow (planted)")] {
+            assert!(!cfg!(debug_assertions) || all.iter().any(|(l, f, t)| (*l, &**f, &**t) == (want.0, "directx", want.1)), "{want:?} was not heard");
+        }
     }
 
     /// Draw a world from many places and look for faults a person would see at once:
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
-        crate::oops::watch();
-        let _ = log::set_logger(&SAID);
-        // The library only whispers that a checker is missing.
-        log::set_max_level(log::LevelFilter::Debug);
+        listen();
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
             Ok(r) => r,
@@ -215,7 +259,7 @@ mod tests {
                 }
             }
         }
-        bad.extend(SAID.0.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|c| format!("the graphics library says: {c}")));
+        bad.extend(complaints(r.gpu.info.backend));
         assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
     }
 
