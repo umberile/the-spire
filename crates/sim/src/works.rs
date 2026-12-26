@@ -127,7 +127,7 @@ impl Sim {
                 _ => {}
             }
             (self.parts[k].x, self.parts[k].to) = (1.0, 1.0);
-            self.poses[k] = p.pose_at(1.0);
+            self.poses[k] = self.part_pose(k);
             self.reshape(k);
         }
         self.prev_poses.clone_from(&self.poses);
@@ -137,13 +137,20 @@ impl Sim {
     pub fn put_part(&mut self, k: usize, x: f32) {
         (self.parts[k].x, self.parts[k].to) = (x, x);
         self.parts[k].lit = matches!(self.world.parts[k].motion, Motion::Burn { .. }) && x < 1.0;
-        self.poses[k] = self.world.parts[k].pose_at(x);
-        self.prev_poses[k] = self.poses[k];
-        self.reshape(k);
+        for j in k..self.parts.len() {
+            if j == k || self.world.parts[j].on == Some(k) {
+                self.poses[j] = self.part_pose(j);
+                self.prev_poses[j] = self.poses[j];
+                self.reshape(j);
+            }
+        }
     }
 
+    /// Where a part is, given where whatever it is fixed to has got to.
     pub fn part_pose(&self, k: usize) -> Iso {
-        self.world.parts[k].pose_at(self.parts[k].x)
+        let p = &self.world.parts[k];
+        let own = p.pose_at(self.parts[k].x);
+        p.on.map_or(own, |j| own.then(&self.world.parts[j].pose.inv()).then(&self.poses[j]))
     }
 
     /// Put a part's triangles where the part is.
@@ -218,6 +225,9 @@ impl Sim {
     pub(crate) fn move_parts(&mut self) {
         let w = self.world.clone();
         self.prev_poses.clone_from(&self.poses);
+        // Nobody is carried twice in one go, even through a doorway.
+        let mut carried = false;
+        let mut taken = vec![false; self.bodies.len()];
         for (k, p) in w.parts.iter().enumerate() {
             let was = self.parts[k];
             let m = &mut self.parts[k];
@@ -253,16 +263,17 @@ impl Sim {
                 }
             }
             let m = *m;
-            if m.x == was.x {
+            let towed = p.on.is_some_and(|j| self.poses[j].p != self.prev_poses[j].p || self.poses[j].q != self.prev_poses[j].q);
+            if m.x == was.x && !towed {
                 continue;
             }
             let old = self.poses[k];
-            let new = p.pose_at(m.x);
+            let new = self.part_pose(k);
             self.poses[k] = new;
-            if was.v == 0.0 {
+            if was.v == 0.0 && m.x != was.x {
                 self.events.push(Event::Starts { area: p.area, pos: new.p, noise: p.noise });
             }
-            if m.x == m.to && !matches!(p.motion, Motion::Spin { .. }) {
+            if m.x == m.to && m.x != was.x && !matches!(p.motion, Motion::Spin { .. }) {
                 self.events.push(Event::Stops { area: p.area, pos: new.p, noise: p.noise });
             }
             if let Motion::Burn { .. } = p.motion {
@@ -283,11 +294,29 @@ impl Sim {
             let rides = matches!(p.motion, Motion::Climb { .. });
             let aboard = |area: usize, q: Vec3| rides && area == p.area && q.cmpge(lo).all() && q.x <= hi.x && q.z <= hi.z && q.y <= hi.y + 2.5;
             let step = |q: Vec3| new.point(old.inv().point(q)) - q;
+            if rides {
+                // The draught of something that size puts out lamps as it goes
+                // by. They are seen to again once it is home.
+                let (mid, home) = ((lo + hi) * 0.5, m.x == 0.0);
+                for i in 0..self.wicks.len() {
+                    let d = &w.wicks[i];
+                    if d.area != p.area || d.fuel != Fuel::Lamp || d.body.is_some() || d.part.is_some() {
+                        continue;
+                    }
+                    if home {
+                        self.wicks[i].lit |= d.lit;
+                    } else if self.wicks[i].lit && m.x > was.x && d.pos.y < hi.y && d.pos.distance(mid.with_y(d.pos.y)) < 6.0 && d.pos.y > lo.y {
+                        self.wicks[i].lit = false;
+                        self.events.push(Event::Snuffed { area: p.area, pos: d.pos });
+                    }
+                }
+            }
             let me = &self.player;
-            if me.area == p.area && ((me.grounded && me.on == PART | k as u32) || aboard(me.area, me.pos + Vec3::Y * 0.02)) {
+            if !carried && me.area == p.area && ((me.grounded && me.on == PART | k as u32) || aboard(me.area, me.pos + Vec3::Y * 0.02)) {
                 let from = me.eye();
                 let d = step(me.pos);
                 self.player.pos += d;
+                carried = true;
                 if let Some((_, i)) = w.first_crossing(p.area, from, from + d) {
                     let q = &w.areas[p.area].portals[i];
                     self.player.transform(&q.xf, q.to_area);
@@ -299,7 +328,8 @@ impl Sim {
                 if b.area != p.area {
                     continue;
                 }
-                if aboard(b.area, b.pos) {
+                if aboard(b.area, b.pos) && !taken[i] {
+                    taken[i] = true;
                     let to = b.pos + step(b.pos);
                     let path = w.trace(b.area, b.pos, to);
                     if path.area != b.area {

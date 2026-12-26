@@ -372,7 +372,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         g.mat(Mat::Iron, BLACK);
         g.at(v3(0.0, 1.83, 0.0), |g| g.lathe(&[v2(0.25, 0.0), v2(0.25, 0.08), v2(0.17, 0.14), v2(0.16, HIGH - 1.83), v2(0.0, HIGH - 1.83)], 20));
     }));
-    w.wicks.push(WickDef { id: "furnace".into(), area: 0, pos: hot + v3(0.52, 0.40, 0.0), body: None, fuel: Fuel::Brazier, lit: true, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "furnace".into(), area: 0, pos: hot + v3(0.52, 0.40, 0.0), body: None, fuel: Fuel::Brazier, lit: true, shadow: true, mesh: None });
 
     // Benches along the walls, crowded.
     let benches = [(v3(4.6, 0.0, -13.15), 0.0f32, 5.6f32), (v3(X0 + 0.75, 0.0, -8.6), FRAC_PI_2, 3.6), (v3(4.6, 0.0, -0.85), PI, 3.4)];
@@ -520,7 +520,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     for (k, p) in lit.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("lab-sconce-{k}"), area: 0, pos: p, body: None, fuel: if k == 1 || k == 3 || k == 6 { Fuel::Lamp } else { Fuel::Candle }, lit: k != 4, shadow: k == 5 || k == 3, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("lab-sconce-{k}"), area: 0, pos: p, body: None, fuel: if k == 1 || k == 3 || k == 6 { Fuel::Lamp } else { Fuel::Candle }, lit: k != 4, shadow: k == 5 || k == 3, mesh: None });
     }
     // Copper over the long bench, piped from the stove and back.
     b.solid("copper drum", Support::Fixed, |g| {

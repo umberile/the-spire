@@ -38,7 +38,7 @@ fn sun() -> Vec3 {
 
 pub fn part(w: &mut World, id: &'static str, area: usize, pose: Iso, mesh: Mesh, motion: Motion, by: Drive, speed: f32, noise: Noise) -> usize {
     w.meshes.push(mesh);
-    w.parts.push(Part { id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise });
+    w.parts.push(Part { on: None, id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise });
     w.parts.len() - 1
 }
 
@@ -494,7 +494,7 @@ fn nave(w: &mut World) -> AreaBuilder {
     let by_gate = v3(3.55, 0.0, -31.8);
     let mut top = 0.0;
     b.solid("standing brazier", Support::Rests, |g| g.at(by_gate, |g| top = props::brazier(g, 0.52, 1.18)));
-    w.wicks.push(WickDef { id: "warm-near".into(), area: 0, pos: by_gate + Vec3::Y * top, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "warm-near".into(), area: 0, pos: by_gate + Vec3::Y * top, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
     cord(w, &mut b);
     for (i, (id, flag)) in [("warm-near", "warm:near"), ("warm-high", "warm:high"), ("warm-dark", "warm:dark")].into_iter().enumerate() {
         w.rules.push(Rule { flag, when: vec![When::Lit(id)], text: "", keeps: false });
@@ -687,7 +687,7 @@ fn cord(w: &mut World, b: &mut AreaBuilder) {
         gothic::chain(g, eye + Vec3::Y * 0.12, v3(bowl.x, 13.2, bowl.z), 0.0, 0.24);
         g.bar(v3(-HX + T - 0.05, 13.3, bowl.z), v3(HX - T + 0.05, 13.3, bowl.z), 0.075, 0.075, 12);
     });
-    w.wicks.push(WickDef { id: "warm-high".into(), area: 0, pos: bowl + Vec3::Y * flame, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "warm-high".into(), area: 0, pos: bowl + Vec3::Y * flame, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
 
     // From a cleat by the shaded aisle, up the pier, across, and down inside.
     let foot = v3(-HX + T + 0.55, 1.25, -BAY * 4.0 + 1.35);
@@ -722,7 +722,7 @@ fn cord(w: &mut World, b: &mut AreaBuilder) {
     let mesh = w.meshes.len() - 1;
     for (i, p) in at.windows(2).enumerate() {
         let q = Quat::from_rotation_arc(Vec3::Y, (p[1] - p[0]).normalize());
-        w.wicks.push(WickDef { id: format!("cord-{i}"), area: 0, pos: (p[0] + p[1]) * 0.5, body: None, fuel: Fuel::Cord, lit: false, shadow: false, mesh: Some((mesh, Iso::new(p[0], q))) });
+        w.wicks.push(WickDef { part: None, id: format!("cord-{i}"), area: 0, pos: (p[0] + p[1]) * 0.5, body: None, fuel: Fuel::Cord, lit: false, shadow: false, mesh: Some((mesh, Iso::new(p[0], q))) });
     }
     b.solid("cord fittings", Support::Fixed, |g| {
         g.mat(Mat::Iron, [0.26, 0.24, 0.23]);
@@ -869,7 +869,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     let fire = v3(1.7, 0.0, -long + 1.55);
     let mut top = 0.0;
     b.solid("cloakroom brazier", Support::Rests, |g| g.at(fire, |g| top = props::brazier(g, 0.44, 0.98)));
-    w.wicks.push(WickDef { id: "warm-dark".into(), area: 1, pos: fire + Vec3::Y * top, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "warm-dark".into(), area: 1, pos: fire + Vec3::Y * top, body: None, fuel: Fuel::Brazier, lit: false, shadow: true, mesh: None });
     b.solid("small boots", Support::Rests, |g| {
         g.mat(Mat::Leather, [0.42, 0.29, 0.19]);
         for e in [-1.0f32, 1.0] {

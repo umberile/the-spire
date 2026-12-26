@@ -123,6 +123,7 @@ struct ViewU {
     panes: [[Vec4; 3]; 4],
     pulse: Vec4,
     pulse_c: Vec4,
+    heaven: Vec4,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -1387,6 +1388,7 @@ impl Renderer {
             u.amb_down = e.ambient_down.extend(0.0);
             u.mist = e.mist.extend(e.mist_density);
             u.air = Vec4::new(e.mist_height, e.air, e.air_pow, e.motes);
+            u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, 0.0);
             if v.shadow >= 0 {
                 let s = &sun_sets[v.shadow as usize / 4];
                 u.casc = s.1;

@@ -113,6 +113,8 @@ pub struct Game {
     pub card: Option<Line>,
     pub hint: Option<Line>,
     pub fade: f32,
+    /// How wide the traveller's eyes are open; none until there is something to see.
+    eyes: Option<f32>,
     pub overlay: bool,
     pub stats: Stats,
     /// Screens this computer has, for the settings page.
@@ -181,6 +183,7 @@ impl Game {
             card: None,
             hint: None,
             fade: 1.0,
+            eyes: None,
             overlay: false,
             stats: Stats::default(),
             monitors: vec!["Main screen".into()],
@@ -309,7 +312,10 @@ impl Game {
     }
 
     fn show_card(&mut self, s: &str) {
-        self.card = Some(Line::new(s, 5.5));
+        // Places on the way to somewhere else have no name.
+        if !s.is_empty() {
+            self.card = Some(Line::new(s, 5.5));
+        }
     }
 
     fn to_title(&mut self) {
@@ -786,6 +792,11 @@ impl Game {
             }
         }
         self.sim_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        // Eyes take about a second to get used to a change of light.
+        self.eyes = self.sim.as_ref().map(|s| {
+            let want = spire_render::scene::exposure_at(&s.world, s.player.area, s.player.eye());
+            self.eyes.map_or(want, |e| e * (want / e).powf(1.0 - (-dt * 2.2).exp()))
+        });
 
         let step = |l: &mut Line| {
             l.left -= dt;
@@ -916,6 +927,7 @@ impl Game {
             f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: 50f32.to_radians() };
         }
         f.fade = self.fade;
+        f.exposure = self.eyes.unwrap_or(f.exposure);
         Some(f)
     }
 

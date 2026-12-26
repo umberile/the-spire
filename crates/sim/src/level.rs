@@ -172,6 +172,10 @@ pub struct Env {
     pub weather: f32,
     /// Dust or ash in the air.
     pub motes: f32,
+    /// How bright the stars are, below as well as above.
+    pub stars: f32,
+    /// Height of a sea of cloud that goes on to the horizon, if there is one.
+    pub sea: Option<f32>,
 }
 
 impl Default for Env {
@@ -203,6 +207,8 @@ impl Default for Env {
             echo: 0.2,
             weather: 0.0,
             motes: 0.3,
+            stars: 0.0,
+            sea: None,
         }
     }
 }
@@ -377,6 +383,8 @@ pub enum Noise {
 /// Something that moves as a whole and is solid while it does.
 #[derive(Clone, Debug)]
 pub struct Part {
+    /// Fixed to this other part, listed before it, and goes where that goes.
+    pub on: Option<usize>,
     pub id: &'static str,
     pub area: usize,
     pub pose: Iso,
@@ -500,6 +508,10 @@ pub enum When {
     Not(&'static str),
     /// This document has been read.
     Read(&'static str),
+    /// This part has got exactly this far, and stopped.
+    At(&'static str, f32),
+    /// This part is on the move.
+    Moves(&'static str),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.
@@ -572,6 +584,8 @@ pub struct WickDef {
     pub area: usize,
     pub pos: Vec3,
     pub body: Option<usize>,
+    /// Or fixed to a part, `pos` being where on it.
+    pub part: Option<usize>,
     pub fuel: Fuel,
     pub lit: bool,
     pub shadow: bool,

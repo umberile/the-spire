@@ -213,6 +213,8 @@ pub fn build() -> World {
         echo: 0.10,
         weather: 0.85,
         motes: 0.5,
+        stars: 0.0,
+        sea: None,
     };
     let mut s = Site { b, land, taken: vec![(0.0, 20.0, 46.0)] };
     {
@@ -888,9 +890,9 @@ fn chapel(s: &mut Site, w: &mut World) {
         }
     }));
     for (i, (x, h)) in ALTAR.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1, mesh: None });
     }
-    w.wicks.push(WickDef { id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
     w.rules.push(Rule {
         flag: "chapel-lit",
         keeps: true,
@@ -997,7 +999,7 @@ fn camps(s: &mut Site, w: &mut World) {
     });
     for (i, (x, z, h)) in SHRINE.into_iter().enumerate() {
         let r = 0.028 + 0.004 * (i % 3) as f32;
-        w.wicks.push(WickDef { id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false, mesh: None });
     }
     // The rule, pinned to the tent pole.
     let pole = s.stand("notice post", -19.2, 121.2, 0.9, 0.2, 0.35, |g| {
@@ -1073,12 +1075,12 @@ fn camps(s: &mut Site, w: &mut World) {
     let stick = w.meshes.len() - 1;
     let on = tb.point(v3(0.62, 0.74 + 0.10, 0.14));
     w.bodies.push(BodyDef { id: "candle", name: "candle", area: 0, pose: Iso::new(on, tb.q), half: v3(0.075, 0.10, 0.075), mass: 0.7, mesh: stick, sound: Mat::Gilt });
-    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
     w.meshes.push(props::torch());
     let y = |s: &Site, u: f32, z: f32, r: f32| s.land.low(axis(z) + u, z, r);
     let tz = 119.2;
     w.bodies.push(BodyDef { id: "torch", name: "torch", area: 0, pose: Iso::new(v3(axis(tz) + 17.9, y(s, 17.9, tz, 0.3) + 0.12, tz), Quat::from_rotation_y(0.5) * Quat::from_rotation_z(FRAC_PI_2)), half: v3(0.045, 0.24, 0.045), mass: 0.8, mesh: w.meshes.len() - 1, sound: Mat::Wood });
-    w.wicks.push(WickDef { id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true, mesh: None });
     w.meshes.push(props::crate_box(0.52));
     let cm = w.meshes.len() - 1;
     for (i, (id, u, z)) in [("crate-a", 25.0f32, 124.4f32), ("crate-b", 25.3, 125.4)].into_iter().enumerate() {
@@ -1110,7 +1112,7 @@ fn campfire(s: &mut Site, w: &mut World, name: &str, u: f32, z: f32, seed: u64) 
             g.bar(v3(a.cos() * 0.42, 0.10, a.sin() * 0.42), v3(-a.cos() * 0.05, 0.36, -a.sin() * 0.05), 0.050, 0.040, 6);
         }
     });
-    w.wicks.push(WickDef { id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true, mesh: None });
 }
 
 fn log_seat(s: &mut Site, u: f32, z: f32, yaw: f32) -> Iso {

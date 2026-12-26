@@ -66,7 +66,7 @@ impl World {
 
     /// Take in everything from another world. Its places keep their names.
     pub fn absorb(&mut self, mut o: World) {
-        let (a0, m0, b0, n0) = (self.areas.len(), self.meshes.len(), self.bodies.len(), self.nodes.len());
+        let (a0, m0, b0, n0, p0) = (self.areas.len(), self.meshes.len(), self.bodies.len(), self.nodes.len(), self.parts.len());
         for a in &mut o.areas {
             for p in a.portals.iter_mut().filter(|p| p.to_area != usize::MAX) {
                 p.to_area += a0;
@@ -86,12 +86,14 @@ impl World {
         for k in &mut o.wicks {
             k.area += a0;
             k.body = k.body.map(|b| b + b0);
+            k.part = k.part.map(|p| p + p0);
             k.mesh = k.mesh.map(|(m, i)| (m + m0, i));
         }
         for p in &mut o.parts {
             p.area += a0;
             p.mesh += m0;
             p.hull = p.hull.map(|m| m + m0);
+            p.on = p.on.map(|k| k + p0);
         }
         o.plates.iter_mut().for_each(|x| x.area += a0);
         o.lenses.iter_mut().for_each(|x| x.area += a0);

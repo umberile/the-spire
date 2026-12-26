@@ -222,9 +222,10 @@ impl Sim {
 
     pub fn wick_pos(&self, i: usize) -> (usize, Vec3) {
         let d = &self.world.wicks[i];
-        match d.body {
-            Some(b) => (self.bodies[b].area, self.bodies[b].iso().point(d.pos)),
-            None => (d.area, d.pos),
+        match (d.body, d.part) {
+            (Some(b), _) => (self.bodies[b].area, self.bodies[b].iso().point(d.pos)),
+            (_, Some(p)) => (d.area, self.poses[p].point(d.pos)),
+            _ => (d.area, d.pos),
         }
     }
 
@@ -640,6 +641,8 @@ impl Sim {
                 When::Flag(f) => self.flags.contains(f),
                 When::Not(f) => !self.flags.contains(f),
                 When::Read(d) => self.journal.iter().any(|j| j == d),
+                When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
+                When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {
@@ -827,9 +830,12 @@ impl Sim {
             if let Some(m) = s.parts.get(d.id).filter(|m| m.x.is_finite() && m.to.is_finite()) {
                 sim.parts[k] = Moving { v: 0.0, ..*m };
                 sim.poses[k] = d.pose_at(m.x);
-                sim.prev_poses[k] = sim.poses[k];
-                sim.reshape(k);
             }
+        }
+        for k in 0..world.parts.len() {
+            sim.poses[k] = sim.part_pose(k);
+            sim.prev_poses[k] = sim.poses[k];
+            sim.reshape(k);
         }
         for (i, e) in world.eyes.iter().enumerate() {
             sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;

@@ -68,6 +68,18 @@ fn wobble(t: f32, seed: f32) -> f32 {
     1.0 + a * 0.10
 }
 
+/// How wide eyes open at a place: a little wider in dim rooms.
+pub fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
+    let a = &world.areas[area];
+    let mut sky = 1.0f32;
+    for z in &a.zones {
+        if z.contains(p) {
+            sky = z.sky;
+        }
+    }
+    a.env.exposure * (1.0 + 0.55 * (1.0 - sky).max(0.0))
+}
+
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
         let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
@@ -81,16 +93,8 @@ impl<'a> Frame<'a> {
         f
     }
 
-    /// Eyes open a little wider in dim rooms.
     pub fn exposure_at(&self, area: usize, p: Vec3) -> f32 {
-        let a = &self.world.areas[area];
-        let mut sky = 1.0f32;
-        for z in &a.zones {
-            if z.contains(p) {
-                sky = z.sky;
-            }
-        }
-        a.env.exposure * (1.0 + 0.55 * (1.0 - sky).max(0.0))
+        exposure_at(self.world, area, p)
     }
 
     /// Everything as it stands `t` of the way (0..1) from the last tick to this.
@@ -187,9 +191,10 @@ impl<'a> Frame<'a> {
                 continue;
             }
             let d = &world.wicks[i];
-            let (area, pos) = match d.body {
-                Some(b) => (sim.bodies[b].area, mix(b).point(d.pos)),
-                None => (d.area, d.pos),
+            let (area, pos) = match (d.body, d.part) {
+                (Some(b), _) => (sim.bodies[b].area, mix(b).point(d.pos)),
+                (_, Some(k)) => (d.area, sim.prev_poses[k].point(d.pos).lerp(sim.poses[k].point(d.pos), t)),
+                _ => (d.area, d.pos),
             };
             let (color, radius, size) = d.fuel.light();
             let seed = (i as f32 * 0.618).fract() * 10.0;

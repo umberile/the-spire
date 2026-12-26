@@ -49,6 +49,8 @@ pub fn build() -> World {
         echo: 0.6,
         weather: 0.35,
         motes: 1.0,
+        stars: 0.0,
+        sea: None,
     };
     b.a.zones.push(Zone {
         name: "hall",
@@ -320,13 +322,13 @@ pub fn build() -> World {
         mesh: 1,
         sound: Mat::Gilt,
     });
-    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(3), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
-    w.wicks.push(WickDef { id: "stand".into(), area: 0, pos: stand + v3(0.0, 1.22 + 0.25, 0.0), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
-    w.wicks.push(WickDef { id: "ceiling".into(), area: 0, pos: v3(2.75, H - 0.76 - 0.187, 2.6), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(3), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "stand".into(), area: 0, pos: stand + v3(0.0, 1.22 + 0.25, 0.0), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "ceiling".into(), area: 0, pos: v3(2.75, H - 0.76 - 0.187, 2.6), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     for (i, x) in [-2.0f32, -1.0].iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("cell-{i}"), area: 0, pos: v3(*x, 1.05 + 0.147, HZ + T + 3.12), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("cell-{i}"), area: 0, pos: v3(*x, 1.05 + 0.147, HZ + T + 3.12), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
     }
-    w.wicks.push(WickDef { id: "court".into(), area: 1, pos: v3(-2.6, 1.25, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "court".into(), area: 1, pos: v3(-2.6, 1.25, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false, mesh: None });
     w
 }
 

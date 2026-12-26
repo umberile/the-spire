@@ -35,6 +35,7 @@ struct View {
     panes: array<Pane, 4>,
     pulse: vec4f,      // where a note began, and how far it has spread
     pulse_c: vec4f,    // its colour, already faded
+    heaven: vec4f,     // how bright the stars are; height of a sea of cloud, and 1 if there is one
 }
 struct Pane { o: vec4f, r: vec4f, u: vec4f }
 struct Light { pos: vec4f, col: vec4f, gate: vec4f }
@@ -73,9 +74,102 @@ fn cloud_density(q: vec2f) -> f32 {
     return a * 0.52 + b * 0.27 + c * 0.14 + d * 0.07;
 }
 
+/// Stars all round, and the pale river of them.
+fn starlight(d: vec3f) -> vec3f {
+    let a = abs(d);
+    var uv = d.xy / a.z;
+    var f = 4.0 + f32(d.z > 0.0);
+    if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; f = f32(d.x > 0.0); }
+    else if (a.y >= a.z) { uv = d.xz / a.y; f = 2.0 + f32(d.y > 0.0); }
+    let px = V.right.w * 2.0 / V.screen.x;
+    let pole = vec3f(0.36, 0.62, -0.70);
+    let e1 = normalize(cross(pole, vec3f(0.0, 1.0, 0.0)));
+    let e2 = cross(pole, e1);
+    let round = atan2(dot(d, e1), dot(d, e2)) / 6.2831853;
+    let off = dot(d, pole);
+    let n1 = textureSampleLevel(tex_noise, samp, vec2f(round * 3.0, off * 0.45), 0.0);
+    let n2 = textureSampleLevel(tex_noise, samp, vec2f(round * 9.0, off * 1.7 + 0.3), 0.0);
+    let river = exp(-sq((off + (n1.r - 0.5) * 0.16) * 4.2));
+    let dust = smoothstep(0.42, 0.68, n2.g * 0.6 + n1.b * 0.4) * exp(-sq(off * 8.0));
+    var c = vec3f(0.0022, 0.0030, 0.0062) + river * (0.35 + n2.r) * vec3f(0.030, 0.031, 0.044) * (1.0 - 0.75 * dust);
+    c += vec3f(0.018, 0.006, 0.014) * sq(max(n1.g - 0.45, 0.0) * 3.0) * river;
+    for (var l = 0; l < 4; l++) {
+        let n = 13.0 * pow(2.15, f32(l));
+        let q = uv * n;
+        let i = floor(q);
+        let h = hash21(i + f * 71.3 + f32(l) * 17.7);
+        let h2 = fract(h * 57.31);
+        let h3 = fract(h * 913.7);
+        let r = length(q - i - 0.15 - 0.7 * vec2f(h2, h3)) / n;
+        let mag = pow(fract(h * 331.1), 24.0 - 6.0 * river) * (0.7 + river * f32(l) * 0.35);
+        let fine = 0.00055 + 0.0008 * mag;
+        let size = max(px * 0.62, fine);
+        let blink = 0.86 + 0.14 * sin(V.cam.w * (0.7 + 2.0 * h2) + h3 * 6.28);
+        let tone = mix(vec3f(1.0, 0.74, 0.50), vec3f(0.66, 0.80, 1.0), smoothstep(0.1, 0.7, h3));
+        c += tone * exp(-sq(r / size)) * mag * blink * sq(fine / size) * vec4f(7.0, 4.5, 3.0, 2.2)[l];
+        c += tone * exp(-r / 0.004) * sq(mag) * 0.05 * f32(l == 0);
+    }
+    return c;
+}
+
+fn swell(p: vec2f) -> f32 {
+    let t = V.cam.w * V.glow.w;
+    let a = textureSampleLevel(tex_noise, samp, p * 0.00052 + vec2f(t * 0.00006, 0.0), 2.0).r;
+    let b = textureSampleLevel(tex_noise, samp, p * 0.0021 + vec2f(t * 0.00018, a * 0.1), 3.0).g;
+    let c = textureSampleLevel(tex_noise, samp, p * 0.0083 + vec2f(-t * 0.0006, b * 0.1), 4.0).b;
+    return smoothstep(0.22, 0.80, a * 0.46 + b * 0.40 + c * 0.14);
+}
+fn tops(p: vec2f, t: f32, amp: f32) -> f32 {
+    return V.heaven.y - amp * mix(0.45, 1.0 - swell(p), exp(-t / 1100.0));
+}
+struct Sea { col: vec3f, far: f32 }
+/// Looking down on cloud: follow the ray until it goes in. Far away the tops
+/// are drawn level, as they are too thin there to find by stepping.
+fn sea_of_cloud(d: vec3f) -> Sea {
+    let amp = 34.0;
+    let floor_y = V.heaven.y - amp;
+    let from0 = max((V.heaven.y - V.cam.y) / d.y, 0.0);
+    let to = min((floor_y - V.cam.y) / d.y, from0 + 5000.0);
+    let n = 30;
+    var t0 = from0;
+    var t1 = from0;
+    var got = 0.0;
+    for (var k = 1; k <= n; k++) {
+        let u = f32(k) / f32(n);
+        t1 = from0 + (to - from0) * u * mix(u, 1.0, 0.35);
+        let p = V.cam.xyz + d * t1;
+        if (p.y < tops(p.xz, t1, amp)) { got = 1.0; break; }
+        t0 = t1;
+    }
+    for (var k = 0; k < 5 && got > 0.5; k++) {
+        let m = (t0 + t1) * 0.5;
+        let p = V.cam.xyz + d * m;
+        if (p.y < tops(p.xz, m, amp)) { t1 = m; } else { t0 = m; }
+    }
+    let p = V.cam.xyz + d * t1;
+    let h = swell(p.xz);
+    let e = 5.0 + t1 * 0.012;
+    let g = vec2f(swell(p.xz + vec2f(e, 0.0)) - h, swell(p.xz + vec2f(0.0, e)) - h) * amp / e;
+    let nrm = normalize(vec3f(-g.x, 0.55, -g.y));
+    let fine = textureSampleLevel(tex_noise, samp, p.xz * 0.031 + h, 0.0).a - 0.5;
+    let lit = clamp(dot(nrm, V.sun_dir.xyz) * 0.75 + 0.35 + fine * 0.22, 0.0, 1.0) * smoothstep(-0.35, 0.65, h);
+    let s = max(dot(d, V.sun_dir.xyz), 0.0);
+    var c = mix(mix(V.cloud_dark.rgb, V.mist.rgb, 0.40), V.cloud_lit.rgb, lit);
+    c += V.glow.rgb * pow(s, 5.0) * 0.5 * (0.3 + h);
+    let away = 1.0 - exp(-pow(t1 / 2600.0, 1.3));
+    return Sea(mix(c, V.horizon.rgb + V.glow.rgb * pow(s, 4.0) * 0.6, away), t1);
+}
+
 /// The sky in a direction, without mist. Distant things fade to exactly this.
 fn sky(d: vec3f) -> vec3f {
     let y = d.y;
+    if (V.heaven.x > 0.0) { return starlight(d) * V.heaven.x + mix(V.horizon.rgb, V.zenith.rgb, abs(y)); }
+    if (V.heaven.z > 0.5 && y < -0.002) {
+        // Still inside it, there is nothing to look down on.
+        let over = smoothstep(-1.0, 7.0, V.cam.y - V.heaven.y);
+        if (over <= 0.0) { return V.mist.rgb; }
+        return mix(V.mist.rgb, sea_of_cloud(d).col, over);
+    }
     let up = clamp(y, 0.0, 1.0);
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
     var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
@@ -100,6 +194,7 @@ fn sky(d: vec3f) -> vec3f {
     }
     let disc = smoothstep(0.99985, 0.99994, dot(d, V.sun_dir.xyz));
     c += V.sun_col.rgb * disc * 2.2 * smoothstep(-0.01, 0.02, y);
+    if (V.heaven.z > 0.5) { return c; }
     c = mix(c, V.ground.rgb, smoothstep(0.0, -0.10, y));
     return c;
 }
@@ -111,6 +206,7 @@ fn sky_soft(d: vec3f) -> vec3f {
     var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
     c = mix(c, V.cloud_dark.rgb * 1.3, V.zenith.w * 0.7 * smoothstep(0.0, 0.3, up));
     c += V.glow.rgb * (pow(s, 6.0) * 0.4);
+    if (V.heaven.x > 0.0) { return V.zenith.rgb + vec3f(0.006, 0.007, 0.011) * V.heaven.x; }
     return mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y));
 }
 

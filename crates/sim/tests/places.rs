@@ -212,9 +212,17 @@ fn no_way_to_see_the_void() {
                     let what = match reach {
                         // The test room's window is high in the air.
                         None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
+                        // Down is a sea of cloud, drawn wherever there is nothing else.
+                        None if a.env.sea.is_some() && a.open_sky => continue,
                         None => "nothing at all".to_string(),
                         Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
-                        Some((d, t)) => format!("the inside of \"{}\" near {:.1}", a.pieces[t.piece as usize].name, (eye + dir * d).round()),
+                        // A ray can slip through the very edge where two faces
+                        // meet. A real gap is still there a hair to one side.
+                        Some((d, _)) if [Vec3::X, Vec3::Y, Vec3::Z].into_iter().any(|o| {
+                            let near = (dir + o * (3e-4 / d.max(0.1))).normalize();
+                            a.bvh.ray(eye, near, 6000.0, true).is_some_and(|(_, t)| t.n.dot(near) < 1e-3)
+                        }) => continue,
+                        Some((d, t)) => format!("the inside of \"{}\" at {:.2}", a.pieces[t.piece as usize].name, eye + dir * d),
                     };
                     *bad.entry(format!("{}/{} from {:.1}: {what}", w.name, a.name, eye)).or_default() += 1;
                 }

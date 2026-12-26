@@ -483,7 +483,7 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     for (k, id) in SEVEN.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: id.into(), area: 0, pos: lamp_at(k) + Vec3::Y * top, body: None, fuel: Fuel::Lamp, lit: false, shadow: false, mesh: None });
+        w.wicks.push(WickDef { part: None, id: id.into(), area: 0, pos: lamp_at(k) + Vec3::Y * top, body: None, fuel: Fuel::Lamp, lit: false, shadow: false, mesh: None });
     }
     // Brass let into the floor from lamp to lamp.
     b.solid("lines in the floor", Support::Fixed, |g| {
@@ -662,7 +662,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         }
         g.bar(v3(-0.345, 1.75, -0.74), v3(0.345, 1.75, -0.74), 0.016, 0.016, 8);
     }));
-    w.wicks.push(WickDef { id: "great-lamp".into(), area: 0, pos: LAMP, body: None, fuel: Fuel::Lamp, lit: false, shadow: false, mesh: None });
+    w.wicks.push(WickDef { part: None, id: "great-lamp".into(), area: 0, pos: LAMP, body: None, fuel: Fuel::Lamp, lit: false, shadow: false, mesh: None });
     w.lenses.push(Lens { area: 0, focus: LAMP, pos: LAMP + v3(0.0, 0.0, -0.57), dir: Vec3::NEG_Z });
     let mut g = Geo::default();
     g.mat(Mat::Iron, [0.30, 0.27, 0.26]);
@@ -965,7 +965,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     for (k, p) in lights.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("reading-{k}"), area: 0, pos: p, body: None, fuel: Fuel::Candle, lit: k % 5 != 3, shadow: k < 4, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("reading-{k}"), area: 0, pos: p, body: None, fuel: Fuel::Candle, lit: k % 5 != 3, shadow: k < 4, mesh: None });
     }
     // Sconces on the ends of the presses, and between the windows upstairs.
     let mut lit = vec![];
@@ -984,7 +984,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     for (k, p) in lit.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("sconce-{k}"), area: 0, pos: p, body: None, fuel: if k % 2 == 0 { Fuel::Lamp } else { Fuel::Candle }, lit: k % 7 != 5, shadow: false, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("sconce-{k}"), area: 0, pos: p, body: None, fuel: if k % 2 == 0 { Fuel::Lamp } else { Fuel::Candle }, lit: k % 7 != 5, shadow: false, mesh: None });
     }
     b.solid("globes", Support::Rests, |g| {
         for (x, z, r, sky) in [(-4.3f32, -39.6f32, 0.74f32, false), (4.3, -39.6, 0.74, true), (4.4, -4.4, 0.58, false)] {

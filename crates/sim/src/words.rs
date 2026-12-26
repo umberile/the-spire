@@ -260,6 +260,44 @@ I wrote on the floor which way each of them should look. He had it scrubbed off 
 The door has only the one eye. Once it has seen the light it will let you by.
 
 ~Pell Marrable, lamps. Two Rs and two Ls, if anybody is writing this down."),
+
+    // The Ascension Chamber and the First Landing.
+    d("ascents", "The attendant's book", Kind::Ledger,
+"Ruled for day, passenger, up, and down.
+
+Second. Harrowmere people, five, up. Four down. The fifth is taking the stairs, which I have never found.
+
+Ninth. The Provost, up.
+
+Tenth. The Provost, up.
+
+Eleventh. The Provost, up. Asked him if I had missed one. He said I had not.
+
+~Up, up, up. Quite right. Do stop crossing it out. C.V.
+
+Twentieth. Told to let the engine go cold. Fires drawn, stones off, cork in the horn. If anybody wants it again they can read the floor. It takes all three, and the horn will not listen until it has the other two.
+
+Twenty-first. The needle is on nine and there is a good foot of dial after that. Nobody has ever said what for."),
+    d("landing-card", "The card on the table", Kind::Letter,
+"THE FIRST LANDING
+
+Tea at seven. The pot is hot at all other times, and nobody has been able to say why.
+
+Please don't lean out to look for the bottom. A gentleman did, and it upset the other guests.
+
+The island with the washing is let.
+
+We are often asked about the other one. We ask each other."),
+    d("seven-twelve", "Room 712", Kind::Letter,
+"The handle is warm, as if somebody had only just let go of it.
+
+Inside, a sheet is being shaken out. A tap runs until it is hot. Quick steps go twice round the bed, tucking in, and a light comes on along the bottom of the door.
+
+The handle gives a quarter of an inch and stops. There is a card on a loop of string round it.
+
+YOUR ROOM IS BEING MADE UP
+
+~You are early. Nobody minds."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

@@ -442,7 +442,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         g.place(v3(-8.52, 0.0, -9.6), Quat::from_rotation_z(0.21), |g| g.lathe(&[v2(0.0, 0.0), v2(0.16, 0.0), v2(0.05, 0.30), v2(0.0, 0.32)], 9));
     });
     // Sconces, one either side of the inner doors.
-    let mut wicks = vec![WickDef { id: "desk".into(), area: 1, pos: lamp + v3(0.0, 0.34, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None }];
+    let mut wicks = vec![WickDef { part: None, id: "desk".into(), area: 1, pos: lamp + v3(0.0, 0.34, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None }];
     for (i, s) in [-1.0f32, 1.0].iter().enumerate() {
         let at = v3(s * 3.4, 2.3, z1 + 0.22);
         b.solid("sconce", Support::Fixed, |g| {
@@ -453,7 +453,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
                 props::candle(g, 0.032, 0.20);
             });
         });
-        wicks.push(WickDef { id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
+        wicks.push(WickDef { part: None, id: format!("sconce-{i}"), area: 1, pos: at + v3(0.0, 0.228, 0.0), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     }
     let (pose, o) = gate_pose(Vec3::ZERO, true);
     b.portal("door", pose, o);
