@@ -182,6 +182,14 @@ fn delve(uv: vec2f, m: u32, v: vec3f, depth: f32, dx: vec2f, dy: vec2f) -> vec3f
     }
     return vec3f(at, level);
 }
+/// Rock lies in beds, and no two are quite one colour.
+fn beds(p: vec3f) -> vec3f {
+    let warp = textureSampleLevel(tex_noise, samp, p.xz * 0.0021, 0.0).b * 26.0 + textureSampleLevel(tex_noise, samp, p.xz * 0.021, 0.0).a * 2.2;
+    let b = textureSampleLevel(tex_noise, samp, vec2f(0.37, (p.y + warp) * 0.0105), 0.0);
+    let stain = textureSampleLevel(tex_noise, samp, vec2f((p.x + p.z) * 0.0137 + warp * 0.004, p.y * 0.0042), 0.0);
+    let hue = mix(vec3f(0.55, 0.47, 0.40), vec3f(0.42, 0.44, 0.48), smoothstep(0.35, 0.65, b.b));
+    return hue * (0.62 + 0.75 * b.g) * (0.84 + 0.24 * smoothstep(0.30, 0.62, stain.b));
+}
 /// How much of a light from direction `l` gets past the relief around a point.
 fn relief_shade(at: vec3f, m: u32, l: vec3f, depth: f32, dx: vec2f, dy: vec2f) -> f32 {
     if (l.z < 0.02) { return 1.0; }
@@ -231,8 +239,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
         // Ground: earth, grass, rock and paving, each showing through where
         // the one above it is thin.
         let lean = -vt.xy / max(vt.z, 0.35) * smoothstep(14.0, 5.0, dist);
-        let ue = uv / SCALE[EARTH]; let ug = uv / SCALE[GRASS]; let uc = uv / SCALE[COBBLE];
-        let ka = 1.0 / SCALE[EARTH]; let kg = 1.0 / SCALE[GRASS]; let kc = 1.0 / SCALE[COBBLE];
+        let ue = uv / SCALE[EARTH]; let ug = uv * 1.45 / SCALE[GRASS]; let uc = uv / SCALE[COBBLE];
+        let ka = 1.0 / SCALE[EARTH]; let kg = 1.45 / SCALE[GRASS]; let kc = 1.0 / SCALE[COBBLE];
         var c = Look(vec4f(0.0), vec4f(0.0));
         if (i.color.b > 0.02) {
             let h = textureSampleGrad(tex_albedo, samp, uc, COBBLE, dx * kc, dy * kc).a;
@@ -252,7 +260,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         al = e.al * w.x + g.al * w.y + r.al * w.z + c.al * w.w;
         bend = r.bend * w.z;
         su = e.su * w.x + g.su * w.y + vec4f(0.5, 0.5, r.su.z, r.su.w) * w.z + c.su * w.w;
-        tint = vec3f(0.80, 0.70, 0.60) * w.x + vec3f(1.75, 1.52, 1.12) * w.y + vec3f(0.47, 0.45, 0.45) * w.z + vec3f(0.70, 0.66, 0.60) * w.w;
+        tint = vec3f(0.80, 0.70, 0.60) * w.x + vec3f(1.25, 1.08, 0.80) * w.y + beds(i.pos) * w.z + vec3f(0.70, 0.66, 0.60) * w.w;
         let patches = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.0045, 0.0);
         tint *= 0.72 + 0.56 * mix(patches.g, nz.r, 0.4);
         tint = mix(tint, tint * vec3f(0.85, 0.95, 0.80), patches.b);
@@ -290,6 +298,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     }
 
     var base = al.rgb * tint;
+    // A blade of grass is its own colour; the litter texture is for the ground.
+    if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
     var rough = su.z;
     let stone = STONE[m];
     let weather = V.horizon.w;
@@ -307,7 +317,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let s2 = textureSampleLevel(tex_noise, samp, vec2f(along * 0.41, i.pos.y * 0.021), 0.0).b;
         let s3 = textureSampleLevel(tex_noise, samp, vec2f(along * 0.0105, i.pos.y * 0.0016), 0.0).g;
         let streak = smoothstep(0.42, 0.74, mix(s1 * 0.6 + s2 * 0.4, s3 * 0.55 + s1 * 0.45, far_s));
-        let soot = smoothstep(0.54, 0.78, textureSampleLevel(tex_noise, samp, vec2f(along * 0.017 + 0.3, i.pos.y * 0.012), 0.0).r);
+        let flat_s = i.pos.xz * 0.019;
+        let soot = smoothstep(0.54, 0.78, textureSampleLevel(tex_noise, samp, select(vec2f(along * 0.017 + 0.3, i.pos.y * 0.012), flat_s, geo_n.y > 0.7), 0.0).r);
         let w = weather * stone;
         base *= 1.0 - w * wall * 0.52 * streak;
         base = mix(base, base * vec3f(0.30, 0.27, 0.25), w * soot * 0.72 * (0.35 + 0.65 * wall));
@@ -341,7 +352,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk;
         direct += brdf(s, V.sun_dir.xyz, V.sun_col.rgb * sh);
         // Light comes through a dry blade as well as off it.
-        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.10 + 0.55 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
+        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {

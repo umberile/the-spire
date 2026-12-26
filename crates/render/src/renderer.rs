@@ -176,6 +176,7 @@ struct GpuScatter {
     cells: Vec<(u32, u32, Vec3, Vec3)>,
     mesh: usize,
     range: f32,
+    far: Option<(usize, f32)>,
 }
 
 struct GpuArea {
@@ -816,7 +817,7 @@ impl Renderer {
                     for [p, e] in &s.inst {
                         let q = glam::Quat::from_rotation_y(p.w) * glam::Quat::from_rotation_x(e.y) * glam::Quat::from_rotation_z(e.z);
                         let i = inst(&Iso::new(p.truncate(), q), e.x, Vec4::new(e.w, e.w, e.w, s.range));
-                        cells.entry(((p.x / 24.0).floor() as i32, (p.z / 24.0).floor() as i32)).or_default().push(i);
+                        cells.entry(((p.x / 14.0).floor() as i32, (p.z / 14.0).floor() as i32)).or_default().push(i);
                     }
                     let r = w.meshes[s.mesh].verts.iter().map(|v| v.p().length()).fold(0.0, f32::max) * 2.0;
                     let mut all = vec![];
@@ -832,7 +833,7 @@ impl Renderer {
                         all.extend(v);
                     }
                     bytes += (all.len() * size_of::<Inst>()) as u64;
-                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range }
+                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far }
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
@@ -1713,16 +1714,25 @@ impl Draw<'_> {
         if !ga.scatter.is_empty() {
             p.set_pipeline(if beyond { &pipes.leaf_clip } else { &pipes.leaf });
             for s in &ga.scatter {
-                let gm = &self.gw.meshes[s.mesh];
-                p.set_vertex_buffer(0, gm.vb.slice(..));
-                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                 p.set_vertex_buffer(1, s.inst.slice(..));
-                for (first, n, lo, hi) in &s.cells {
-                    if v.cam.p.clamp(*lo, *hi).distance(v.cam.p) < s.range && sees(&v.planes, *lo, *hi) {
-                        let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
-                        p.draw_indexed(0..gm.count, 0, *first..*first + n);
-                        st.draws += 1;
-                        st.tris += (gm.count / 3 * n) as u64;
+                for near in [true, false] {
+                    let (mesh, from) = match (near, s.far) {
+                        (true, _) => (s.mesh, 0.0),
+                        (false, Some(f)) => f,
+                        (false, None) => continue,
+                    };
+                    let to = if near { s.far.map_or(s.range, |f| f.1) } else { s.range };
+                    let gm = &self.gw.meshes[mesh];
+                    p.set_vertex_buffer(0, gm.vb.slice(..));
+                    p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                    for (first, n, lo, hi) in &s.cells {
+                        let d = v.cam.p.clamp(*lo, *hi).distance(v.cam.p);
+                        if d >= from && d < to && sees(&v.planes, *lo, *hi) {
+                            let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
+                            p.draw_indexed(0..gm.count, 0, *first..*first + n);
+                            st.draws += 1;
+                            st.tris += (gm.count / 3 * n) as u64;
+                        }
                     }
                 }
             }

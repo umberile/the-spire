@@ -359,6 +359,8 @@ pub struct Scatter {
     /// xyz, yaw / scale, lean x, lean z, tint
     pub inst: Vec<[Vec4; 2]>,
     pub range: f32,
+    /// A plainer mesh to use beyond a distance.
+    pub far: Option<(usize, f32)>,
 }
 
 /// Thin sheets of cloud that drift across the tower.

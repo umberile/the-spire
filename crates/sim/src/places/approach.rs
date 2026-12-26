@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{front, props, tower};
+use super::{cliff, front, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -46,6 +46,12 @@ pub fn width(u: f32, z: f32) -> f32 {
 /// Level places for things to stand: sideways offset, z, radius.
 const LEVEL: &[(f32, f32, f32)] = &[(-47.0, 165.0, 18.0), (-21.0, 126.0, 11.0), (22.0, 122.0, 11.0), (30.0, 215.0, 9.0), (12.0, 196.0, 5.0), (0.0, 552.0, 6.0)];
 
+/// Height of the valley's lip above its floor.
+fn lip(u: f32, z: f32) -> f32 {
+    let near = smooth(130.0, 60.0, z);
+    if u < 0.0 { mix(21.0 + 6.0 * noise2(v2(z / 38.0, 2.0), 31), 30.0, near) } else { mix(64.0 + 22.0 * noise2(v2(z / 52.0, 7.0), 32), 40.0, near) }
+}
+
 fn height(u: f32, z: f32) -> f32 {
     let x = u + axis(z);
     let p = v2(x, z);
@@ -60,12 +66,7 @@ fn height(u: f32, z: f32) -> f32 {
         h = mix(grade(lz) + 0.05, h, smooth(r, r + 7.0, d));
     }
     // Sides: steeper than anyone can climb, all the way to the lip.
-    let near = smooth(130.0, 60.0, z);
-    let lip = if u < 0.0 {
-        mix(21.0 + 6.0 * noise2(v2(z / 38.0, 2.0), 31), 30.0, near)
-    } else {
-        mix(64.0 + 22.0 * noise2(v2(z / 52.0, 7.0), 32), 40.0, near)
-    };
+    let lip = lip(u, z);
     // Buttresses and clefts, which only ever make it steeper.
     let sd = if u < 0.0 { 3.0 } else { 8.0 };
     w += 4.6 * noise2(v2(z / 11.0, sd), 51) + 1.7 * noise2(v2(z / 4.3, sd), 52) + 2.4 * noise2(p / 12.5, 57);
@@ -217,6 +218,9 @@ pub fn build() -> World {
     {
         let l = &s.land;
         s.b.solid("ground", Support::Shell, |g| l.mesh(g, cover));
+        for (side, rows) in [(-1.0f32, 50), (1.0, 84)] {
+            s.b.solid("rock face", Support::Shell, |g| cliff::faces(g, l, axis, width, |u, z| lip(u, z) / 1.95 + 9.0, -22.0, 592.0, side, rows));
+        }
     }
 
     the_front(&mut s);
@@ -346,7 +350,7 @@ fn the_front(s: &mut Site) {
 
     // The two who stand either side of the door.
     let k = 4.2;
-    let fig = figures::hooded(0.105);
+    let fig = figures::hooded(0.066);
     for x in [-1.0f32, 1.0] {
         let at = v3(x * 25.0, DOOR_Y, 27.0);
         b.solid("plinth", Support::Rests, |g| g.at(at, |g| {
@@ -356,7 +360,7 @@ fn the_front(s: &mut Site) {
             g.split = 1e9;
             g.mat(Mat::Carved, STONE);
             g.bevel(v3(-8.8, -0.5, -9.0), v3(8.8, 0.9, 13.0), 0.18);
-            g.bevel(v3(-8.8, 4.0, -9.0), v3(8.8, 5.0, 13.0), 0.2);
+            g.bevel(v3(-9.3, 4.0, -9.3), v3(9.3, 5.0, 13.0), 0.2);
         }));
         b.solid("colossus", Support::Rests, |g| g.at(at + v3(0.0, 4.85, 0.0), |g| {
             g.with(Affine3A::from_scale(Vec3::splat(k)), |g| {
@@ -624,9 +628,9 @@ fn colossus(s: &mut Site) {
     let z = 215.0;
     let k = 4.2;
     let scorched = STONE.map(|c| c * 0.93);
-    let skirt = figures::hooded_part(0.12, -1.0, 4.4);
-    let chest = figures::hooded_part(0.12, 5.3, 7.5);
-    let head = figures::hooded_part(0.085, 7.55, 11.0);
+    let skirt = figures::hooded_part(0.075, -1.0, 4.4);
+    let chest = figures::hooded_part(0.075, 5.3, 7.5);
+    let head = figures::hooded_part(0.06, 7.55, 11.0);
     let pl = s.stand("fallen plinth", 31.0, z, -FRAC_PI_2, 7.0, 0.6, |g| {
         g.mat(Mat::Ashlar, STONE);
         g.split = 5.0;
@@ -1275,79 +1279,148 @@ fn triggers(s: &mut Site) {
     }
 }
 
-/// Dry grass and pebbles, wherever nothing else stands. Never collided with.
-fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
+/// A tuft of `n` blades spread over `wide`, up to `tall`. Colours run from
+/// `root` to `tip`. Blades bend over under their own weight.
+#[allow(clippy::too_many_arguments)]
+fn tuft(seed: u64, n: usize, rings: usize, wide: f32, tall: (f32, f32), thick: f32, root: [f32; 3], tip: [f32; 3], seeds: bool) -> Mesh {
     let mut g = Geo::new(Mat::Grass);
-    let mut r = Rng::new(6);
-    for i in 0..8 {
-        let a = TAU * i as f32 / 8.0 + r.s() * 0.3;
-        let (h, out) = (r.range(0.14, 0.36), r.range(0.05, 0.22));
-        let d = v3(a.cos(), 0.0, a.sin());
-        let side = v3(-d.z, 0.0, d.x) * 0.011;
-        let root = d * r.range(0.0, 0.07) - v3(0.0, 0.04, 0.0);
-        let mid = root + d * out * 0.4 + v3(0.0, h * 0.62, 0.0);
-        let tip = root + d * out + v3(0.0, h, 0.0);
-        let n = (d * 0.5 + Vec3::Y).normalize();
+    let mut r = Rng::new(seed);
+    for _ in 0..n {
+        let (a, d) = (r.f() * TAU, wide * r.f().sqrt());
+        let foot = v3(a.cos() * d, -0.05, a.sin() * d);
+        let b = a + r.s() * 1.3;
+        let lean = v3(b.cos(), 0.0, b.sin());
+        let h = r.range(tall.0, tall.1) * (1.0 - 0.35 * d / wide);
+        let bend = h * r.range(0.15, 0.75);
+        let side = v3(-lean.z, 0.0, lean.x) * thick * r.range(0.7, 1.25);
+        let n = (lean * 0.35 + Vec3::Y).normalize();
+        let shade = r.range(0.78, 1.18);
+        let at = |t: f32| foot + lean * bend * t * t + v3(0.0, h * (t - 0.18 * t * t * bend / h), 0.0);
         let base = g.mesh.verts.len() as u32;
-        g.open = 0.55;
-        g.tint = [0.62, 0.56, 0.36];
-        g.vert(root - side, n, v2(0.0, 0.0));
-        g.vert(root + side, n, v2(0.02, 0.0));
-        g.open = 1.0;
-        g.tint = [0.86, 0.78, 0.52];
-        g.sway = 0.35;
-        g.vert(mid - side * 0.8, n, v2(0.0, h));
-        g.vert(mid + side * 0.8, n, v2(0.02, h));
-        g.sway = 1.0;
-        g.tint = [1.0, 0.92, 0.66];
-        g.vert(tip, n, v2(0.01, h * 1.6));
-        g.sway = 0.0;
-        g.index3(base, base + 1, base + 3);
-        g.index3(base, base + 3, base + 2);
-        g.index3(base + 2, base + 3, base + 4);
+        for k in 0..=rings {
+            let t = k as f32 / rings as f32;
+            g.open = mix(0.40, 1.0, (t * 1.6).min(1.0));
+            g.sway = t * t;
+            g.tint = std::array::from_fn(|c| mix(root[c], tip[c], t) * shade);
+            let w = side * (1.0 - t * t * 0.55);
+            if k == rings && !seeds {
+                g.vert(at(t), n, v2(0.0, h));
+            } else {
+                g.vert(at(t) - w, n, v2(0.0, h * t));
+                g.vert(at(t) + w, n, v2(thick, h * t));
+            }
+        }
+        for k in 0..rings as u32 {
+            let q = base + k * 2;
+            if k + 1 == rings as u32 && !seeds {
+                g.index3(q, q + 1, q + 2);
+            } else {
+                g.index3(q, q + 1, q + 3);
+                g.index3(q, q + 3, q + 2);
+            }
+        }
+        if seeds {
+            // A feathery head.
+            g.tint = [0.40, 0.29, 0.17].map(|c| c * shade);
+            let (top, up) = (at(1.0), (at(1.0) - at(0.85)).normalize());
+            for w in [side.normalize(), lean] {
+                let q = g.mesh.verts.len() as u32;
+                g.vert(top - up * 0.02, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.05 + w * 0.006, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.05 - w * 0.006, n, v2(0.0, 0.0));
+                g.vert(top + up * 0.14, n, v2(0.0, 0.0));
+                g.index3(q, q + 1, q + 2);
+                g.index3(q + 1, q + 3, q + 2);
+            }
+        }
     }
-    w.meshes.push(g.mesh);
-    let grass = w.meshes.len() - 1;
-    let mut inst = vec![];
+    g.mesh
+}
+
+/// Grass, tall stems and pebbles, wherever nothing else stands. Never
+/// collided with.
+fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
+    let turf = |n: f32, wide: f32, rings: usize| [
+        tuft(6, (30.0 * n) as usize, rings, 0.40, (0.14, 0.36), 0.0080 * wide, [0.085, 0.085, 0.036], [0.360, 0.330, 0.145], false),
+        tuft(7, (30.0 * n) as usize, rings, 0.40, (0.18, 0.48), 0.0075 * wide, [0.100, 0.088, 0.040], [0.500, 0.400, 0.195], false),
+        tuft(8, (18.0 * n) as usize, rings, 0.26, (0.40, 0.85), 0.0046 * wide, [0.110, 0.095, 0.045], [0.500, 0.390, 0.200], rings > 1),
+    ];
+    let first = w.meshes.len();
+    w.meshes.extend(turf(1.0, 1.0, 3));
+    w.meshes.extend(turf(0.40, 2.1, 1));
     let bvh = &w.areas[0].bvh;
-    let mut r = Rng::new(8181);
-    let clear = |x: f32, z: f32| taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > (q - 0.7).max(0.2));
-    for _ in 0..200_000 {
-        if inst.len() >= 62_000 {
-            break;
+    let clear = |x: f32, z: f32| taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > (q - 0.75).max(0.2));
+    // Rows of the valley are sown separately, so several can be sown at once.
+    let rows = 64;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let sown: Vec<std::sync::Mutex<[Vec<[glam::Vec4; 2]>; 3]>> = (0..rows).map(|_| Default::default()).collect();
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |v| v.get()).min(8) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if k >= rows {
+                    break;
+                }
+                let mut r = Rng::new(8181 + k as u64);
+                let mut out: [Vec<[glam::Vec4; 2]>; 3] = Default::default();
+                let (z0, dz) = (68.0 + 500.0 * k as f32 / rows as f32, 500.0 / rows as f32);
+                for _ in 0..4200 {
+                    let z = z0 + dz * r.f();
+                    // Thicker near the road, where it is looked at.
+                    let u = r.s() * r.f().powf(0.35) * (width(1.0, z).max(width(-1.0, z)) + 1.0);
+                    let x = axis(z) + u;
+                    let c = cover(x, z, land.slope(x, z));
+                    if r.f() > c[0] * 1.5 - 0.12 || c[2] > 0.35 || c[1] > 0.5 || !clear(x, z) {
+                        continue;
+                    }
+                    let y = land.at(x, z);
+                    // Not under anything.
+                    if bvh.ray(v3(x, y + 6.0, z), Vec3::NEG_Y, 5.8, true).is_some() {
+                        continue;
+                    }
+                    let patch = noise2(v2(x / 9.0, z / 9.0), 83) + 0.5 * noise2(v2(x / 2.7, z / 2.7), 84);
+                    let kind = if patch > 0.35 && r.chance(0.5) { 2 } else { (patch + r.s() * 0.5 > 0.0) as usize };
+                    // Lie along the slope.
+                    let e = 0.4;
+                    let n = v3(land.at(x - e, z) - land.at(x + e, z), 2.0 * e, land.at(x, z - e) - land.at(x, z + e)).normalize();
+                    let yaw = r.f() * TAU;
+                    let m = Quat::from_rotation_y(-yaw) * n;
+                    let size = r.range(0.75, 1.25) * (1.0 + 0.25 * patch);
+                    out[kind].push([v3(x, y, z).extend(yaw), glam::Vec4::new(size, m.z.atan2(m.y), (-m.x).asin(), r.range(0.70, 1.0))]);
+                }
+                *sown[k].lock().unwrap() = out;
+            });
         }
-        let z = r.range(70.0, 566.0);
-        // Thicker near the road, where it is looked at.
-        let u = r.s() * r.f().sqrt() * width(1.0, z).max(width(-1.0, z));
-        let x = axis(z) + u;
-        let c = cover(x, z, land.slope(x, z));
-        if r.f() > c[0] * 1.15 || c[2] > 0.35 || c[1] > 0.5 || !clear(x, z) {
-            continue;
+    });
+    let mut all: [Vec<[glam::Vec4; 2]>; 3] = Default::default();
+    for m in sown {
+        for (a, b) in all.iter_mut().zip(m.into_inner().unwrap()) {
+            a.extend(b);
         }
-        let y = land.at(x, z);
-        // Not under anything.
-        if bvh.ray(v3(x, y + 6.0, z), Vec3::NEG_Y, 5.7, true).is_some() {
-            continue;
-        }
-        let k = r.range(0.7, 1.45);
-        inst.push([v3(x, y, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.15, r.s() * 0.15, r.range(0.70, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "grass", mesh: grass, inst, range: 62.0 });
+    for (i, inst) in all.into_iter().enumerate() {
+        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)) });
+    }
 
     let mut m = figures::pebble();
     m.verts.iter_mut().for_each(|v| v.color = [150, 143, 134, 255]);
     w.meshes.push(m);
     let peb = w.meshes.len() - 1;
     let mut inst = vec![];
-    for _ in 0..2600 {
+    let mut r = Rng::new(8182);
+    for i in 0..9000 {
         let z = r.range(56.0, 566.0);
-        let u = r.s() * 13.0;
+        // Along the road, and fallen under the cliffs.
+        let u = if i < 3200 { r.s() * 13.0 } else {
+            let side = if r.chance(0.5) { -1.0f32 } else { 1.0 };
+            side * (width(side, z) + 2.0 - 11.0 * r.f() * r.f())
+        };
         let x = axis(z) + u;
         if !clear(x, z) && z > 70.0 {
             continue;
         }
-        let k = 0.05 + 0.16 * r.f().powi(3);
+        let k = 0.05 + if i < 3200 { 0.16 } else { 0.42 } * r.f().powi(3);
         inst.push([v3(x, land.at(x, z) + k * 0.12, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.5, r.s() * 0.5, r.range(0.6, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0 });
+    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None });
 }

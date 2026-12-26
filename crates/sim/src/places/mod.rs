@@ -1,5 +1,6 @@
 //! The places of the game.
 pub mod approach;
+pub mod cliff;
 pub mod figures;
 pub mod front;
 pub mod lab;
