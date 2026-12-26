@@ -1187,7 +1187,11 @@ mod tests {
         for name in ["lab", "approach"] {
             let w = places::by_name(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
+            all.extend(w.tuned.iter().map(|t| t.deaf.to_string()));
+            all.extend(w.echoes.iter().flat_map(|e| e.lines.iter().map(|s| s.to_string())));
+            all.extend(w.circles.iter().flat_map(|c| c.thoughts.iter().map(|s| s.to_string())));
             for a in &w.areas {
+                all.extend(a.triggers.iter().map(|t| t.text.to_string()));
                 for t in &a.interacts {
                     all.push(t.prompt.into());
                     if let spire_sim::level::Verb::Listen(l) = &t.verb {
@@ -1195,6 +1199,10 @@ mod tests {
                     }
                 }
             }
+            all.retain(|s| !s.is_empty());
+            all.sort();
+            all.dedup();
+            assert!(name == "lab" || all.len() > 150, "only {} lines in {name}", all.len());
             for s in all {
                 for size in [(1280, 720), (640, 400)] {
                     g.size = size;
