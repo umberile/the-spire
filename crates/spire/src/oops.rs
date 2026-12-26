@@ -184,7 +184,8 @@ mod win {
 
 #[cfg(windows)]
 fn message_box(title: &str, text: &str) {
-    if std::env::var_os("SPIRE_NO_BOX").is_some() {
+    // Nobody is there to close a box that a test opens.
+    if cfg!(test) || std::env::var_os("SPIRE_NO_BOX").is_some() {
         return;
     }
     let (t, x) = (win::wide(title), win::wide(text));

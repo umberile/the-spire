@@ -1,6 +1,6 @@
-# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418, commit
-# 3e1df65). Newer code then ran 142 whole times and the picture tests 93 more without a crash.
-# This repeats the very commit that crashed, and traps misuse of memory where it happens.
+# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418). With a
+# trap for misused memory they fail every time, inside Microsoft's software driver. This finds out
+# whose fault that is: one test at a time or all at once, the driver Windows has or the newest.
 name: Hunt
 on:
   workflow_dispatch:
@@ -9,37 +9,29 @@ permissions:
 env:
   RUSTUP_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
 jobs:
   hunt:
-    name: ${{ matrix.what }} ${{ matrix.part }}
+    name: ${{ matrix.tests }} ${{ matrix.with }}
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b, c, d]
-        what: [old, old-trap, old-crowd, new-trap]
+        tests: [a_plain_colour, renderers_come, the_test_room_draws, the_valley_draws, low_quality_draws, draws_cleanly]
+        with: ["", "-Warp 1.0.23"]
         include:
-          - { what: old, ref: 3e1df65, args: "" }
-          - { what: old-trap, ref: 3e1df65, args: "-Trap" }
-          - { what: old-crowd, ref: 3e1df65, args: "-AtOnce 3" }
-          - { what: new-trap, ref: "", args: "-Trap" }
+          - { tests: draws_cleanly, with: "-Layer -Tries 1", checks: "true" }
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: ${{ matrix.checks || 'false' }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: The hunting script, and the code to hunt in
-        shell: bash
-        run: |
-          cp tools/hunt.ps1 "$RUNNER_TEMP/hunt.ps1"
-          if [ -n "${{ matrix.ref }}" ]; then git checkout -q ${{ matrix.ref }}; fi
-          git log --oneline -1
       - name: Rust
         shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build
         shell: bash
-        run: cargo test --release --locked --workspace --no-run
-      - name: Again and again
+        run: cargo test --release --locked -p spire --bin spire --no-run
+      - name: Look
         shell: pwsh
-        run: '& "$env:RUNNER_TEMP\hunt.ps1" -What ${{ matrix.what }} ${{ matrix.args }}'
+        run: '& tools\hunt.ps1 -What "${{ matrix.tests }} ${{ matrix.with }}" -Tests ${{ matrix.tests }} ${{ matrix.with }}'

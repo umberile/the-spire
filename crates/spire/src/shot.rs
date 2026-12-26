@@ -248,4 +248,31 @@ mod tests {
     fn renderers_come_and_go() {
         come_and_go(3, 10, true);
     }
+    /// The least a graphics card can be asked to do: fill a small picture and read it back.
+    #[test]
+    #[ignore]
+    fn a_plain_colour() {
+        use wgpu::*;
+        let g = crate::app::ways().into_iter().find_map(|(b, soft)| gpu::Gpu::new(gpu::instance(b), b, None, soft).ok()).unwrap();
+        for _ in 0..50 {
+            let t = g.target("plain", 64, 64, 1, 1, TextureFormat::Rgba8UnormSrgb, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
+            let view = t.create_view(&Default::default());
+            let b = g.device.create_buffer(&BufferDescriptor { label: None, size: 64 * 256, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+            let mut e = g.device.create_command_encoder(&Default::default());
+            drop(e.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::WHITE), store: StoreOp::Store } })],
+                ..Default::default()
+            }));
+            e.copy_texture_to_buffer(
+                t.as_image_copy(),
+                TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: None } },
+                Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
+            );
+            g.queue.submit([e.finish()]);
+            b.map_async(MapMode::Read, .., |r| r.unwrap());
+            g.device.poll(PollType::Wait { submission_index: None, timeout: None }).unwrap();
+            assert!(b.get_mapped_range(..).unwrap().iter().all(|p| *p == 255));
+        }
+    }
 }
