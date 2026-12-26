@@ -3,10 +3,14 @@
 use crate::game::{Act, Game, Page};
 use spire_render::text::Face;
 use spire_render::ui::{Align, Rgba, Ui};
+use spire_sim::level::Art;
+use spire_sim::sim::Sim;
 use spire_sim::words::{self, Kind};
 
 const WORDS: Rgba = [0.86, 0.80, 0.70, 1.0];
 const DIM: Rgba = [0.42, 0.39, 0.34, 1.0];
+/// Words that are not being said now.
+const OLD: Rgba = [0.62, 0.80, 0.70, 1.0];
 const WARM: Rgba = [1.0, 0.66, 0.30, 1.0];
 
 const CONTROLS: &[(&str, &str)] = &[
@@ -16,8 +20,9 @@ const CONTROLS: &[(&str, &str)] = &[
     ("Space", "Jump"),
     ("Ctrl or C", "Crouch"),
     ("E", "Read, pick up, put down, light, ring"),
-    ("Left button", "Loose an ember, once you know how"),
-    ("Right button or F", "Throw what you carry"),
+    ("Left button", "Use the discipline in hand, once you have one"),
+    ("Right button or F", "Its second use, or throw what you carry"),
+    ("1 2 3, Q or wheel", "Choose a discipline"),
     ("J", "Journal"),
     ("Esc", "Pause"),
     ("F5", "Save"),
@@ -34,6 +39,8 @@ struct Pen<'a> {
     /// One unit is a pixel on a screen 1080 high, times the text size.
     s: f32,
     dark: f32,
+    /// Where words at the foot of the screen already are.
+    busy: Vec<[f32; 4]>,
 }
 
 fn faded(c: Rgba, a: f32) -> Rgba {
@@ -52,15 +59,16 @@ impl Pen<'_> {
         self.ui.fonts.width(f, px, s)
     }
     /// Lines of words on a plate, centred on x, with `y` the top or the foot.
-    fn block(&mut self, lines: &[String], px: f32, x: f32, y: f32, foot: bool, c: Rgba, a: f32) -> f32 {
+    fn block(&mut self, lines: &[String], face: Face, px: f32, x: f32, y: f32, foot: bool, c: Rgba, a: f32) -> f32 {
         let lh = px * 1.34;
-        let w = lines.iter().map(|l| self.width(Face::Regular, px, l)).fold(0.0, f32::max);
+        let w = lines.iter().map(|l| self.width(face, px, l)).fold(0.0, f32::max);
         let (pw, ph) = (w + px * 1.3, lines.len() as f32 * lh + px * 0.62);
         let left = (x - pw * 0.5).clamp(2.0, (self.w - pw - 2.0).max(2.0));
         let top = if foot { y - ph } else { y };
         self.plate(left, top, pw, ph, a);
+        self.busy.push([left, top, left + pw, top + ph]);
         for (i, l) in lines.iter().enumerate() {
-            self.ui.text(Face::Regular, px, left + pw * 0.5, top + px * 0.31 + lh * (i as f32 + 0.76), Align::Center, faded(c, a), l);
+            self.ui.text(face, px, left + pw * 0.5, top + px * 0.31 + lh * (i as f32 + 0.76), Align::Center, faded(c, a), l);
         }
         ph
     }
@@ -74,7 +82,7 @@ fn ease(age: f32, left: f32) -> f32 {
 pub fn draw(g: &mut Game, ui: &mut Ui) {
     let (w, h) = (g.size.0 as f32, g.size.1 as f32);
     let unit = (h / 1080.0).min(w / 1500.0).max(0.5);
-    let mut p = Pen { ui, w, h, s: unit * g.set.text, dark: g.set.plates };
+    let mut p = Pen { ui, w, h, s: unit * g.set.text, dark: g.set.plates, busy: vec![] };
     g.hot.clear();
     match g.pages.last().cloned() {
         None => hud(g, &mut p),
@@ -82,7 +90,7 @@ pub fn draw(g: &mut Game, ui: &mut Ui) {
         Some(Page::Loading) => {
             let px = 30.0 * p.s;
             let (x, y) = (p.w * 0.5, p.h * 0.5);
-            p.block(&["Building the place...".into()], px, x, y, false, WORDS, 1.0);
+            p.block(&["Building the place...".into()], Face::Regular, px, x, y, false, WORDS, 1.0);
         }
         Some(page) => menu(g, &mut p, &page),
     }
@@ -100,14 +108,14 @@ fn toasts(g: &Game, p: &mut Pen) {
         let l = p.wrap(Face::Regular, px, &t.text, most);
         let w = l.iter().map(|s| p.width(Face::Regular, px, s)).fold(0.0, f32::max) + px * 1.3;
         let x = p.w - w * 0.5 - p.w * 0.02;
-        y += p.block(&l, px, x, y, false, WORDS, ease(t.age, t.left)) + px * 0.3;
+        y += p.block(&l, Face::Regular, px, x, y, false, WORDS, ease(t.age, t.left)) + px * 0.3;
     }
 }
 
 fn hud(g: &Game, p: &mut Pen) {
     let Some(s) = &g.sim else {
         if let Some(l) = g.lines.back() {
-            subtitle(p, &l.text, ease(1.0, l.left), 0.0);
+            subtitle(p, &l.text, l.old, ease(1.0, l.left), 0.0);
         }
         return;
     };
@@ -119,11 +127,12 @@ fn hud(g: &Game, p: &mut Pen) {
     if let Some(l) = &g.hint {
         let px = 25.0 * p.s;
         let lines = p.wrap(Face::Regular, px, &l.text, p.w * 0.8);
-        used = p.block(&lines, px, p.w * 0.5, p.h * 0.95, true, WORDS, ease(l.age, l.left)) + px * 0.4;
+        used = p.block(&lines, Face::Regular, px, p.w * 0.5, p.h * 0.95, true, WORDS, ease(l.age, l.left)) + px * 0.4;
     }
     if let Some(l) = g.lines.back() {
-        subtitle(p, &l.text, ease(l.age, l.left), used);
+        subtitle(p, &l.text, l.old, ease(l.age, l.left), used);
     }
+    disciplines(g, s, p);
     if let Some(c) = &g.card {
         let px = 62.0 * p.s;
         let a = ((c.age - 0.8) / 1.2).min(c.left / 1.6).clamp(0.0, 1.0);
@@ -152,10 +161,43 @@ fn hud(g: &Game, p: &mut Pen) {
     }
 }
 
-fn subtitle(p: &mut Pen, s: &str, a: f32, up: f32) {
+/// What you know, in the corner, and which of it is in hand.
+fn disciplines(g: &Game, s: &Sim, p: &mut Pen) {
+    let mine: Vec<Art> = Art::ALL.into_iter().filter(|a| s.knows(*a)).collect();
+    if mine.is_empty() {
+        return;
+    }
+    // Plain for a moment after a change, and then out of the way.
+    let a = 0.42 + 0.58 * (1.0 - (g.fresh - 2.5) / 1.5).clamp(0.0, 1.0);
+    let px = 25.0 * p.s;
+    let gap = px * 0.9;
+    let word = |p: &Pen, a: Art| (p.width(Face::Bold, px * 0.72, "3") + px * 0.28, p.width(Face::Regular, px, a.name()));
+    let w: f32 = mine.iter().map(|a| word(p, *a)).map(|(k, n)| k + n).sum::<f32>() + gap * (mine.len() - 1) as f32;
+    let (x, mut y) = (p.w * 0.98 - w - px * 1.2, p.h * 0.965 - px * 1.5);
+    // Above whatever is being said there.
+    for _ in 0..3 {
+        for b in &p.busy {
+            if b[2] > x - px * 0.4 && b[3] > y && b[1] < y + px * 1.5 {
+                y = b[1] - px * 1.8;
+            }
+        }
+    }
+    p.plate(x, y, w + px * 1.2, px * 1.5, a);
+    let mut at = x + px * 0.6;
+    for m in mine {
+        let on = s.chosen == Some(m);
+        let (k, n) = word(p, m);
+        p.ui.text(Face::Bold, px * 0.72, at, y + px * 1.02, Align::Left, faded(if on { WARM } else { DIM }, a), ["1", "2", "3"][m as usize]);
+        p.ui.text(Face::Regular, px, at + k, y + px * 1.02, Align::Left, faded(if on { WORDS } else { DIM }, a), m.name());
+        at += k + n + gap;
+    }
+}
+
+fn subtitle(p: &mut Pen, s: &str, old: bool, a: f32, up: f32) {
     let px = 31.0 * p.s;
-    let lines = p.wrap(Face::Regular, px, s, (p.w * 0.62).max(px * 12.0).min(p.w * 0.9));
-    p.block(&lines, px, p.w * 0.5, p.h * 0.93 - up, true, WORDS, a);
+    let face = if old { Face::Italic } else { Face::Regular };
+    let lines = p.wrap(face, px, s, (p.w * 0.62).max(px * 12.0).min(p.w * 0.9));
+    p.block(&lines, face, px, p.w * 0.5, p.h * 0.93 - up, true, if old { OLD } else { WORDS }, a);
 }
 
 fn overlay(g: &Game, p: &mut Pen, unit: f32) {

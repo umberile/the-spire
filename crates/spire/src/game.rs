@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use spire_audio::{At, Cue, Msg};
 use spire_render::scene::{Camera, Frame};
 use spire_render::Stats;
-use spire_sim::level::Iso;
+use spire_sim::level::{Art, Iso};
 use spire_sim::player::Input;
 use spire_sim::sim::{Event, Saved, Sim, DT};
 use spire_sim::world::World;
@@ -87,6 +87,14 @@ pub struct Line {
     pub text: String,
     pub left: f32,
     pub age: f32,
+    /// Spoken long ago, or only thought.
+    pub old: bool,
+}
+
+impl Line {
+    fn new(text: &str, left: f32) -> Line {
+        Line { text: text.into(), left, age: 0.0, old: false }
+    }
 }
 
 type Loader = (&'static str, Receiver<Arc<World>>);
@@ -129,6 +137,9 @@ pub struct Game {
     /// Keys still down from before a page closed; they mean nothing until let go.
     stale: HashSet<Btn>,
     look: Vec2,
+    notches: i32,
+    /// Seconds since the discipline in hand last changed.
+    pub fresh: f32,
     acc: f32,
     bob: f32,
     clock: f32,
@@ -188,6 +199,8 @@ impl Game {
             tapped: HashSet::new(),
             stale: HashSet::new(),
             look: Vec2::ZERO,
+            notches: 0,
+            fresh: 9.0,
             acc: 0.0,
             bob: 0.0,
             clock: 0.0,
@@ -296,7 +309,7 @@ impl Game {
     }
 
     fn show_card(&mut self, s: &str) {
-        self.card = Some(Line { text: s.into(), left: 5.5, age: 0.0 });
+        self.card = Some(Line::new(s, 5.5));
     }
 
     fn to_title(&mut self) {
@@ -352,12 +365,12 @@ impl Game {
 
     pub fn toast(&mut self, s: &str) {
         self.toasts.retain(|t| t.text != s);
-        self.toasts.push(Line { text: s.into(), left: 3.5, age: 0.0 });
+        self.toasts.push(Line::new(s, 3.5));
     }
 
     fn say(&mut self, s: &str) {
         self.lines.clear();
-        self.lines.push_back(Line { text: s.into(), left: 2.2 + s.len() as f32 * 0.058, age: 0.0 });
+        self.lines.push_back(Line::new(s, 2.2 + s.len() as f32 * 0.058));
     }
 
     // ---- Pages ----
@@ -386,6 +399,7 @@ impl Game {
 
     /// Whatever is pressed right now was meant for the page that just went.
     fn settle_keys(&mut self) {
+        self.notches = 0;
         let doing = [Btn::Key(K::KeyE), Btn::Key(K::Space), Btn::Key(K::Enter), Btn::Key(K::KeyF), Btn::Mouse(0), Btn::Mouse(1)];
         self.stale = self.held.iter().copied().filter(|b| doing.contains(b)).collect();
         self.tapped.clear();
@@ -697,6 +711,7 @@ impl Game {
                     self.turn(if up { -1 } else { 1 });
                 }
             }
+            None if self.playing => self.notches += if up { 1 } else { -1 },
             _ => {}
         }
     }
@@ -727,6 +742,13 @@ impl Game {
         }
     }
 
+    /// Q goes round the disciplines you know.
+    fn next_art(&self) -> u8 {
+        let Some(s) = self.sim.as_ref().filter(|_| self.tapped.contains(&Btn::Key(K::KeyQ))) else { return 0 };
+        let at = s.chosen.map_or(0, |a| a as usize);
+        (1..=3).map(|i| Art::ALL[(at + i) % 3]).find(|a| s.knows(*a)).map_or(0, |a| a as u8 + 1)
+    }
+
     fn input(&self) -> Input {
         let on = |b: Btn| (self.held.contains(&b) || self.tapped.contains(&b)) && !self.stale.contains(&b);
         let k = |c: K| on(Btn::Key(c));
@@ -740,6 +762,8 @@ impl Game {
             use_: k(K::KeyE) || k(K::Enter),
             cast: on(Btn::Mouse(0)),
             throw: on(Btn::Mouse(1)) || k(K::KeyF),
+            pick: [K::Digit1, K::Digit2, K::Digit3].iter().position(|c| k(*c)).map_or(if k(K::KeyQ) { self.next_art() } else { 0 }, |i| i as u8 + 1),
+            wheel: 0,
         }
     }
 
@@ -768,6 +792,7 @@ impl Game {
             l.age += dt;
             l.left > 0.0
         };
+        self.fresh += dt;
         if !self.playing || hand {
             self.lines.retain_mut(step);
             for o in [&mut self.card, &mut self.hint] {
@@ -796,6 +821,7 @@ impl Game {
     fn tick(&mut self) {
         let mut inp = if self.playing { self.input() } else { Input::default() };
         inp.look = std::mem::take(&mut self.look);
+        inp.wheel = std::mem::take(&mut self.notches).clamp(-8, 8) as i8;
         self.tapped.clear();
         let Some(s) = &mut self.sim else { return };
         s.tick(&inp);
@@ -813,10 +839,24 @@ impl Game {
         let area = s.player.area;
         let title = s.world.areas[area].title;
         let walked = s.player.pos.distance(self.from);
-        let (held, ignis) = (s.held.is_some(), s.world.ignis);
+        let (held, ignis) = (s.held.is_some(), !s.world.known.is_empty());
         for e in events {
             match e {
                 Event::Say(t) => self.say(t),
+                Event::Echo { text, .. } | Event::Think(text) => {
+                    self.say(text);
+                    self.lines.back_mut().unwrap().old = true;
+                }
+                Event::Chose(_) => self.fresh = 0.0,
+                Event::Learned(a) => {
+                    self.fresh = 0.0;
+                    self.show_card(a.name());
+                    self.hint = Some(Line::new(match a {
+                        Art::Ignis => "Left button: loose an ember.  Right button: call a light, send it, call it back",
+                        Art::Manus => "Left button: take hold, and let go.  Right button: push.  Wheel: nearer and farther",
+                        Art::Vox => "Left button: sing.  Right button: ask what things answer to",
+                    }, 14.0));
+                }
                 Event::Read(id) => {
                     self.open(Page::Reader { doc: id, leaf: 0 });
                     self.leaves = usize::MAX;
@@ -847,7 +887,7 @@ impl Game {
         };
         if let Some(t) = teach {
             self.taught += 1;
-            self.hint = Some(Line { text: t.into(), left: 7.0, age: 0.0 });
+            self.hint = Some(Line::new(t, 7.0));
         }
     }
 
@@ -1106,7 +1146,7 @@ mod tests {
                 g.pages.clear();
                 g.overlay = true;
                 g.say("There is writing here. You would need a light to make it out. There is writing here. You would need a light to make it out. There is writing here.");
-                g.hint = Some(Line { text: "E to use what you are looking at, left button to loose an ember".into(), left: 5.0, age: 1.0 });
+                g.hint = Some(Line { age: 1.0, ..Line::new("E to use what you are looking at, left button to loose an ember", 5.0) });
                 g.toast("Kept in your journal");
                 g.toast("The game could not be saved. The log says why.");
                 tidy(&mut g, &mut ui, &tag("playing"));
@@ -1134,7 +1174,7 @@ mod tests {
         let mut ui = Ui::new();
         for name in ["lab", "approach"] {
             let w = places::by_name(name).unwrap();
-            let mut all: Vec<String> = w.vigils.iter().map(|v| v.text.to_string()).collect();
+            let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
             for a in &w.areas {
                 for t in &a.interacts {
                     all.push(t.prompt.into());

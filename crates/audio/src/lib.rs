@@ -35,6 +35,24 @@ pub enum Cue {
     Settle,
     /// The faint ring of old magic.
     Ring,
+    /// Something heavy drops into its catch.
+    Clank,
+    /// A latch lifts and a hinge gives.
+    Hinge,
+    /// Force takes hold; force lets go hard; force finds nothing.
+    Grip,
+    Shove,
+    Fizzle,
+    /// A sung note, and a tuned thing answering at this many hertz.
+    Sing,
+    Chime(f32),
+    /// Speech, too old to be more than its tune.
+    Murmur,
+    Sense,
+    Wisp,
+    Snuff,
+    /// Understanding.
+    Learn,
     Tick,
 }
 
@@ -60,13 +78,17 @@ pub struct Scene {
     pub echo: f32,
     pub fire: f32,
     pub fire_pan: f32,
+    /// Stone dragging, chains running, and the great engine: 0..1 each.
+    pub grind: f32,
+    pub chain: f32,
+    pub engine: f32,
     /// Master volume, 0..1.
     pub volume: f32,
     pub paused: bool,
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, volume: 0.8, paused: false }
+        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, volume: 0.8, paused: false }
     }
 }
 
@@ -97,6 +119,7 @@ pub struct Mixer {
     rng: Rng,
     wind: [Wind; 2],
     fire: Fire,
+    works: Works,
     hall: Hall,
     duck: f32,
     settle_in: f32,
@@ -206,6 +229,48 @@ impl Fire {
     }
 }
 
+/// Machinery: stone on stone, chain over a wheel, and an engine turning over.
+struct Works {
+    stone: [Svf; 2],
+    slip: f32,
+    links: Svf,
+    link: f32,
+    due: f32,
+    ph: [f32; 5],
+    breath: Svf,
+    rng: Rng,
+}
+impl Works {
+    fn next(&mut self, grind: f32, chain: f32, engine: f32, rate: f32) -> f32 {
+        let n = self.rng.s();
+        let mut out = 0.0;
+        if grind > 1e-4 {
+            // Stone never slides evenly: it catches and lets go.
+            self.slip += (self.rng.f() - self.slip) * (60.0 / rate);
+            let g = 0.35 + 1.1 * self.slip;
+            out += (self.stone[0].run(n, 92.0, 1.6, rate).1 * 1.5 + self.stone[1].run(n, 640.0, 0.8, rate).1 * 0.22 * self.slip) * g * grind;
+        }
+        if chain > 1e-4 {
+            self.due -= 1.0 / rate;
+            if self.due < 0.0 {
+                self.due = self.rng.range(0.07, 0.13);
+                self.link = self.rng.range(0.5, 1.0);
+            }
+            self.link *= 1.0 - 38.0 / rate;
+            out += self.links.run(n * self.link, 1900.0, 6.0, rate).1 * 0.55 * chain;
+        }
+        if engine > 1e-4 {
+            let pitch = 0.55 + 0.45 * engine;
+            for (i, (hz, g)) in [(41.2f32, 0.55f32), (61.7, 0.34), (82.6, 0.26), (123.8, 0.13), (246.9, 0.05)].into_iter().enumerate() {
+                self.ph[i] = (self.ph[i] + hz * pitch / rate).fract();
+                out += (std::f32::consts::TAU * self.ph[i]).sin() * g * 0.34 * engine;
+            }
+            out += self.breath.run(n, 260.0 + 340.0 * engine, 0.7, rate).0 * 0.30 * engine * engine;
+        }
+        out
+    }
+}
+
 /// Echo: eight delay lines feeding one another.
 struct Hall {
     line: Vec<Vec<f32>>,
@@ -252,6 +317,7 @@ impl Mixer {
             rng: Rng::new(77),
             wind: [Wind::new(5), Wind::new(91)],
             fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
+            works: Works { stone: Default::default(), slip: 0.0, links: Svf::default(), link: 0.0, due: 0.0, ph: [0.0; 5], breath: Svf::default(), rng: Rng::new(303) },
             hall: Hall::new(r),
             duck: 1.0,
             settle_in: 22.0,
@@ -281,7 +347,8 @@ impl Mixer {
         let (pitch, level) = match c {
             Cue::Bell(hz) => (hz / synth::BELL_HZ, 1.0),
             Cue::Step(_) | Cue::Land(_) | Cue::Knock(_) => (self.rng.range(0.93, 1.08), self.rng.range(0.85, 1.0)),
-            Cue::Tick => (1.0, 1.0),
+            Cue::Chime(hz) => (hz / synth::CHIME_HZ, 1.0),
+            Cue::Tick | Cue::Sing | Cue::Learn => (1.0, 1.0),
             _ => (self.rng.range(0.96, 1.05), 1.0),
         };
         let g = at.gain * level;
@@ -297,7 +364,7 @@ impl Mixer {
             z: 0.0,
             send: match c {
                 Cue::Tick => 0.0,
-                Cue::Bell(_) | Cue::Ring | Cue::Settle => 1.0,
+                Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank => 1.0,
                 _ => 0.55 + 0.45 * at.dull,
             },
         });
@@ -313,6 +380,9 @@ impl Mixer {
             n.echo += (s.echo - n.echo) * k;
             n.fire += (s.fire - n.fire) * k * 2.0;
             n.fire_pan += (s.fire_pan - n.fire_pan) * k * 3.0;
+            n.grind += (s.grind - n.grind) * k * 3.0;
+            n.chain += (s.chain - n.chain) * k * 4.0;
+            n.engine += (s.engine - n.engine) * k * 0.7;
             n.volume += (s.volume - n.volume) * dt * 12.0;
             self.duck += (if s.paused { 0.12 } else { 1.0 } - self.duck) * dt * 7.0;
             let now = *n;
@@ -328,6 +398,12 @@ impl Mixer {
                 l += x * (1.0 - now.fire_pan * 0.6) * 0.8;
                 r += x * (1.0 + now.fire_pan * 0.6) * 0.8;
                 echo += x * 0.3;
+            }
+            if now.grind + now.chain + now.engine > 1e-4 {
+                let x = self.works.next(now.grind, now.chain, now.engine, self.rate) * 0.62;
+                l += x;
+                r += x;
+                echo += x * 0.45;
             }
             for v in &mut self.voices {
                 let c = &self.bank.clips[v.clip];

@@ -151,13 +151,13 @@ impl Site {
         (x - axis(z)).abs() > r + 3.4 && self.taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > q + r)
     }
     fn say(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, lines: &'static [&'static str]) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "" });
     }
     fn read(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, dark: bool) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "" });
     }
     fn sign(&mut self, text: &'static str, pose: Iso, w: f32, h: f32, size: f32) {
-        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20] });
+        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], sung: false });
     }
 }
 
@@ -402,7 +402,7 @@ fn the_front(s: &mut Site) {
             g.quad(v3(-0.20, y - 0.014, 0.2075), v3(0.24 - 0.12 * i as f32, y - 0.008, 0.2075), v3(0.24 - 0.12 * i as f32, y + 0.006, 0.2075), v3(-0.20, y, 0.2075));
         }
     }));
-    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false });
+    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "" });
     b.solid("fallen blocks", Support::Rests, |g| {
         g.at(v3(-14.0, DOOR_Y, 8.0), |g| front::fallen_blocks(g, 5, 7, 2.6, STONE));
         g.at(v3(15.0, DOOR_Y, 15.0), |g| front::fallen_blocks(g, 8, 5, 2.2, STONE));
@@ -857,7 +857,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         (0.02, 0.066, "HAD NOT HEARD IT\nNOBODY HAS OILED THEM\nSINCE THEY WERE HUNG"),
         (-0.30, 0.066, "ON HIS SIDE\nTHE FLOOR HAD BEEN SWEPT"),
     ] {
-        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10] });
+        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], sung: false });
     }
     b.solid("sexton's shelf", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, wood);
@@ -871,7 +871,7 @@ fn chapel(s: &mut Site, w: &mut World) {
             g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.09, 0.06), v2(0.082, 0.06), v2(0.045, 0.015), v2(0.0, 0.015)], 14);
         });
     }));
-    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true });
+    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "" });
 
     // Altar and its three candles.
     b.solid("altar", Support::Rests, |g| g.place(at.point(v3(-0.9, 0.22, -6.9)), at.q, |g| {
@@ -888,12 +888,13 @@ fn chapel(s: &mut Site, w: &mut World) {
         }
     }));
     for (i, (x, h)) in ALTAR.into_iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1 });
+        w.wicks.push(WickDef { id: format!("altar-{i}"), area: 0, pos: at.point(v3(-0.9 + x, 0.22 + 0.99 + 0.015 + h + 0.031, -6.9)), body: None, fuel: Fuel::Candle, lit: false, shadow: i == 1, mesh: None });
     }
-    w.wicks.push(WickDef { id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
-    w.vigils.push(Vigil {
+    w.wicks.push(WickDef { id: "shelf".into(), area: 0, pos: at.point(v3(1.02, 1.07 + 0.147, -11.2)), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+    w.rules.push(Rule {
         flag: "chapel-lit",
-        wicks: vec!["altar-0", "altar-1", "altar-2"],
+        keeps: true,
+        when: vec![When::Lit("altar-0"), When::Lit("altar-1"), When::Lit("altar-2")],
         text: "Three candles, out of the wind. High on the tower, well past where you stopped counting, somebody lights a window.",
     });
 
@@ -925,9 +926,9 @@ fn chapel(s: &mut Site, w: &mut World) {
     let pivot = at.point(bell_at + v3(0.0, 2.43, 0.0));
     w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1 });
     let mouth = pivot - Vec3::Y * 0.65;
-    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false });
-    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false });
-    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20] });
+    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "" });
+    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], sung: false });
 
     // Pews and a roof beam that came down.
     for (i, (x, zz, yaw)) in [(2.55f32, 5.6f32, 0.0f32), (2.5, 4.1, 0.05), (2.6, 2.5, -0.08), (-2.6, 1.0, 0.03), (2.45, 0.8, 0.22), (-2.5, -0.8, -0.04)].into_iter().enumerate() {
@@ -996,7 +997,7 @@ fn camps(s: &mut Site, w: &mut World) {
     });
     for (i, (x, z, h)) in SHRINE.into_iter().enumerate() {
         let r = 0.028 + 0.004 * (i % 3) as f32;
-        w.wicks.push(WickDef { id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false });
+        w.wicks.push(WickDef { id: format!("shrine-{i}"), area: 0, pos: tb.point(v3(x, 0.74 + h + r * 0.9, z)), body: None, fuel: Fuel::Candle, lit: i != 3, shadow: false, mesh: None });
     }
     // The rule, pinned to the tent pole.
     let pole = s.stand("notice post", -19.2, 121.2, 0.9, 0.2, 0.35, |g| {
@@ -1072,12 +1073,12 @@ fn camps(s: &mut Site, w: &mut World) {
     let stick = w.meshes.len() - 1;
     let on = tb.point(v3(0.62, 0.74 + 0.10, 0.14));
     w.bodies.push(BodyDef { id: "candle", name: "candle", area: 0, pose: Iso::new(on, tb.q), half: v3(0.075, 0.10, 0.075), mass: 0.7, mesh: stick, sound: Mat::Gilt });
-    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true });
+    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(0), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
     w.meshes.push(props::torch());
     let y = |s: &Site, u: f32, z: f32, r: f32| s.land.low(axis(z) + u, z, r);
     let tz = 119.2;
     w.bodies.push(BodyDef { id: "torch", name: "torch", area: 0, pose: Iso::new(v3(axis(tz) + 17.9, y(s, 17.9, tz, 0.3) + 0.12, tz), Quat::from_rotation_y(0.5) * Quat::from_rotation_z(FRAC_PI_2)), half: v3(0.045, 0.24, 0.045), mass: 0.8, mesh: w.meshes.len() - 1, sound: Mat::Wood });
-    w.wicks.push(WickDef { id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true });
+    w.wicks.push(WickDef { id: "torch".into(), area: 0, pos: props::TORCH_WICK, body: Some(1), fuel: Fuel::Torch, lit: false, shadow: true, mesh: None });
     w.meshes.push(props::crate_box(0.52));
     let cm = w.meshes.len() - 1;
     for (i, (id, u, z)) in [("crate-a", 25.0f32, 124.4f32), ("crate-b", 25.3, 125.4)].into_iter().enumerate() {
@@ -1109,7 +1110,7 @@ fn campfire(s: &mut Site, w: &mut World, name: &str, u: f32, z: f32, seed: u64) 
             g.bar(v3(a.cos() * 0.42, 0.10, a.sin() * 0.42), v3(-a.cos() * 0.05, 0.36, -a.sin() * 0.05), 0.050, 0.040, 6);
         }
     });
-    w.wicks.push(WickDef { id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true });
+    w.wicks.push(WickDef { id: name.into(), area: 0, pos: at.point(v3(0.0, 0.26, 0.0)), body: None, fuel: Fuel::Campfire, lit: true, shadow: true, mesh: None });
 }
 
 fn log_seat(s: &mut Site, u: f32, z: f32, yaw: f32) -> Iso {

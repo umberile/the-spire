@@ -8,7 +8,7 @@
 
 use crate::gpu::*;
 use crate::probes::Probes;
-use crate::scene::{Frame, Fx};
+use crate::scene::{Frame, Fx, Thing};
 use crate::text::{Atlas, Face, Fonts};
 use crate::textures;
 use crate::ui::{Ui, UiVert};
@@ -121,6 +121,8 @@ struct ViewU {
     probes: [Vec4; 3],
     probe_n: Vec4,
     panes: [[Vec4; 3]; 4],
+    pulse: Vec4,
+    pulse_c: Vec4,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -193,6 +195,8 @@ struct GpuArea {
     chunks: Vec<Chunk>,
     scatter: Vec<GpuScatter>,
     signs: Option<(Buffer, u32)>,
+    /// Writing that has to be sung to, kept back until it is.
+    sung: Vec<(usize, Vec<SignV>)>,
     /// For each doorway, how much sun stands in it on this side: 0..1.
     gate_sun: Vec<f32>,
 }
@@ -249,6 +253,7 @@ struct Pipes {
     fx: RenderPipeline,
     mote: RenderPipeline,
     sign: RenderPipeline,
+    sung: RenderPipeline,
     ao: RenderPipeline,
     deep: RenderPipeline,
 }
@@ -266,6 +271,7 @@ struct View {
     scissor: [u32; 4],
     lights: (u32, u32),
     fx: (u32, u32),
+    sung: (u32, u32),
 }
 
 pub struct Renderer {
@@ -282,6 +288,7 @@ pub struct Renderer {
     cluster_buf: Buffer,
     inst_buf: Buffer,
     fx_buf: Buffer,
+    sung_buf: Buffer,
     gate_buf: Buffer,
     post_buf: Buffer,
     ui_buf: Buffer,
@@ -400,6 +407,10 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
     let sb = [vbl(size_of::<SignV>(), VertexStepMode::Vertex, SIGN)];
     let keep = StencilOperation::Keep;
     let premul = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    let plus = Some(BlendState {
+        color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+        alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+    });
     let times = Some(BlendState {
         color: BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
         alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
@@ -482,6 +493,7 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         fx: soft("fx", "vs_fx", "fs_fx", &fb, premul),
         mote: soft("motes", "vs_mote", "fs_mote", &[], premul),
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
+        sung: soft("sung writing", "vs_sign", "fs_sung", &sb, plus),
         ao: flat("fs_ao", TextureFormat::R8Unorm),
         deep: flat("fs_deep", TextureFormat::R16Float),
     }
@@ -737,6 +749,7 @@ impl Renderer {
             light_buf: buf("lights", (MAX_LIGHTS * size_of::<LightU>()) as u64, BufferUsages::STORAGE),
             cluster_buf: buf("clusters", (MAX_INDEX * 4) as u64, BufferUsages::STORAGE),
             inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
+            sung_buf: buf("sung writing", (6 * 1024 * size_of::<SignV>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
             gate_buf: buf("doorways", (MAX_VIEWS * 256 * 12) as u64, BufferUsages::VERTEX),
             post_buf: buf("post", 256 * 24, BufferUsages::UNIFORM),
@@ -876,7 +889,9 @@ impl Renderer {
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
-            for s in &a.signs {
+            let mut sung = vec![];
+            for (si, s) in a.signs.iter().enumerate() {
+                let mut one: Vec<SignV> = vec![];
                 layout_sign(s, &fonts, |c, px, x, y, k| {
                     let g = atlas.glyph(&fonts, Face::Bold, px, c);
                     if g.size[0] <= 0.0 {
@@ -887,8 +902,13 @@ impl Renderer {
                     let v = |x: f32, y: f32, u: f32, w: f32| SignV { pos: s.pose.point(Vec3::new(x, y, 0.004)).into(), uv: [u, w], ink: s.ink };
                     let [u0, w0, u1, w1] = g.uv;
                     let q = [v(x0, y1, u0, w1), v(x1, y1, u1, w1), v(x1, y0, u1, w0), v(x0, y0, u0, w0)];
-                    sv.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+                    one.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
                 });
+                if s.sung {
+                    sung.push((si, one));
+                } else {
+                    sv.extend(one);
+                }
             }
             let gate_sun = a
                 .portals
@@ -916,6 +936,7 @@ impl Renderer {
                 chunks,
                 scatter,
                 signs: (!sv.is_empty()).then(|| (self.gpu.buffer("signs", BufferUsages::VERTEX, bytemuck::cast_slice(&sv)), sv.len() as u32)),
+                sung,
                 gate_sun,
             });
         }
@@ -1099,6 +1120,7 @@ impl Renderer {
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
             fx: (0, 0),
+                    sung: (0, 0),
         }];
         let mut gate_verts: Vec<[f32; 3]> = vec![];
         let mut i = 0;
@@ -1157,6 +1179,7 @@ impl Renderer {
                     scissor: sc,
                     lights: (0, 0),
                     fx: (0, 0),
+                    sung: (0, 0),
                 });
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
@@ -1233,8 +1256,8 @@ impl Renderer {
                     let need = splits[i] * (1.0 + tx * tx + ty * ty).sqrt();
                     let slack = (need * 0.06).max(2.0);
                     // Things close by are in the near slices; things far off are too small to see.
-                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.0 == v.area && t.1.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
-                        let q = (t.1.p * 40.0).round().as_ivec3();
+                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
+                        let q = (t.iso.p * 40.0).round().as_ivec3();
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
                     let old = self.kept[si][i - 2];
@@ -1259,8 +1282,9 @@ impl Renderer {
 
         // Movable things.
         let mut insts = vec![inst(&Iso::ID, 1.0, Vec4::new(1.0, 1.0, 1.0, 0.0))];
-        for (_, iso, _) in &f.things {
-            insts.push(inst(iso, 1.0, Vec4::new(1.0, 1.0, 1.0, 0.0)));
+        for th in &f.things {
+            // A negative last number says it burns, and from where.
+            insts.push(inst(&th.iso, 1.0, th.burn.map_or(Vec4::new(1.0, 1.0, 1.0, 0.0), |(p, r)| p.extend(-r - 0.001))));
         }
         insts.truncate(512);
         self.gpu.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&insts));
@@ -1303,8 +1327,8 @@ impl Renderer {
         let mut redraw = [false; POINT_SHADOWS];
         for (p, i) in pages.iter().enumerate() {
             let Some(l) = i.map(|i| &f.lights[i]) else { continue };
-            let near = f.things.iter().filter(|t| t.0 == l.area && t.1.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
-                let (q, r) = ((t.1.p * 200.0).round().as_ivec3(), (t.1.q.xyz() * 200.0).round().as_ivec3());
+            let near = f.things.iter().filter(|t| t.area == l.area && t.iso.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
+                let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
                 h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22) as u32)
             });
             let now = Some((l.area, l.pos, near));
@@ -1317,6 +1341,7 @@ impl Renderer {
         let mut lights: Vec<LightU> = vec![];
         let mut clusters: Vec<u32> = vec![];
         let mut fx: Vec<FxU> = vec![];
+        let mut sung: Vec<SignV> = vec![];
         for v in views.iter_mut() {
             let a = &w.areas[v.area];
             let e = &a.env;
@@ -1467,6 +1492,11 @@ impl Renderer {
             for (k, g) in panes.iter().enumerate() {
                 u.panes[k] = [g.pose.p.extend(0.0), (g.pose.q * Vec3::X).extend(g.half.x), (g.pose.q * Vec3::Y).extend(g.half.y)];
             }
+            u.pulse = Vec4::new(0.0, 0.0, 0.0, -1.0);
+            if let Some((_, p, r, k)) = f.pulse.filter(|p| p.0 == v.area) {
+                u.pulse = p.extend(r);
+                u.pulse_c = Vec4::new(0.30, 0.62, 0.46, 0.0) * k;
+            }
             u.screen = Vec4::new(t.w as f32, t.h as f32, self.quality.beams as f32, self.quality.shadow as f32);
 
             // Glows, back to front.
@@ -1478,6 +1508,7 @@ impl Renderer {
                 fx.push(match *k {
                     Fx::Flame { size, big, seed, bright } => FxU { a: p.extend(size), b: Vec4::new(1.0, 1.0, 1.0, seed), c: Vec4::new(0.0, bright, big, 0.0) },
                     Fx::Glow { size, color } => FxU { a: p.extend(size), b: color.extend(0.0), c: Vec4::new(1.0, 0.0, 0.0, 0.0) },
+                    Fx::Beam { to, width, color } => FxU { a: p.extend(width), b: color.extend(p.x * 0.37 + p.z), c: Vec4::new(5.0, to.x, to.y, to.z) },
                     Fx::Ember { size } => FxU { a: p.extend(size), b: Vec4::ONE, c: Vec4::new(2.0, 0.0, 0.0, 0.0) },
                 });
             }
@@ -1491,12 +1522,22 @@ impl Renderer {
             fx[first_fx..].sort_by(|p, q| q.a.truncate().distance_squared(cam.p).total_cmp(&p.a.truncate().distance_squared(cam.p)));
             fx.truncate(2048);
             v.fx = (first_fx as u32, fx.len() as u32);
+            v.sung.0 = sung.len() as u32;
+            for &(_, i, k) in f.sung.iter().filter(|s| s.0 == v.area) {
+                if let Some((_, vs)) = gw.areas[v.area].sung.iter().find(|s| s.0 == i) {
+                    if sung.len() + vs.len() <= 6 * 1024 {
+                        sung.extend(vs.iter().map(|v| SignV { ink: v.ink.map(|c| c * k), ..*v }));
+                    }
+                }
+            }
+            v.sung.1 = sung.len() as u32;
             slots.push(u);
         }
         self.stats.views = views.len() as u32;
         self.stats.lights = lights.len() as u32;
         self.gpu.queue.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&lights));
         self.gpu.queue.write_buffer(&self.cluster_buf, 0, bytemuck::cast_slice(&clusters));
+        self.gpu.queue.write_buffer(&self.sung_buf, 0, bytemuck::cast_slice(&sung));
         self.gpu.queue.write_buffer(&self.fx_buf, 0, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
@@ -1594,9 +1635,9 @@ impl Renderer {
                 p.draw_indexed(a..b, 0, 0..1);
                 st.shadow_draws += 1;
             }
-            for (i, (ar, iso, m)) in f.things.iter().enumerate().take(511) {
-                let gm = &gw.meshes[*m];
-                if ar == area && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
+            for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
+                let gm = &gw.meshes[*mesh];
+                if ar == area && burn.is_none() && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                     p.draw_indexed(0..gm.count, 0, i as u32 + 1..i as u32 + 2);
@@ -1803,15 +1844,25 @@ impl Draw<'_> {
         p.set_bind_group(0, self.bind, &[slot]);
         p.set_pipeline(if beyond { &pipes.opaque_clip } else { &pipes.opaque });
         p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
-        for (k, (ar, iso, m)) in self.f.things.iter().enumerate().take(511) {
-            let gm = &self.gw.meshes[*m];
+        let mut with_holes = beyond;
+        for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
+            let gm = &self.gw.meshes[*mesh];
             if *ar == v.area && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
+                // Only the pipeline that can leave holes will do for cloth on fire.
+                let holes = beyond || burn.is_some();
+                if holes != with_holes {
+                    with_holes = holes;
+                    p.set_pipeline(if holes { &pipes.opaque_clip } else { &pipes.opaque });
+                }
                 p.set_vertex_buffer(0, gm.vb.slice(..));
                 p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..gm.count, 0, k as u32 + 1..k as u32 + 2);
                 st.draws += 1;
                 st.tris += gm.count as u64 / 3;
             }
+        }
+        if with_holes != beyond {
+            p.set_pipeline(&pipes.opaque);
         }
         p.set_vertex_buffer(0, ga.vb.slice(..));
         p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
@@ -1885,6 +1936,12 @@ impl Draw<'_> {
             p.set_pipeline(&pipes.sign);
             p.set_vertex_buffer(0, b.slice(..));
             p.draw(0..*n, 0..1);
+            st.draws += 1;
+        }
+        if v.sung.1 > v.sung.0 {
+            p.set_pipeline(&pipes.sung);
+            p.set_vertex_buffer(0, self.r.sung_buf.slice(..));
+            p.draw(v.sung.0..v.sung.1, 0..1);
             st.draws += 1;
         }
         if v.fx.1 > v.fx.0 {

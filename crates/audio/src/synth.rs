@@ -4,6 +4,7 @@ use crate::{Cue, Rng, Surface, Svf, SURFACES};
 use std::f32::consts::TAU;
 
 pub const BELL_HZ: f32 = 196.0;
+pub const CHIME_HZ: f32 = 523.25;
 const STEPS: usize = 7;
 const KNOCKS: usize = 4;
 
@@ -259,6 +260,121 @@ impl Bank {
             m.noise(0.0, 1.3, 1.2, 1, |t| (0.8 * (t * std::f32::consts::PI).sin().powi(2), 160.0 + 260.0 * t));
             m.done(0.16)
         }]);
+        b.add(Cue::Clank, (0..2).map(|i| {
+            let mut m = Make::new(rate, 160 + i, 2.6);
+            for (hz, k, d) in [(58.0, 0.9, 0.5), (96.0, 0.6, 0.4), (183.0, 0.4, 0.7), (412.0, 0.22, 1.1), (877.0, 0.16, 1.5), (1493.0, 0.09, 0.9)] {
+                m.note(0.0, hz, k, d);
+                m.note(0.13, hz * 1.02, k * 0.35, d);
+            }
+            m.noise(0.0, 0.05, 0.8, 1, |t| (1.0 * (1.0 - t).powi(2), 1300.0));
+            m.noise(0.13, 0.04, 0.8, 1, |t| (0.4 * (1.0 - t).powi(2), 1700.0));
+            m.grit(0.1, 0.8, 20, 0.12, 1200.0, 4200.0);
+            m.done(0.50)
+        }));
+        b.add(Cue::Hinge, (0..2).map(|i| {
+            let mut m = Make::new(rate, 170 + i, 1.9);
+            m.note(0.0, 330.0, 0.35, 0.05);
+            m.noise(0.0, 0.02, 1.0, 1, |t| (0.8 * (1.0 - t), 1800.0));
+            // A long wooden complaint.
+            let b = m.rng.range(210.0, 260.0);
+            m.noise(0.12, 1.6, 14.0, 1, move |t| ((0.5 + 0.5 * (t * 90.0 + (t * 23.0).sin() * 3.0).sin()) * (t * std::f32::consts::PI).sin().powi(2) * 0.8, b * (1.0 + 0.5 * t + 0.08 * (t * 19.0).sin())));
+            m.note(1.55, 74.0, 0.8, 0.20);
+            m.done(0.34)
+        }));
+        b.add(Cue::Grip, [{
+            let mut m = Make::new(rate, 180, 0.9);
+            m.noise(0.0, 0.8, 3.0, 1, |t| (0.8 * (t * std::f32::consts::PI).sin().powi(2), 110.0 + 190.0 * t));
+            m.note(0.02, 73.4, 0.5, 0.7);
+            m.note(0.05, 146.8, 0.25, 0.8);
+            m.done(0.26)
+        }]);
+        b.add(Cue::Shove, (0..2).map(|i| {
+            let mut m = Make::new(rate, 184 + i, 0.8);
+            m.noise(0.0, 0.5, 0.8, 0, |t| (1.0 * (t * 40.0).min(1.0) * (1.0 - t).powi(3), 700.0 - 560.0 * t));
+            m.note(0.0, 49.0, 0.9, 0.35);
+            m.done(0.42)
+        }));
+        b.add(Cue::Fizzle, [{
+            let mut m = Make::new(rate, 188, 0.4);
+            m.noise(0.0, 0.3, 1.5, 1, |t| (0.6 * (t * 20.0).min(1.0) * (1.0 - t).powi(2), 260.0 - 120.0 * t));
+            m.done(0.14)
+        }]);
+        b.add(Cue::Sing, [{
+            // One open vowel, from nobody in particular.
+            let mut m = Make::new(rate, 190, 3.4);
+            let n = m.out.len();
+            let mut f = [Svf::default(); 3];
+            let mut ph = 0.0f32;
+            for i in 0..n {
+                let t = i as f32 / rate;
+                let e = (t * 9.0).min(1.0) * (-(t - 0.25).max(0.0) * 1.7).exp();
+                ph = (ph + 220.0 * (1.0 + 0.006 * (TAU * 5.1 * t).sin() * (t * 2.0).min(1.0)) / rate).fract();
+                let buzz = (1.0 - 2.0 * ph) * 0.5 + m.rng.s() * 0.04;
+                let v = f[0].run(buzz, 620.0, 7.0, rate).1 + f[1].run(buzz, 1080.0, 9.0, rate).1 * 0.6 + f[2].run(buzz, 2650.0, 10.0, rate).1 * 0.25;
+                m.out[i] += v * e;
+            }
+            for (hz, g) in [(440.0, 0.10), (660.0, 0.07), (880.0, 0.05)] {
+                m.note(0.05, hz, g, 3.0);
+            }
+            m.done(0.34)
+        }]);
+        b.add(Cue::Chime(0.0), [{
+            let mut m = Make::new(rate, 196, 5.0);
+            for (r, g, d) in [(1.0, 0.6, 4.6), (2.76, 0.22, 2.6), (5.40, 0.10, 1.4), (8.93, 0.05, 0.8)] {
+                m.note(0.0, CHIME_HZ * r, g, d);
+                m.note(0.0, CHIME_HZ * r * 1.003, g * 0.5, d * 0.9);
+            }
+            m.done(0.30)
+        }]);
+        b.add(Cue::Murmur, (0..5).map(|i| {
+            // The tune of a sentence without its words.
+            let mut m = Make::new(rate, 200 + i, 2.4);
+            let mut t = 0.05;
+            while t < 1.9 {
+                let d = m.rng.range(0.07, 0.19);
+                let hz = m.rng.range(260.0, 720.0);
+                let up = m.rng.range(1.1, 2.4);
+                let g = m.rng.range(0.35, 0.9) * (1.0 - t * 0.25);
+                m.noise(t, d, 6.0, 1, move |x| (g * (x * std::f32::consts::PI).sin(), hz * (1.0 + 0.2 * x)));
+                m.noise(t, d, 8.0, 1, move |x| (g * 0.5 * (x * std::f32::consts::PI).sin(), hz * up * 1.9));
+                t += d + if m.rng.f() < 0.2 { 0.16 } else { m.rng.range(0.0, 0.04) };
+            }
+            m.done(0.17)
+        }));
+        b.add(Cue::Sense, [{
+            let mut m = Make::new(rate, 210, 2.0);
+            for (k, hz) in [587.3, 698.5, 880.0].into_iter().enumerate() {
+                m.note(k as f32 * 0.11, hz, 0.22, 1.6);
+            }
+            m.noise(0.0, 1.0, 2.0, 1, |t| (0.12 * (t * std::f32::consts::PI).sin(), 2400.0 + 1500.0 * t));
+            m.done(0.15)
+        }]);
+        b.add(Cue::Wisp, [{
+            let mut m = Make::new(rate, 214, 1.2);
+            m.noise(0.0, 0.5, 1.2, 1, |t| (0.5 * (t * std::f32::consts::PI).sin(), 900.0 + 1300.0 * t));
+            m.note(0.10, 784.0, 0.25, 0.9);
+            m.note(0.16, 1174.7, 0.16, 0.9);
+            m.done(0.16)
+        }]);
+        b.add(Cue::Snuff, [{
+            let mut m = Make::new(rate, 216, 0.6);
+            m.noise(0.0, 0.45, 0.8, 1, |t| (0.8 * (t * 30.0).min(1.0) * (1.0 - t).powi(2), 3200.0 - 1500.0 * t));
+            m.done(0.12)
+        }]);
+        b.add(Cue::Learn, [{
+            let mut m = Make::new(rate, 220, 9.0);
+            // Fifths stacked up from the floor, each let in after the last.
+            for (k, hz) in [73.4f32, 110.0, 146.8, 220.0, 329.6, 493.9, 739.9].into_iter().enumerate() {
+                let at = 0.35 * k as f32;
+                let a = (at * rate) as usize;
+                for i in a..m.out.len() {
+                    let t = (i - a) as f32 / rate;
+                    let e = (t * 0.9).min(1.0) * (1.0 - (i as f32 / m.out.len() as f32)).powi(2);
+                    m.out[i] += ((TAU * hz * t).sin() + 0.4 * (TAU * hz * 2.003 * t).sin()) * e * 0.30 / (1.0 + k as f32 * 0.35);
+                }
+            }
+            m.done(0.40)
+        }]);
         b.add(Cue::Tick, [{
             let mut m = Make::new(rate, 150, 0.08);
             m.note(0.0, 640.0, 0.5, 0.03);
@@ -274,7 +390,11 @@ impl Bank {
     }
     /// First recording and how many there are.
     pub fn find(&self, c: Cue) -> (usize, usize) {
-        let key = if matches!(c, Cue::Bell(_)) { Cue::Bell(0.0) } else { c };
+        let key = match c {
+            Cue::Bell(_) => Cue::Bell(0.0),
+            Cue::Chime(_) => Cue::Chime(0.0),
+            c => c,
+        };
         let e = self.index.iter().find(|e| e.0 == key).expect("every cue has a recording");
         (e.1, e.2)
     }

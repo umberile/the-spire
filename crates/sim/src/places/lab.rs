@@ -150,6 +150,7 @@ pub fn build() -> World {
         h: 0.52,
         size: 0.115,
         ink: [0.74, 0.62, 0.36],
+        sung: false,
     });
     b.a.interacts.push(Interact {
         id: "cell-plaque",
@@ -159,6 +160,8 @@ pub fn build() -> World {
         size: 0.55,
         reach: 2.6,
         dark: true,
+        when: "",
+        until: "",
     });
 
     // The plumb strip: floor, bend, wall, bend, ceiling, in one ribbon.
@@ -218,6 +221,8 @@ pub fn build() -> World {
         size: 0.24,
         reach: 2.6,
         dark: false,
+        when: "",
+        until: "",
     });
 
     // The freestanding doorway. From behind it is only a doorway.
@@ -239,6 +244,8 @@ pub fn build() -> World {
         size: 0.22,
         reach: 2.6,
         dark: false,
+        when: "",
+        until: "",
     });
     // A tall candle stand by the cell, unlit.
     let stand = v3(-3.8, 0.0, 4.2);
@@ -290,7 +297,7 @@ pub fn build() -> World {
     });
 
     let court = court();
-    let mut w = World { name: "lab", areas: vec![b.finish(), court.finish()], ignis: true, ..Default::default() };
+    let mut w = World { name: "lab", areas: vec![b.finish(), court.finish()], known: Art::ALL.to_vec(), ..Default::default() };
     w.link((0, "arch"), (1, "gate"));
 
     w.meshes.push(props::crate_box(0.62));
@@ -313,13 +320,13 @@ pub fn build() -> World {
         mesh: 1,
         sound: Mat::Gilt,
     });
-    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(3), fuel: Fuel::Candle, lit: true, shadow: true });
-    w.wicks.push(WickDef { id: "stand".into(), area: 0, pos: stand + v3(0.0, 1.22 + 0.25, 0.0), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
-    w.wicks.push(WickDef { id: "ceiling".into(), area: 0, pos: v3(2.75, H - 0.76 - 0.187, 2.6), body: None, fuel: Fuel::Candle, lit: true, shadow: false });
+    w.wicks.push(WickDef { id: "candle".into(), area: 0, pos: props::STICK_WICK, body: Some(3), fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
+    w.wicks.push(WickDef { id: "stand".into(), area: 0, pos: stand + v3(0.0, 1.22 + 0.25, 0.0), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
+    w.wicks.push(WickDef { id: "ceiling".into(), area: 0, pos: v3(2.75, H - 0.76 - 0.187, 2.6), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     for (i, x) in [-2.0f32, -1.0].iter().enumerate() {
-        w.wicks.push(WickDef { id: format!("cell-{i}"), area: 0, pos: v3(*x, 1.05 + 0.147, HZ + T + 3.12), body: None, fuel: Fuel::Candle, lit: false, shadow: false });
+        w.wicks.push(WickDef { id: format!("cell-{i}"), area: 0, pos: v3(*x, 1.05 + 0.147, HZ + T + 3.12), body: None, fuel: Fuel::Candle, lit: false, shadow: false, mesh: None });
     }
-    w.wicks.push(WickDef { id: "court".into(), area: 1, pos: v3(-2.6, 1.25, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false });
+    w.wicks.push(WickDef { id: "court".into(), area: 1, pos: v3(-2.6, 1.25, -5.0), body: None, fuel: Fuel::Brazier, lit: false, shadow: false, mesh: None });
     w
 }
 

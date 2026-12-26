@@ -16,6 +16,7 @@ struct VOut {
     @location(2) @interpolate(perspective, centroid) uv: vec2f,
     @location(3) @interpolate(perspective, centroid) color: vec4f,
     @location(4) @interpolate(flat) mat: u32,
+    @location(5) @interpolate(flat) burn: vec4f, // from where, how far (0: not at all)
 }
 
 fn place(v: VIn) -> vec3f {
@@ -43,7 +44,8 @@ fn place(v: VIn) -> vec3f {
     let n = v.normal.xyz;
     o.normal = vec3f(dot(v.m0.xyz, n), dot(v.m1.xyz, n), dot(v.m2.xyz, n));
     o.uv = v.uv;
-    o.color = vec4f(v.color.rgb * v.extra.rgb, v.color.a);
+    o.burn = vec4f(v.extra.xyz, max(-v.extra.w, 0.0));
+    o.color = vec4f(v.color.rgb * select(v.extra.rgb, vec3f(1.0), v.extra.w < 0.0), v.color.a);
     o.mat = v.mat;
     return o;
 }
@@ -464,6 +466,11 @@ fn shade(i: VOut, front: bool) -> vec4f {
     }
 
     var lit = ambient + direct;
+    // A note washing over things as it passes.
+    if (V.pulse.w >= 0.0) {
+        let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
+        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
+    }
     let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
     let a = air(i.pos, dir, dist, near_sky);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
@@ -475,7 +482,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     return shade(i, front);
 }
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    let c = shade(i, front);
+    var c = shade(i, front);
+    if (i.burn.w > 0.0) {
+        // Cloth burns away from where it caught, black and then gone.
+        let q = vec2f(i.pos.x + i.pos.z, i.pos.y);
+        let ragged = (textureSampleLevel(tex_noise, samp, q * 0.13, 0.0).b - 0.5) * 0.9 + (textureSampleLevel(tex_noise, samp, q * 0.61, 0.0).a - 0.5) * 0.28;
+        let e = distance(i.pos, i.burn.xyz) + ragged * min(i.burn.w, 1.0) - i.burn.w;
+        if (e < 0.0) { discard; }
+        c = vec4f(c.rgb * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
+    }
     if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
     return c;
 }

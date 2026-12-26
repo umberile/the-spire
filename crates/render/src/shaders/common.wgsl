@@ -33,6 +33,8 @@ struct View {
     probe_d: vec4f,    // how many each way; w: the smallest spacing
     probe_n: vec4f,    // size of the shared texture; w: how many panes
     panes: array<Pane, 4>,
+    pulse: vec4f,      // where a note began, and how far it has spread
+    pulse_c: vec4f,    // its colour, already faded
 }
 struct Pane { o: vec4f, r: vec4f, u: vec4f }
 struct Light { pos: vec4f, col: vec4f, gate: vec4f }

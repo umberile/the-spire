@@ -1,6 +1,7 @@
 //! A scripted player. It has a mouse and a keyboard like anyone else and no
 //! other way to touch the world.
 
+use crate::level::Art;
 use crate::player::Input;
 use crate::sim::{Event, Focus, Sim};
 use glam::{Vec2, Vec3};
@@ -181,6 +182,86 @@ impl Bot {
             return Err(format!("{id} did not stay in the hand"));
         }
         Ok(())
+    }
+
+    // ---- The disciplines ----
+
+    pub fn choose(&mut self, a: Art) -> Res {
+        self.tick(Input { pick: a as u8 + 1, ..Default::default() });
+        self.tick(Input::default());
+        if self.sim.chosen != Some(a) {
+            return Err(format!("{} cannot be chosen yet", a.name()));
+        }
+        Ok(())
+    }
+    /// Loose an ember at a point, allowing for its fall.
+    pub fn burn(&mut self, at: Vec3) -> Res {
+        self.choose(Art::Ignis)?;
+        let d = at.distance(self.sim.player.eye());
+        let t = d / 15.0;
+        self.look_at(at + Vec3::Y * (0.45 * t * t))?;
+        self.press_cast();
+        self.wait(t + 0.4);
+        Ok(())
+    }
+    /// Take hold of a thing from afar, move it so that it hangs over a point,
+    /// and let go. `back` is how near the traveller may end up to that point.
+    pub fn move_to(&mut self, id: &str, over: Vec3) -> Res {
+        self.choose(Art::Manus)?;
+        let b = self.body(id);
+        self.look_at(self.sim.bodies[b].pos)?;
+        self.press_cast();
+        if self.sim.held.is_none_or(|h| h.0 != b) || self.sim.mind.is_none() {
+            return Err(format!("force did not take hold of {id} from {}: {:?}", self.place(), self.sim.aim().0));
+        }
+        self.look_at(over)?;
+        for _ in 0..240 {
+            let want = self.sim.player.eye().distance(over);
+            let far = self.sim.mind.ok_or(format!("{id} was lost on the way to {over:.2}"))?;
+            let w = if want > far + 0.3 { 1 } else if want < far - 0.3 { -1 } else { 0 };
+            let look = self.aim(over).clamp_length_max(0.05);
+            self.tick(Input { wheel: w, look, ..Default::default() });
+            let off = self.sim.bodies[b].pos - over;
+            if w == 0 && off.length() < 0.35 && self.sim.bodies[b].vel.length() < 0.4 {
+                break;
+            }
+        }
+        self.press_cast();
+        self.wait(1.2);
+        if self.sim.held.is_some() {
+            return Err(format!("could not let go of {id}"));
+        }
+        Ok(())
+    }
+    pub fn sing(&mut self) -> Res {
+        self.choose(Art::Vox)?;
+        self.press_cast();
+        self.wait(1.8);
+        Ok(())
+    }
+    /// Read a text, sit in a circle, and get up knowing something.
+    pub fn learn(&mut self, book: &str, circle: &str, a: Art) -> Res {
+        self.use_thing(book)?;
+        self.use_thing(circle)?;
+        if self.sim.rapt.is_none() {
+            return Err(format!("could not sit down in {circle}"));
+        }
+        for _ in 0..60 {
+            self.wait(1.0);
+            if self.sim.rapt.is_none() {
+                break;
+            }
+        }
+        if !self.sim.knows(a) {
+            return Err(format!("nothing was learned from {circle}"));
+        }
+        Ok(())
+    }
+    pub fn flag(&self, f: &str) -> bool {
+        self.sim.flags.contains(f)
+    }
+    pub fn need(&self, f: &str) -> Res {
+        if self.flag(f) { Ok(()) } else { Err(format!("\"{f}\" has not happened; {}", self.place())) }
     }
     pub fn kindle(&mut self, id: &str) -> Res {
         let i = self.wick(id);
