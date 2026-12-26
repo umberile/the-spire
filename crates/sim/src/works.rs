@@ -597,7 +597,9 @@ impl Sim {
                 }
             }
             for (i, e) in w.echoes.iter().enumerate() {
-                if passes(e.area, e.pos) && self.speaking.is_none_or(|s| s.0 != i) {
+                // One at a time, and one you have not heard before one you have.
+                let old = |i: usize| self.flags.contains(&format!("heard:{}", w.echoes[i].id));
+                if passes(e.area, e.pos) && self.speaking.is_none_or(|s| s.0 != i && old(s.0) && !old(i)) {
                     self.speaking = Some((i, 0, 0.0));
                 }
             }

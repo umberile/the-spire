@@ -214,15 +214,22 @@ impl Bot {
         if self.sim.held.is_none_or(|h| h.0 != b) || self.sim.mind.is_none() {
             return Err(format!("force did not take hold of {id} from {}: {:?}", self.place(), self.sim.aim().0));
         }
-        self.look_at(over)?;
-        for _ in 0..240 {
+        // Draw it in, so that it does not swing into a wall on the way round.
+        for _ in 0..90 {
+            let far = self.sim.mind.ok_or(format!("{id} was lost while being drawn in"))?;
+            if far < 3.0 && self.sim.bodies[b].pos.distance(self.sim.player.eye()) < 3.6 {
+                break;
+            }
+            self.tick(Input { wheel: if far < 3.0 { 0 } else { -1 }, ..Default::default() });
+        }
+        for _ in 0..360 {
             let want = self.sim.player.eye().distance(over);
-            let far = self.sim.mind.ok_or(format!("{id} was lost on the way to {over:.2}"))?;
-            let w = if want > far + 0.3 { 1 } else if want < far - 0.3 { -1 } else { 0 };
-            let look = self.aim(over).clamp_length_max(0.05);
+            let far = self.sim.mind.ok_or(format!("{id} was lost at {:.2} on the way to {over:.2}, from {}", self.sim.bodies[b].pos, self.place()))?;
+            let w = if self.aim(over).length() > 0.12 { 0 } else if want > far + 0.3 { 1 } else if want < far - 0.3 { -1 } else { 0 };
+            let look = self.aim(over).clamp_length_max(0.022);
             self.tick(Input { wheel: w, look, ..Default::default() });
             let off = self.sim.bodies[b].pos - over;
-            if w == 0 && off.length() < 0.35 && self.sim.bodies[b].vel.length() < 0.4 {
+            if off.length() < 0.35 && self.sim.bodies[b].vel.length() < 0.4 {
                 break;
             }
         }

@@ -71,6 +71,8 @@ pub struct Piece {
     pub plumb: bool,
     /// Distant scenery: drawn in one go and given no shadow.
     pub far: bool,
+    /// Near enough flat, or tucked into something that already throws a shadow.
+    pub shadowless: bool,
 }
 
 /// A doorway onto somewhere else. Stands at `pose.p` (middle of its threshold),
@@ -708,6 +710,7 @@ impl AreaBuilder {
             hi,
             plumb: false,
             far: false,
+            shadowless: false,
         });
         self.a.pieces.last_mut().unwrap()
     }

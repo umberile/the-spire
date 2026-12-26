@@ -37,7 +37,7 @@ pub fn ogive_at(t: f32) -> f32 {
 
 /// A moulded rib: a fillet, a hollow either side, and a roll at the edge.
 /// x points away from the vault.
-fn rib_section(w: f32, d: f32) -> Vec<Vec2> {
+pub fn rib_section(w: f32, d: f32) -> Vec<Vec2> {
     let h = w * 0.5;
     let mut p = vec![v2(-0.12, -h), v2(d * 0.22, -h), v2(d * 0.40, -h * 0.62), v2(d * 0.55, -h * 0.42)];
     for i in 0..=6 {

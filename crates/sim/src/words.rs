@@ -183,6 +183,83 @@ Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I
 By the brazier. One pair of boots, small, valley mud. Not lost. She took them off at the gate and stood them side by side, and went on in her stockings so as not to mark the floor.
 
 ~Somebody brought her up properly. Leave them where they are. C.V."),
+
+    // The Scholar's Wing.
+    d("readers", "To readers", Kind::Letter,
+"Books may not leave the library. Several have tried.
+
+Naked lights are permitted. The books do not burn. It was put to them.
+
+A person on a ladder without a book will be asked what they were looking at.
+
+The gallery is reached by way of the laboratory. The corner stair is kept bolted at the top end, since the business with the soup.
+
+The door behind the lamps knows its own chart. Do not kick it.
+
+~Silence, except for the purposes of Vox. C.V."),
+    d("star-chart", "The star chart", Kind::Letter,
+"THE TABLE
+as it stands over this house at midwinter
+
+Four along the top, two for the legs, and one that came late and sits below.
+
+One of the four has been scratched out. It was done with a key, or a small knife, by someone who went on after the star was gone and stopped when they reached the board.
+
+~Provost, the chart in the lower library has been spoiled.
+
+~It has been corrected. C.V."),
+    d("primer-manus", "A Primer of Manus", Kind::Letter,
+"For those who have got through the fire without incident.
+
+You have two hands. Most people leave it there.
+
+Look at the weight. Now pick it up without going over to it. You will feel foolish. That is only your arm objecting, and it will stop.
+
+Whatever you hold this way weighs nothing to you. It has kept all of it for the floor, so mind where you put it down.
+
+You may also shove. It is rude, and it does very well for anything on a hinge or a pin.
+
+~Do not lift one another. C.V.
+
+~Do not lift the Provost."),
+    d("lab-log", "Weights and measures", Kind::Ledger,
+"Kept beside the balance, in several hands.
+
+Fourteenth. The plate wants three of the irons on it before the gate will go up and stay up. Two irons and one of us does as well. We used Fenn, who was flattered.
+
+Fifteenth. Nobody can carry an iron across the room. That is what they are for.
+
+Nineteenth. Fenn asked whether the plate can tell the difference between Fenn and an iron. We said no. It was a joke.
+
+Twenty-second. Has anyone seen Fenn?
+
+Thirtieth. There used to be two irons. We have looked in the book, and it says two.
+
+~The book is wrong. There are three. C.V."),
+    d("primer-vox", "A Primer of Vox", Kind::Letter,
+"Read this one standing here, where it carries.
+
+Sing a note. It need not be a good one. The room will correct you.
+
+Things made to answer will answer: bells, glasses, some doors. If you are too far off they will only be polite.
+
+Things that were said in a room, and meant, go on being said there. You can hear them if you give them something to stand on.
+
+Ink can be scrubbed out. What it said is harder to shift. It will show for a little, if you ask, and then it will go again.
+
+~It gets into the curtains. I have had the east end re-hung twice. C.V."),
+    d("lamp-note", "Pinned to the great lamp", Kind::Letter,
+"To whoever has the gallery tonight.
+
+Light the lamp. There is no handle on the shutter, because it came off in my hand. It was tuned by the man who did the bells, so ask it nicely, from close by, and it will drop.
+
+Then it is three glasses and the door. The first is down this side. The second is over the way. The third hangs off the planets where nobody can reach, so you will have to shove it. They go round a notch at a time.
+
+I wrote on the floor which way each of them should look. He had it scrubbed off the same afternoon. It is still there, if you know how to ask.
+
+The door has only the one eye. Once it has seen the light it will let you by.
+
+~Pell Marrable, lamps. Two Rs and two Ls, if anybody is writing this down."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

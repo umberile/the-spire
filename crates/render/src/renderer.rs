@@ -851,11 +851,11 @@ impl Renderer {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
-                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else { Vec3::new(26.0, 90.0, 26.0) };
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(13.0, 11.0, 13.0) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
                     // Coloured glass is dealt with where the light lands.
                     let glass = a.mesh.verts[t[0] as usize].mat == Mat::Glass as u32;
-                    cells.entry((p.far, !p.far && !glass, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
+                    cells.entry((p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
             let mut idx: Vec<u32> = Vec::with_capacity(a.mesh.idx.len());
@@ -1425,7 +1425,8 @@ impl Renderer {
             for (pi, p) in a.portals.iter().enumerate().filter(|(_, p)| p.to_area != usize::MAX) {
                 // A shut door keeps light in, except on the side it is seen from.
                 let entered = v.clip.truncate() != Vec3::ZERO && (p.pose.p.dot(v.clip.truncate()) + v.clip.w).abs() < 0.01;
-                if !entered && (f.shut.contains(&(v.area, pi)) || f.shut.contains(&(p.to_area, p.to_portal))) {
+                let shut = f.shut.contains(&(v.area, pi)) || f.shut.contains(&(p.to_area, p.to_portal));
+                if shut && !entered {
                     continue;
                 }
                 if ng >= 4 || p.pose.p.distance(cam.p) > 90.0 {
@@ -1453,7 +1454,9 @@ impl Renderer {
                 }
                 let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };
                 let mid = p.pose.point(Vec3::new(0.0, p.h * 0.55, -0.35));
-                push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
+                if !shut {
+                    push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
+                }
                 ng += 1;
             }
             let count = lights.len() - first_light;
