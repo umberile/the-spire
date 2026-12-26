@@ -951,6 +951,18 @@ impl Renderer {
         let resolve = v(&g.target("hdr", rw, rh, 1, 1, HDR, at | bi));
         let color = (ms > 1).then(|| v(&g.target("hdr ms", rw, rh, 1, ms, HDR, at)));
         let depth = g.target("depth", rw, rh, 1, ms, DEPTH, at | bi);
+        if ms > 1 {
+            // The world is drawn into `color`, and the first thing ever done to `resolve` would
+            // be to have that smoothed into it. DirectX does not allow this on memory nobody has
+            // filled yet (a card may keep notes about it that are still rubbish), so fill it.
+            let mut e = g.device.create_command_encoder(&Default::default());
+            drop(e.begin_render_pass(&RenderPassDescriptor {
+                label: Some("fill"),
+                color_attachments: &[Some(RenderPassColorAttachment { view: &resolve, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store } })],
+                ..Default::default()
+            }));
+            g.queue.submit([e.finish()]);
+        }
         let ao_size = (rw.div_ceil(2), rh.div_ceil(2));
         let ao = v(&g.target("ao", ao_size.0, ao_size.1, 1, 1, TextureFormat::R8Unorm, at | bi));
         let mut bloom = vec![];

@@ -1,6 +1,5 @@
-# TEMPORARY. The spire tests once crashed on Windows (access violation, run 51870081418). With a
-# trap for misused memory they fail every time, inside Microsoft's software driver. This finds out
-# whose fault that is: one test at a time or all at once, the driver Windows has or the newest.
+# TEMPORARY. Two last questions on real Windows: does the new check fail without the fix to the
+# picture buffer, and does DirectX's checker stay quiet while the whole game is played?
 name: Hunt
 on:
   workflow_dispatch:
@@ -9,29 +8,41 @@ permissions:
 env:
   RUSTUP_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+  CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
 jobs:
   hunt:
-    name: ${{ matrix.tests }} ${{ matrix.with }}
+    name: ${{ matrix.what }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        tests: [a_plain_colour, renderers_come, the_test_room_draws, the_valley_draws, low_quality_draws, draws_cleanly]
-        with: ["", "-Warp 1.0.23"]
-        include:
-          - { tests: draws_cleanly, with: "-Layer -Tries 1", checks: "true" }
-    env:
-      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: ${{ matrix.checks || 'false' }}
+        what: [without-the-fix, play-checked]
     steps:
       - uses: actions/checkout@v5
-      - name: Rust
+      - name: Rust and DirectX's checker
+        shell: powershell
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0'
+      - name: The new check must fail without the fix
+        if: matrix.what == 'without-the-fix'
         shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - name: Build
-        shell: bash
-        run: cargo test --release --locked -p spire --bin spire --no-run
-      - name: Look
-        shell: pwsh
-        run: '& tools\hunt.ps1 -What "${{ matrix.tests }} ${{ matrix.with }}" -Tests ${{ matrix.tests }} ${{ matrix.with }}'
+        env:
+          SPIRE_CHECKED: "1"
+        run: |
+          python - <<'E'
+          p = "crates/render/src/renderer.rs"; t = open(p, encoding="utf8").read()
+          i = t.index("        if ms > 1 {\n            // The world is drawn into"); j = t.index("        let ao_size", i)
+          open(p, "w", encoding="utf8", newline="\n").write(t[:i] + t[j:])
+          E
+          git diff --stat
+          if cargo test --release --locked -p spire --bin spire -- the_test_room > out.txt 2>&1; then cat out.txt; echo "IT PASSED WITHOUT THE FIX"; exit 1; fi
+          tail -40 out.txt
+          grep -q "the graphics library says.*hdr" out.txt && echo "RESULT: without the fix the check fails, about hdr"
+      - name: Play with the checker on
+        if: matrix.what == 'play-checked'
+        shell: powershell
+        run: |
+          cargo build --release --locked -p spire
+          tools/windows_hands.ps1 -Exe target\release\spire.exe -Out hands

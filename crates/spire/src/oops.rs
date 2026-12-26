@@ -93,9 +93,13 @@ extern "system" fn crashed(x: *const win::Pointers) -> i32 {
         put(&format!("    {}\n", win::whose(a)));
     }
     put(&format!("{}\n", std::backtrace::Backtrace::force_capture()));
-    let file = place.split('+').next().unwrap_or("");
-    let hint = if file.ends_with(".dll") { "\n\nThat file is not part of the game. If it belongs to your graphics card, installing the newest driver usually puts this right." } else { "" };
-    message_box("The Spire has stopped", &format!("Something crashed in {file}. Your last save is safe.{hint}{}", log_note()));
+    let what = match place.split_once('+') {
+        Some((f, _)) if f.ends_with(".dll") => format!("Something crashed in {f}. Your last save is safe.\n\nThat file is not part of the game. If it belongs to your graphics card, installing the newest driver usually puts this right."),
+        Some((f, _)) => format!("Something crashed in {f}. Your last save is safe."),
+        // An address in no file at all is code that a graphics driver wrote for itself.
+        None => "Your graphics driver seems to have crashed. Your last save is safe.\n\nInstalling the newest driver usually puts this right.".into(),
+    };
+    message_box("The Spire has stopped", &format!("{what}{}", log_note()));
     1 // End here, without the system's own crash report.
 }
 

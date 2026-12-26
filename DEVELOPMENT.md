@@ -57,10 +57,11 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - Every opening is clear and wide enough; nobody can get out of an area; no ray sees the void.
 - Prompts are on things you can see; carved words fit their stones and lie on them; every line in the game fits its plate at seven window sizes and three text sizes.
 - Pictures from many viewpoints have no dead pixels and are never blank.
+- While those pictures are drawn, the graphics library has nothing to complain of, and nor does the system's own checker where it is installed (`vulkan-validationlayers` on Ubuntu, the optional feature "Graphics Tools" on Windows). `SPIRE_CHECKED=1` makes the tests fail if it is missing, `SPIRE_DRIVER=1.0.23` if another driver is in use. The checkers only speak in builds with debug assertions.
 - The hall is quieter than the pass, steps can be heard over wind, nothing clips.
 - Saves come back the same; damaged saves are kept and explained.
 
-Two workflows run on every push. `windows.yml` builds the zip and plays the finished program with real key presses (`tools/windows_hands.ps1`), and beside that runs all the tests on Windows. `linux.yml` does the same on a clean Linux machine, with `tools/linux_hands.py`. The last report the game wrote is printed in the log.
+Two workflows run on every push. `windows.yml` builds the zip and plays the finished program with real key presses (`tools/windows_hands.ps1`), and beside that runs all the tests on Windows. `linux.yml` does the same on a clean Linux machine, with `tools/linux_hands.py`. The last report the game wrote is printed in the log. Both run the tests with the checkers on. On Windows the tests draw with a newer copy of Microsoft's software driver, for the reason under "Known problems"; the zip is played on the one Windows has. Nothing of Microsoft's is put in the zip.
 
 ## Why each library is here
 
@@ -79,6 +80,7 @@ Two workflows run on every push. `windows.yml` builds the zip and plays the fini
 
 - **Speed on a real graphics card has never been measured.** All drawing so far was in software. Frames stay near 1.2 million triangles and 300 draw calls at most in the views checked; walking into range of the camp fires redraws their shadows and can cost several million triangles for one frame.
 - Real Windows has only been tried on GitHub's machines, which have no graphics card, screen or speakers: DirectX 12 in software, about 4 seconds a frame. Everything passes there. `wgpu` ignores a timeout on DirectX 12 and lets unfinished frames pile up once a frame takes over a second, which froze the game for half a minute at F12; `Screen::ready` allows only two, and the same machine now saves the picture in 9 seconds.
+- **Without a graphics card, Windows draws with Microsoft's software driver, and that can crash.** The tests died once on GitHub's Windows machine with an access violation, and never again in 283 plain runs of the whole test program. With every block of memory on a page of its own ("page heap") they fail every time, in code the driver makes for itself while it fills triangles (`d3d10warp!PixelJITRasterizeTriangleT`, version 10.0.26100.33648, the one in Windows Server 2025). With version 1.0.23 of the same driver, from Microsoft's NuGet package, the same tests under the same trap never failed (0 of 12, against 12 of 12), so the fault is taken to be the driver's. That the first crash was this one is very likely, not proven: it left no record of where it happened. A working graphics card does not use this driver. A crash anywhere now says which file it was in, in the log and to the player.
 - Nobody has listened to the sound. It has only been measured.
 - Under Wine with software drawing, keys arrive many seconds late, because Wine only looks for them when the program is idle. Windows does not work that way.
 - The program file has no icon of its own in Explorer; its window does.

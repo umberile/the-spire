@@ -59,9 +59,30 @@ jobs:
     name: Tests
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      # With these the graphics library asks DirectX to check how it is used, and a test
+      # fails if DirectX complains, or if its checker or the driver below is not there.
+      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+      SPIRE_CHECKED: "1"
+      SPIRE_DRIVER: "1.0.23"
+      DRIVER_SHA256: 700769c2beeea43561f0a0e4337532fbd712be37db8a005ab72f17823f34f3f5
     steps:
       - uses: actions/checkout@v5
       - name: Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: DirectX's own checker
+        shell: powershell
+        run: Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0'
+      - name: Build
+        run: cargo test --release --locked --workspace --no-run
+      # The software driver that comes with this Windows writes outside its own memory when it
+      # draws triangles, and once crashed the tests (DEVELOPMENT.md, "Known problems"). This is
+      # Microsoft's newer one. It is only used here: the job above plays on the driver Windows has.
+      - name: Newer software driver
+        run: |
+          curl -sSfL --retry 4 -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
+          echo "$DRIVER_SHA256 *driver.zip" | sha256sum -c
+          python -m zipfile -e driver.zip driver
+          for d in target/release/build/spire/*/out; do cp driver/build/native/bin/x64/d3d10warp.dll "$d/"; done
       - name: Tests
         run: cargo test --release --locked --workspace

@@ -19,14 +19,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Sound, a software graphics driver, and a screen to play on
+      - name: Sound, a software graphics driver and its checker, and a screen to play on
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q pkg-config libasound2-dev mesa-vulkan-drivers \
+          sudo apt-get install -y -q pkg-config libasound2-dev mesa-vulkan-drivers vulkan-validationlayers \
             libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 xvfb openbox xdotool
       - name: Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      # A test fails if the Vulkan checker complains, or is missing.
       - name: Tests
+        env:
+          SPIRE_CHECKED: "1"
         run: cargo test --locked --workspace
       - name: Play it with real keys and mouse
         run: |

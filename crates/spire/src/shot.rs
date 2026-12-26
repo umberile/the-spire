@@ -134,18 +134,45 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// What the graphics library complains of while the tests draw. In a build with debug
+    /// assertions it passes on what the system's own checker says too, if that is installed:
+    /// the Khronos layer for Vulkan, "Graphics Tools" for DirectX.
+    struct Complaints(std::sync::Mutex<Vec<String>>);
+    static SAID: Complaints = Complaints(std::sync::Mutex::new(vec![]));
+    impl log::Log for Complaints {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, m: &log::Record) {
+            let text = m.args().to_string();
+            // GitHub's machines set this, so that a missing checker cannot pass for a silent one.
+            let missing = std::env::var_os("SPIRE_CHECKED").is_some() && (text.contains("VALIDATION requested, but") || text.contains("debug interface"));
+            // Other tests damage saves on purpose, and the game says so in the same log.
+            if m.target().starts_with("wgpu") && (m.level() == log::Level::Error || missing) {
+                self.0.lock().unwrap_or_else(|e| e.into_inner()).push(text);
+            }
+        }
+        fn flush(&self) {}
+    }
+
     /// Draw a world from many places and look for faults a person would see at once:
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
         crate::oops::watch();
+        let _ = log::set_logger(&SAID);
+        // The library only whispers that a checker is missing.
+        log::set_max_level(log::LevelFilter::Debug);
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
             Ok(r) => r,
             Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
             Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
         };
-        println!("{name}: drawing with {} ({:?})", r.gpu.info.name, r.gpu.info.backend);
+        println!("{name}: drawing with {} {} ({:?})", r.gpu.info.name, r.gpu.info.driver, r.gpu.info.backend);
+        if let Ok(v) = std::env::var("SPIRE_DRIVER") {
+            assert!(r.gpu.info.driver.contains(&v), "this should have been driver {v}, not {}", r.gpu.info.driver);
+        }
         r.set_world(&world);
         let mut sim = spire_sim::sim::Sim::new(world.clone());
         for _ in 0..60 {
@@ -188,6 +215,7 @@ mod tests {
                 }
             }
         }
+        bad.extend(SAID.0.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|c| format!("the graphics library says: {c}")));
         assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
     }
 
@@ -205,74 +233,5 @@ mod tests {
     #[test]
     fn low_quality_draws_cleanly() {
         look_over("approach", 0, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0)]), (0, [-15.0, 1.64, 130.0], &[(60.0, -3.0), (-40.0, 0.0)]), (0, [0.0, 1.64, 12.0], &[(0.0, 10.0), (180.0, 0.0)])]);
-    }
-
-    /// Open and close the graphics card over and over from several threads at once, the way
-    /// the game looks for a card when it starts: every way in turn, hardware before software.
-    fn come_and_go(threads: usize, times: usize, whole: bool) {
-        crate::oops::watch();
-        std::thread::scope(|s| {
-            for n in 0..threads {
-                s.spawn(move || {
-                    for i in 0..times {
-                        if whole {
-                            let mut r = renderer(Quality::level(0)).unwrap();
-                            assert_eq!(r.snapshot(64, 64, None).len(), 64 * 64 * 4);
-                        } else {
-                            for soft in [false, true] {
-                                for b in wgpu::Instance::enabled_backend_features().iter() {
-                                    drop(gpu::Gpu::new(gpu::instance(b), b, None, soft));
-                                }
-                            }
-                        }
-                        if i % 10 == 9 {
-                            println!("thread {n}: {} times", i + 1);
-                        }
-                    }
-                });
-            }
-        });
-    }
-    #[test]
-    #[ignore]
-    fn cards_come_and_go() {
-        come_and_go(4, 100, false);
-    }
-    #[test]
-    #[ignore]
-    fn one_card_at_a_time_comes_and_goes() {
-        come_and_go(1, 200, false);
-    }
-    #[test]
-    #[ignore]
-    fn renderers_come_and_go() {
-        come_and_go(3, 10, true);
-    }
-    /// The least a graphics card can be asked to do: fill a small picture and read it back.
-    #[test]
-    #[ignore]
-    fn a_plain_colour() {
-        use wgpu::*;
-        let g = crate::app::ways().into_iter().find_map(|(b, soft)| gpu::Gpu::new(gpu::instance(b), b, None, soft).ok()).unwrap();
-        for _ in 0..50 {
-            let t = g.target("plain", 64, 64, 1, 1, TextureFormat::Rgba8UnormSrgb, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
-            let view = t.create_view(&Default::default());
-            let b = g.device.create_buffer(&BufferDescriptor { label: None, size: 64 * 256, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
-            let mut e = g.device.create_command_encoder(&Default::default());
-            drop(e.begin_render_pass(&RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::WHITE), store: StoreOp::Store } })],
-                ..Default::default()
-            }));
-            e.copy_texture_to_buffer(
-                t.as_image_copy(),
-                TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: None } },
-                Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
-            );
-            g.queue.submit([e.finish()]);
-            b.map_async(MapMode::Read, .., |r| r.unwrap());
-            g.device.poll(PollType::Wait { submission_index: None, timeout: None }).unwrap();
-            assert!(b.get_mapped_range(..).unwrap().iter().all(|p| *p == 255));
-        }
     }
 }
