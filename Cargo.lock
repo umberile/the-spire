@@ -1764,7 +1764,6 @@ dependencies = [
  "glam",
  "log",
  "png",
- "pollster",
  "serde",
  "serde_json",
  "spire-audio",
@@ -1777,9 +1776,6 @@ dependencies = [
 [[package]]
 name = "spire-audio"
 version = "0.1.0"
-dependencies = [
- "glam",
-]
 
 [[package]]
 name = "spire-render"
@@ -1789,7 +1785,6 @@ dependencies = [
  "fontdue",
  "glam",
  "log",
- "png",
  "pollster",
  "spire-sim",
  "wgpu",

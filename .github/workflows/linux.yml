@@ -1,0 +1,44 @@
+# Tests the game on a clean Linux machine and plays it there with the same script as on Windows.
+name: Linux
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}-linux
+  cancel-in-progress: true
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  tests:
+    name: Test and play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sound, a software graphics driver and its checker, and a screen to play on
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pkg-config libasound2-dev mesa-vulkan-drivers vulkan-validationlayers \
+            libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 xvfb openbox xdotool
+      - name: Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      # A test fails if the Vulkan checker complains, or is missing.
+      - name: Tests
+        env:
+          SPIRE_CHECKED: "1"
+        run: cargo test --locked --workspace
+      - name: Play it with real keys and mouse
+        run: |
+          cargo build --locked -p spire
+          python3 tools/linux_hands.py target/debug/spire hands
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: linux-evidence
+          path: hands
+          if-no-files-found: ignore
+          retention-days: 14

@@ -9,4 +9,6 @@ description = "The Spire: geometry, places, collision, physics and rules. Knows 
 glam.workspace = true
 bytemuck.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true

@@ -1,0 +1,196 @@
+//! A scripted player. It has a mouse and a keyboard like anyone else and no
+//! other way to touch the world.
+
+use crate::player::Input;
+use crate::sim::{Event, Focus, Sim};
+use glam::{Vec2, Vec3};
+
+pub struct Bot {
+    pub sim: Sim,
+    pub seen: Vec<Event>,
+    pub ticks: u32,
+    pub sprint: bool,
+    pub crouch: bool,
+}
+
+type Res = Result<(), String>;
+
+impl Bot {
+    pub fn new(sim: Sim) -> Bot {
+        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false }
+    }
+
+    pub fn tick(&mut self, i: Input) {
+        self.sim.tick(&i);
+        self.seen.append(&mut self.sim.events);
+        self.ticks += 1;
+    }
+
+    pub fn wait(&mut self, secs: f32) {
+        for _ in 0..(secs * 60.0) as u32 {
+            self.tick(Input::default());
+        }
+    }
+
+    pub fn place(&self) -> String {
+        let p = &self.sim.player;
+        format!("{} at {:.2}, up {:.2}", self.sim.world.areas[p.area].name, p.pos, p.up())
+    }
+
+    /// The mouse movement that would turn the view towards a point.
+    fn aim(&self, at: Vec3) -> Vec2 {
+        let p = &self.sim.player;
+        let d = p.frame.inverse() * (at - p.eye());
+        let yaw = (-d.x).atan2(-d.z);
+        let pitch = d.y.atan2(Vec2::new(d.x, d.z).length());
+        let mut dy = (yaw - p.yaw).rem_euclid(std::f32::consts::TAU);
+        if dy > std::f32::consts::PI {
+            dy -= std::f32::consts::TAU;
+        }
+        Vec2::new(dy, pitch - p.pitch)
+    }
+
+    /// Turn, at a human speed, until looking at a point.
+    pub fn look_at(&mut self, at: Vec3) -> Res {
+        for _ in 0..240 {
+            let a = self.aim(at);
+            if a.length() < 0.004 {
+                return Ok(());
+            }
+            self.tick(Input { look: a.clamp_length_max(0.09), crouch: self.crouch, ..Default::default() });
+        }
+        Err(format!("could not look at {at:.2} from {}", self.place()))
+    }
+
+    /// Walk in a straight line to a point in the current place.
+    pub fn walk_to(&mut self, to: Vec3, near: f32) -> Res {
+        self.walk(to, near, 30.0, |_| false)
+    }
+
+    /// Walk towards a point until close to it or until `done`.
+    pub fn walk(&mut self, to: Vec3, near: f32, secs: f32, done: impl Fn(&Sim) -> bool) -> Res {
+        let mut best = f32::MAX;
+        let mut stuck = 0;
+        let area = self.sim.player.area;
+        for _ in 0..(secs * 60.0) as u32 {
+            let p = &self.sim.player;
+            if done(&self.sim) {
+                return Ok(());
+            }
+            if p.area != area {
+                return Err(format!("wandered into another place on the way to {to:.2}: {}", self.place()));
+            }
+            let up = p.up();
+            let d = to - p.pos;
+            let flat = d - up * d.dot(up);
+            if flat.length() < near {
+                return Ok(());
+            }
+            if flat.length() < best - 0.02 {
+                best = flat.length();
+                stuck = 0;
+            } else {
+                stuck += 1;
+                if stuck > 150 {
+                    return Err(format!("stuck {:.2} short of {to:.2}: {}", flat.length(), self.place()));
+                }
+            }
+            // Eyes level, on the horizon in front.
+            let a = self.aim(p.eye() + flat);
+            let go = if a.x.abs() < 0.5 { 1.0 } else { 0.0 };
+            self.tick(Input { mv: Vec2::new(0.0, go), look: a.clamp_length_max(0.10), sprint: self.sprint, crouch: self.crouch, ..Default::default() });
+        }
+        Err(format!("ran out of time walking to {to:.2}: {}", self.place()))
+    }
+
+    pub fn path(&mut self, pts: &[Vec3]) -> Res {
+        for p in pts {
+            self.walk_to(*p, 0.25)?;
+        }
+        Ok(())
+    }
+
+    /// Walk straight through a doorway of the current place.
+    pub fn go_through(&mut self, portal: &str) -> Res {
+        let from = self.sim.player.area;
+        let w = self.sim.world.clone();
+        let p = w.areas[from].portals.iter().find(|p| p.name == portal).ok_or(format!("no doorway {portal} here"))?;
+        self.walk_to(p.pose.point(Vec3::new(0.0, 0.0, 1.6)), 0.12)?;
+        self.walk(p.pose.point(Vec3::new(0.0, 0.0, -1.2)), 0.05, 10.0, |s| s.player.area != from)?;
+        let to = p.to_area;
+        for _ in 0..30 {
+            self.tick(Input { mv: Vec2::Y, ..Default::default() });
+        }
+        if self.sim.player.area != to {
+            return Err(format!("did not come out of {portal}: {}", self.place()));
+        }
+        Ok(())
+    }
+
+    pub fn press_use(&mut self) {
+        self.tick(Input { use_: true, crouch: self.crouch, ..Default::default() });
+        self.tick(Input::default());
+    }
+    pub fn press_cast(&mut self) {
+        self.tick(Input { cast: true, ..Default::default() });
+        self.tick(Input::default());
+    }
+    pub fn press_throw(&mut self) {
+        self.tick(Input { throw: true, ..Default::default() });
+        self.tick(Input::default());
+    }
+
+    /// Look at a point, check that the game offers what is expected there,
+    /// and press E.
+    pub fn use_at(&mut self, at: Vec3, want: impl Fn(Focus) -> bool) -> Res {
+        self.look_at(at)?;
+        self.tick(Input { crouch: self.crouch, ..Default::default() });
+        match self.sim.focus {
+            Some((f, _, _)) if want(f) => {
+                self.press_use();
+                Ok(())
+            }
+            f => Err(format!("looking at {at:.2} from {} offers {f:?}", self.place())),
+        }
+    }
+
+    /// Walk up to a named thing and use it.
+    pub fn use_thing(&mut self, id: &str) -> Res {
+        let w = self.sim.world.clone();
+        let a = &w.areas[self.sim.player.area];
+        let i = a.interacts.iter().position(|t| t.id == id).ok_or(format!("nothing called {id} in {}", a.name))?;
+        let t = &a.interacts[i];
+        let near = (t.reach * 0.62).max(0.9);
+        if (t.pos - self.sim.player.eye()).length() > t.reach * 0.8 {
+            self.walk(t.pos, near, 40.0, |s| s.focus.is_some_and(|f| f.0 == Focus::Thing(i)) && s.player.eye().distance(t.pos) < t.reach * 0.8)?;
+        }
+        self.use_at(t.pos, |f| f == Focus::Thing(i)).map_err(|e| format!("{id}: {e}"))
+    }
+
+    pub fn body(&self, id: &str) -> usize {
+        self.sim.world.bodies.iter().position(|b| b.id == id).unwrap_or_else(|| panic!("no body {id}"))
+    }
+    pub fn wick(&self, id: &str) -> usize {
+        self.sim.world.wicks.iter().position(|b| b.id == id).unwrap_or_else(|| panic!("no wick {id}"))
+    }
+    pub fn lift(&mut self, id: &str) -> Res {
+        let b = self.body(id);
+        self.use_at(self.sim.bodies[b].pos, |f| f == Focus::Lift(b)).map_err(|e| format!("lifting {id}: {e}"))?;
+        self.wait(0.5);
+        if self.sim.held.is_none_or(|h| h.0 != b) {
+            return Err(format!("{id} did not stay in the hand"));
+        }
+        Ok(())
+    }
+    pub fn kindle(&mut self, id: &str) -> Res {
+        let i = self.wick(id);
+        self.use_at(self.sim.wick_pos(i).1, |f| f == Focus::Kindle(i)).map_err(|e| format!("lighting {id}: {e}"))?;
+        if !self.sim.wicks[i].lit {
+            return Err(format!("{id} did not catch"));
+        }
+        Ok(())
+    }
+    pub fn read(&self, doc: &str) -> bool {
+        self.seen.iter().any(|e| matches!(e, Event::Read(d) if *d == doc))
+    }
+}

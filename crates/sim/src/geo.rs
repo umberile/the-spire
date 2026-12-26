@@ -1,0 +1,679 @@
+//! Shape building. Every shape is described once here; what is drawn and what
+//! is collided with are both read from the same triangles.
+
+use glam::{Affine3A, Mat3, Quat, Vec2, Vec3};
+
+/// Materials. The number is also the layer in the renderer's texture arrays.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mat {
+    Ashlar = 0,
+    Carved = 1,
+    Rubble = 2,
+    Cobble = 3,
+    Earth = 4,
+    Grass = 5,
+    Rock = 6,
+    Wood = 7,
+    Bark = 8,
+    Bronze = 9,
+    Gilt = 10,
+    Iron = 11,
+    Cloth = 12,
+    Slate = 13,
+    Plaster = 14,
+    Paper = 15,
+    Ash = 16,
+    Wax = 17,
+    Tile = 18,
+    /// Unlit glow: colour is emitted as it stands.
+    Glow = 19,
+    /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
+    /// what is left over is earth.
+    Ground = 20,
+}
+
+impl Mat {
+    pub const COUNT: usize = 21;
+    /// How many have a texture of their own.
+    pub const LAYERS: usize = 20;
+    pub fn from_u32(v: u32) -> Mat {
+        assert!((v as usize) < Self::COUNT);
+        // Safe: repr(u32), contiguous, range checked above.
+        unsafe { std::mem::transmute(v) }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    pub pos: [f32; 3],
+    /// xyz: normal. w: how far wind moves this vertex.
+    pub normal: [i16; 4],
+    pub uv: [f32; 2],
+    /// rgb: tint. a: how open to the sky's light this point is.
+    pub color: [u8; 4],
+    pub mat: u32,
+}
+
+impl Vertex {
+    pub fn p(&self) -> Vec3 {
+        Vec3::from(self.pos)
+    }
+    pub fn n(&self) -> Vec3 {
+        Vec3::new(self.normal[0] as f32, self.normal[1] as f32, self.normal[2] as f32) / 32767.0
+    }
+}
+
+/// Set in a vertex's material when its texture is laid on from three sides
+/// instead of by its texture coordinates. Only for things that never move.
+pub const FROM_SIDES: u32 = 0x100;
+
+pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
+    let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+    [q(n.x), q(n.y), q(n.z), q(w)]
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Mesh {
+    pub verts: Vec<Vertex>,
+    pub idx: Vec<u32>,
+}
+
+impl Mesh {
+    pub fn tris(&self) -> usize {
+        self.idx.len() / 3
+    }
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for v in &self.verts {
+            lo = lo.min(v.p());
+            hi = hi.max(v.p());
+        }
+        (lo, hi)
+    }
+}
+
+pub fn v3(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+pub fn v2(x: f32, y: f32) -> Vec2 {
+    Vec2::new(x, y)
+}
+
+/// One opening in a wall, in wall coordinates (x along, y up).
+#[derive(Clone, Copy, Debug)]
+pub struct Hole {
+    pub x: f32,
+    pub w: f32,
+    pub sill: f32,
+    /// Height where the arch begins.
+    pub spring: f32,
+    /// Arch height divided by half-width: 0 flat, 1 round, about 1.7 Gothic.
+    pub rise: f32,
+}
+
+impl Hole {
+    pub fn top(&self) -> f32 {
+        self.spring + self.rise * self.w * 0.5
+    }
+}
+
+/// Points along an arch from left springing to right springing, centred on x=0.
+/// `rise` above 1 gives the pointed Gothic arch made of two arcs.
+pub fn arch_points(w: f32, spring: f32, rise: f32, seg: usize) -> Vec<Vec2> {
+    let h = w * 0.5;
+    if rise <= 0.001 {
+        return vec![v2(-h, spring), v2(h, spring)];
+    }
+    let top = rise * h;
+    let seg = seg.max(2) / 2 * 2;
+    let mut out = Vec::with_capacity(seg + 1);
+    if rise <= 1.0 {
+        for i in 0..=seg {
+            let a = std::f32::consts::PI * (1.0 - i as f32 / seg as f32);
+            out.push(v2(a.cos() * h, spring + a.sin() * top));
+        }
+        return out;
+    }
+    // Radius r of an arc centred on the springing line passing through both the
+    // springing point and the apex: (r-h)^2 + top^2 = r^2.
+    let r = (h * h + top * top) / (2.0 * h);
+    let end = (top / r).clamp(-1.0, 1.0).asin();
+    let half = seg / 2;
+    for i in 0..=half {
+        let a = end * i as f32 / half as f32;
+        out.push(v2(-h + r - r * a.cos(), spring + r * a.sin()));
+    }
+    for i in (0..half).rev() {
+        let p: Vec2 = out[i];
+        out.push(v2(-p.x, p.y));
+    }
+    out
+}
+
+/// Builds triangles with a transform stack, current material and tint.
+#[derive(Clone)]
+pub struct Geo {
+    pub mesh: Mesh,
+    xf: Affine3A,
+    pub mat: Mat,
+    pub tint: [f32; 3],
+    pub open: f32,
+    pub sway: f32,
+    /// Large flat faces are split until no edge is longer than this.
+    pub split: f32,
+    pub uv_scale: f32,
+}
+
+impl Default for Geo {
+    fn default() -> Self {
+        Self::new(Mat::Ashlar)
+    }
+}
+
+impl Geo {
+    pub fn new(mat: Mat) -> Self {
+        Geo {
+            mesh: Mesh::default(),
+            xf: Affine3A::IDENTITY,
+            mat,
+            tint: [1.0; 3],
+            open: 1.0,
+            sway: 0.0,
+            split: 1e9,
+            uv_scale: 1.0,
+        }
+    }
+
+    pub fn with(&mut self, xf: Affine3A, f: impl FnOnce(&mut Geo)) {
+        let old = self.xf;
+        self.xf = old * xf;
+        f(self);
+        self.xf = old;
+    }
+    pub fn at(&mut self, p: Vec3, f: impl FnOnce(&mut Geo)) {
+        self.with(Affine3A::from_translation(p), f)
+    }
+    pub fn turn(&mut self, yaw: f32, f: impl FnOnce(&mut Geo)) {
+        self.with(Affine3A::from_rotation_y(yaw), f)
+    }
+    pub fn place(&mut self, p: Vec3, q: Quat, f: impl FnOnce(&mut Geo)) {
+        self.with(Affine3A::from_rotation_translation(q, p), f)
+    }
+    pub fn mat(&mut self, m: Mat, t: [f32; 3]) -> &mut Self {
+        self.mat = m;
+        self.tint = t;
+        self
+    }
+    pub fn xf(&self) -> Affine3A {
+        self.xf
+    }
+
+    fn col(&self) -> [u8; 4] {
+        let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
+        [c(self.tint[0]), c(self.tint[1]), c(self.tint[2]), c(self.open)]
+    }
+
+    /// Add a vertex in local coordinates.
+    pub fn vert(&mut self, p: Vec3, n: Vec3, uv: Vec2) -> u32 {
+        let wp = self.xf.transform_point3(p);
+        let wn = self.normal_matrix().mul_vec3(n).normalize_or(Vec3::Y);
+        let i = self.mesh.verts.len() as u32;
+        self.mesh.verts.push(Vertex {
+            pos: wp.into(),
+            normal: pack_n(wn, self.sway),
+            uv: (uv * self.uv_scale).into(),
+            color: self.col(),
+            mat: self.mat as u32,
+        });
+        i
+    }
+
+    fn normal_matrix(&self) -> Mat3 {
+        let m = Mat3::from(self.xf.matrix3);
+        // Cofactor matrix: right for any scale, mirrored ones included.
+        let s = m.determinant().signum();
+        Mat3::from_cols(m.y_axis.cross(m.z_axis), m.z_axis.cross(m.x_axis), m.x_axis.cross(m.y_axis)) * s
+    }
+
+    pub fn index3(&mut self, a: u32, b: u32, c: u32) {
+        if self.xf.matrix3.determinant() < 0.0 {
+            self.mesh.idx.extend([a, c, b]);
+        } else {
+            self.mesh.idx.extend([a, b, c]);
+        }
+    }
+
+    /// Flat texture coordinates in metres, projected along the face's main axis.
+    fn planar_uv(p: Vec3, n: Vec3) -> Vec2 {
+        let a = n.abs();
+        if a.y >= a.x && a.y >= a.z {
+            v2(p.x, p.z)
+        } else if a.x >= a.z {
+            v2(p.z, -p.y)
+        } else {
+            v2(p.x, -p.y)
+        }
+    }
+
+    pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3) {
+        let n = (b - a).cross(c - a);
+        if n.length_squared() < 1e-12 {
+            return;
+        }
+        let n = n.normalize();
+        let i = self.vert(a, n, Self::planar_uv(a, n));
+        let j = self.vert(b, n, Self::planar_uv(b, n));
+        let k = self.vert(c, n, Self::planar_uv(c, n));
+        self.index3(i, j, k);
+    }
+
+    /// Four corners, counter-clockwise seen from the front.
+    pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
+        let mut n = (c - a).cross(d - b);
+        if n.length_squared() < 1e-12 {
+            return;
+        }
+        n = n.normalize();
+        let nu = ((a.distance(b).max(c.distance(d)) / self.split).ceil() as usize).clamp(1, 256);
+        let nv = ((b.distance(c).max(a.distance(d)) / self.split).ceil() as usize).clamp(1, 256);
+        let base = self.mesh.verts.len() as u32;
+        for j in 0..=nv {
+            let v = j as f32 / nv as f32;
+            for i in 0..=nu {
+                let u = i as f32 / nu as f32;
+                let p = a.lerp(b, u).lerp(d.lerp(c, u), v);
+                self.vert(p, n, Self::planar_uv(p, n));
+            }
+        }
+        let w = nu as u32 + 1;
+        for j in 0..nv as u32 {
+            for i in 0..nu as u32 {
+                let q = base + j * w + i;
+                self.index3(q, q + 1, q + w + 1);
+                self.index3(q, q + w + 1, q + w);
+            }
+        }
+    }
+
+    pub fn boxy(&mut self, lo: Vec3, hi: Vec3) {
+        let (l, h) = (lo.min(hi), lo.max(hi));
+        let p = |x: bool, y: bool, z: bool| {
+            v3(if x { h.x } else { l.x }, if y { h.y } else { l.y }, if z { h.z } else { l.z })
+        };
+        let (o, i) = (false, true);
+        self.quad(p(o, o, i), p(i, o, i), p(i, i, i), p(o, i, i));
+        self.quad(p(i, o, o), p(o, o, o), p(o, i, o), p(i, i, o));
+        self.quad(p(i, o, i), p(i, o, o), p(i, i, o), p(i, i, i));
+        self.quad(p(o, o, o), p(o, o, i), p(o, i, i), p(o, i, o));
+        self.quad(p(o, i, i), p(i, i, i), p(i, i, o), p(o, i, o));
+        self.quad(p(o, o, o), p(i, o, o), p(i, o, i), p(o, o, i));
+    }
+
+    /// A box standing on y = base.y, centred on x and z.
+    pub fn block(&mut self, base: Vec3, w: f32, h: f32, d: f32) {
+        self.boxy(base - v3(w * 0.5, 0.0, d * 0.5), base + v3(w * 0.5, h, d * 0.5));
+    }
+
+    /// A box with its edges cut off, so stone catches light along them.
+    pub fn bevel(&mut self, lo: Vec3, hi: Vec3, b: f32) {
+        let (l, h) = (lo.min(hi), lo.max(hi));
+        let c = (l + h) * 0.5;
+        let e = (h - l) * 0.5;
+        let b = b.min(e.min_element() * 0.8);
+        let i = e - Vec3::splat(b);
+        let ax = [Vec3::X, Vec3::Y, Vec3::Z];
+        for a in 0..3 {
+            let (u, v) = (ax[(a + 1) % 3], ax[(a + 2) % 3]);
+            for s in [-1.0f32, 1.0] {
+                let n = ax[a] * s;
+                let f = c + n * e[a];
+                let du = u * i[(a + 1) % 3] * s;
+                let dv = v * i[(a + 2) % 3];
+                self.quad(f - du - dv, f + du - dv, f + du + dv, f - du + dv);
+            }
+        }
+        // Edges along each axis.
+        for a in 0..3 {
+            let (iu, iv) = ((a + 1) % 3, (a + 2) % 3);
+            let (u, v) = (ax[iu], ax[iv]);
+            for (su, sv) in [(1.0f32, 1.0f32), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+                let p0 = c + u * su * e[iu] + v * sv * i[iv];
+                let p1 = c + u * su * i[iu] + v * sv * e[iv];
+                let d = ax[a] * i[a];
+                if su * sv > 0.0 {
+                    self.quad(p0 - d, p1 - d, p1 + d, p0 + d);
+                } else {
+                    self.quad(p1 - d, p0 - d, p0 + d, p1 + d);
+                }
+            }
+        }
+        for sx in [-1.0f32, 1.0] {
+            for sy in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    let s = v3(sx, sy, sz);
+                    let px = c + v3(e.x, i.y, i.z) * s;
+                    let py = c + v3(i.x, e.y, i.z) * s;
+                    let pz = c + v3(i.x, i.y, e.z) * s;
+                    if sx * sy * sz > 0.0 {
+                        self.tri(px, py, pz);
+                    } else {
+                        self.tri(px, pz, py);
+                    }
+                }
+            }
+        }
+    }
+    pub fn bevel_block(&mut self, base: Vec3, w: f32, h: f32, d: f32, b: f32) {
+        self.bevel(base - v3(w * 0.5, 0.0, d * 0.5), base + v3(w * 0.5, h, d * 0.5), b);
+    }
+
+    /// Spin a profile (radius, height), listed from bottom to top, around y.
+    /// Corners sharper than about 30 degrees stay crisp.
+    pub fn lathe(&mut self, profile: &[Vec2], seg: usize) {
+        self.lathe_arc(profile, seg, 0.0, std::f32::consts::TAU);
+    }
+
+    pub fn lathe_arc(&mut self, profile: &[Vec2], seg: usize, a0: f32, a1: f32) {
+        let mut len = 0.0;
+        for (k, w) in profile.windows(2).enumerate() {
+            let (p, q) = (w[0], w[1]);
+            let d = q - p;
+            if d.length() < 1e-6 {
+                continue;
+            }
+            let nn = |d: Vec2| v2(d.y, -d.x).normalize_or(Vec2::X);
+            let n = nn(d);
+            let soft = |m: Vec2| if n.dot(m) > 0.86 { (n + m).normalize() } else { n };
+            let n0 = if k > 0 { soft(nn(profile[k] - profile[k - 1])) } else { n };
+            let n1 = if k + 2 < profile.len() { soft(nn(profile[k + 2] - profile[k + 1])) } else { n };
+            let r = p.x.max(q.x).max(0.05);
+            let base = self.mesh.verts.len() as u32;
+            for i in 0..=seg {
+                let a = a0 + (a1 - a0) * i as f32 / seg as f32;
+                let (s, c) = a.sin_cos();
+                let u = a * r;
+                self.vert(v3(c * p.x, p.y, s * p.x), v3(c * n0.x, n0.y, s * n0.x), v2(u, -len));
+                self.vert(v3(c * q.x, q.y, s * q.x), v3(c * n1.x, n1.y, s * n1.x), v2(u, -len - d.length()));
+            }
+            for i in 0..seg as u32 {
+                let b = base + i * 2;
+                if p.x > 1e-5 {
+                    self.index3(b, b + 1, b + 2);
+                }
+                if q.x > 1e-5 {
+                    self.index3(b + 1, b + 3, b + 2);
+                }
+            }
+            len += d.length();
+        }
+    }
+
+    pub fn cylinder(&mut self, base: Vec3, r: f32, h: f32, seg: usize) {
+        self.at(base, |g| g.lathe(&[v2(0.0, 0.0), v2(r, 0.0), v2(r, h), v2(0.0, h)], seg));
+    }
+
+    /// A round bar between two points, with ends closed.
+    pub fn bar(&mut self, a: Vec3, b: Vec3, r0: f32, r1: f32, seg: usize) {
+        let d = b - a;
+        let l = d.length();
+        if l < 1e-5 {
+            return;
+        }
+        let q = Quat::from_rotation_arc(Vec3::Y, d / l);
+        self.place(a, q, |g| g.lathe(&[v2(0.0, 0.0), v2(r0, 0.0), v2(r1, l), v2(0.0, l)], seg));
+    }
+
+    /// A flat polygon (counter-clockwise, star-shaped about its centre) raised
+    /// from y0 to y1.
+    pub fn prism(&mut self, poly: &[Vec2], y0: f32, y1: f32) {
+        self.taper(poly, y0, y1, 1.0, Vec2::ZERO);
+    }
+
+    /// Like `prism`, with the top scaled about `about`.
+    pub fn taper(&mut self, poly: &[Vec2], y0: f32, y1: f32, top: f32, about: Vec2) {
+        let n = poly.len();
+        let c = poly.iter().copied().sum::<Vec2>() / n as f32;
+        let up = |p: Vec2| about + (p - about) * top;
+        let t = |p: Vec2| v3(up(p).x, y1, -up(p).y);
+        let b = |p: Vec2| v3(p.x, y0, -p.y);
+        for i in 0..n {
+            let (p, q) = (poly[i], poly[(i + 1) % n]);
+            self.quad(b(p), b(q), t(q), t(p));
+            if top > 1e-4 {
+                self.tri(t(c), t(p), t(q));
+            }
+            self.tri(b(c), b(q), b(p));
+        }
+    }
+
+    /// Sweep a closed cross-section along a path. Looking along the path, the
+    /// section's x is to the right and y is `up`; list it counter-clockwise.
+    pub fn sweep(&mut self, section: &[Vec2], path: &[Vec3], up: Vec3, closed: bool, caps: bool) {
+        self.loft(path.len(), up, closed, caps, section.len(), |i| path[i], |_, k| section[k]);
+    }
+
+    /// Sweep whose cross-section can change along the way.
+    #[allow(clippy::too_many_arguments)]
+    pub fn loft(
+        &mut self,
+        n: usize,
+        up: Vec3,
+        closed: bool,
+        caps: bool,
+        m: usize,
+        path: impl Fn(usize) -> Vec3,
+        section: impl Fn(usize, usize) -> Vec2,
+    ) {
+        if n < 2 {
+            return;
+        }
+        let ring = |i: usize| -> Vec<Vec3> {
+            let p = path(i);
+            let prev = if i > 0 { path(i - 1) } else if closed { path(n - 1) } else { p };
+            let next = if i + 1 < n { path(i + 1) } else if closed { path(0) } else { p };
+            let (d0, d1) = ((p - prev).normalize_or_zero(), (next - p).normalize_or_zero());
+            let t = (d0 + d1).normalize_or(Vec3::Z);
+            let mut side = t.cross(up);
+            if side.length_squared() < 1e-6 {
+                side = t.any_orthonormal_vector();
+            }
+            let side = side.normalize();
+            let u = side.cross(t).normalize();
+            // Mitre, so a moulding keeps its width round corners.
+            let co = d0.dot(d1);
+            let mitre = if d0 == Vec3::ZERO || d1 == Vec3::ZERO {
+                1.0
+            } else {
+                (1.0 / ((1.0 + co) * 0.5).max(0.12).sqrt()).min(2.8)
+            };
+            let bend = (d1 - d0).normalize_or_zero();
+            (0..m)
+                .map(|k| {
+                    let s = section(i, k);
+                    let o = side * s.x + u * s.y;
+                    p + o + bend * o.dot(bend) * (mitre - 1.0)
+                })
+                .collect()
+        };
+        let rings: Vec<Vec<Vec3>> = (0..n).map(ring).collect();
+        let last = if closed { n } else { n - 1 };
+        let mut len = 0.0;
+        for i in 0..last {
+            let (a, b) = (&rings[i], &rings[(i + 1) % n]);
+            let step = path(i).distance(path((i + 1) % n));
+            let mut around = 0.0;
+            for k in 0..m {
+                let k2 = (k + 1) % m;
+                let (p, q, r, s) = (a[k], a[k2], b[k2], b[k]);
+                let nn = (s - p).cross(q - p);
+                let nn = if nn.length_squared() < 1e-12 { (s - q).cross(r - q) } else { nn };
+                let w = p.distance(q);
+                if nn.length_squared() > 1e-12 {
+                    let nn = nn.normalize();
+                    let i0 = self.vert(p, nn, v2(len, around));
+                    let i1 = self.vert(q, nn, v2(len, around + w));
+                    let i2 = self.vert(r, nn, v2(len + step, around + w));
+                    let i3 = self.vert(s, nn, v2(len + step, around));
+                    self.index3(i0, i2, i1);
+                    self.index3(i0, i3, i2);
+                }
+                around += w;
+            }
+            len += step;
+        }
+        if caps && !closed {
+            for (r, flip) in [(&rings[0], false), (&rings[n - 1], true)] {
+                let c = r.iter().copied().sum::<Vec3>() / m as f32;
+                for k in 0..m {
+                    let (p, q) = (r[k], r[(k + 1) % m]);
+                    if flip {
+                        self.tri(c, q, p);
+                    } else {
+                        self.tri(c, p, q);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A wall in the x-y plane from x0 to x1 and y0 to y1, with thickness `t`
+    /// centred on z = 0, pierced by openings. Faces, reveals, ends and top.
+    pub fn wall(&mut self, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: &[Hole]) {
+        let top = |_: f32| y1;
+        self.wall_top(x0, x1, y0, t, holes, &top, 1);
+    }
+
+    /// Wall whose top edge follows `top(x)`; used for gables and ruins.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wall_top(
+        &mut self,
+        x0: f32,
+        x1: f32,
+        y0: f32,
+        t: f32,
+        holes: &[Hole],
+        top: &dyn Fn(f32) -> f32,
+        steps: usize,
+    ) {
+        let h = t * 0.5;
+        let mut hs: Vec<Hole> = holes.to_vec();
+        hs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut strip = |g: &mut Geo, a: Vec2, b: Vec2, ta: f32, tb: f32| {
+            // From lower edge a..b up to ta..tb, both faces.
+            if ta - a.y < 1e-4 && tb - b.y < 1e-4 {
+                return;
+            }
+            let (ta, tb) = (ta.max(a.y), tb.max(b.y));
+            g.quad(v3(a.x, a.y, h), v3(b.x, b.y, h), v3(b.x, tb, h), v3(a.x, ta, h));
+            g.quad(v3(b.x, b.y, -h), v3(a.x, a.y, -h), v3(a.x, ta, -h), v3(b.x, tb, -h));
+        };
+        let solid = |g: &mut Geo, a: f32, b: f32, strip: &mut dyn FnMut(&mut Geo, Vec2, Vec2, f32, f32)| {
+            if b - a < 1e-4 {
+                return;
+            }
+            let n = if steps <= 1 { 1 } else { (((b - a) / (x1 - x0)) * steps as f32).ceil().max(1.0) as usize };
+            for i in 0..n {
+                let p = a + (b - a) * i as f32 / n as f32;
+                let q = a + (b - a) * (i + 1) as f32 / n as f32;
+                let (tp, tq) = (top(p + 1e-4), top(q - 1e-4));
+                strip(g, v2(p, y0), v2(q, y0), tp, tq);
+                g.quad(v3(p, tp, h), v3(q, tq, h), v3(q, tq, -h), v3(p, tp, -h));
+                // Step between neighbouring tops, for broken walls.
+                if i + 1 < n {
+                    let tn = top(q + 1e-4);
+                    if tn < tq - 1e-4 {
+                        g.quad(v3(q, tn, h), v3(q, tn, -h), v3(q, tq, -h), v3(q, tq, h));
+                    } else if tn > tq + 1e-4 {
+                        g.quad(v3(q, tq, -h), v3(q, tq, h), v3(q, tn, h), v3(q, tn, -h));
+                    }
+                }
+            }
+        };
+        let mut x = x0;
+        for o in &hs {
+            let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
+            solid(self, x, l, &mut strip);
+            let pts = arch_points(o.w, o.spring, o.rise, 12);
+            let clip = |p: Vec2| v2(p.x, p.y.min(top(o.x + p.x * 0.999)));
+            for w in pts.windows(2) {
+                let (a, b) = (clip(w[0]), clip(w[1]));
+                let (a, b) = (v2(a.x + o.x, a.y), v2(b.x + o.x, b.y));
+                let (ta, tb) = (top(a.x + 1e-4), top(b.x - 1e-4));
+                if a.y >= ta - 1e-3 && b.y >= tb - 1e-3 {
+                    continue; // broken away down into the opening
+                }
+                strip(self, a, b, ta, tb);
+                self.quad(v3(a.x, ta, h), v3(b.x, tb, h), v3(b.x, tb, -h), v3(a.x, ta, -h));
+                // Underside of the arch.
+                self.quad(v3(a.x, a.y, -h), v3(b.x, b.y, -h), v3(b.x, b.y, h), v3(a.x, a.y, h));
+            }
+            if o.sill > y0 + 1e-4 {
+                strip(self, v2(l, y0), v2(r, y0), o.sill, o.sill);
+                self.quad(v3(l, o.sill, h), v3(r, o.sill, h), v3(r, o.sill, -h), v3(l, o.sill, -h));
+            }
+            let (sl, sr) = (o.spring.min(top(l + 1e-4)), o.spring.min(top(r - 1e-4)));
+            self.quad(v3(l, o.sill, h), v3(l, o.sill, -h), v3(l, sl, -h), v3(l, sl, h));
+            self.quad(v3(r, o.sill, -h), v3(r, o.sill, h), v3(r, sr, h), v3(r, sr, -h));
+            x = r;
+        }
+        solid(self, x, x1, &mut strip);
+        let (tl, tr) = (top(x0 + 1e-4), top(x1 - 1e-4));
+        self.quad(v3(x0, y0, -h), v3(x0, y0, h), v3(x0, tl, h), v3(x0, tl, -h));
+        self.quad(v3(x1, y0, h), v3(x1, y0, -h), v3(x1, tr, -h), v3(x1, tr, h));
+    }
+
+    /// Moulding following an arch and its jambs, standing proud of a wall face.
+    pub fn arch_trim(&mut self, o: Hole, z: f32, section: &[Vec2], seg: usize) {
+        let mut path = vec![v3(o.x - o.w * 0.5, o.sill, z)];
+        path.extend(arch_points(o.w, o.spring, o.rise, seg).iter().map(|p| v3(p.x + o.x, p.y, z)));
+        path.push(v3(o.x + o.w * 0.5, o.sill, z));
+        self.sweep(section, &path, Vec3::Z, false, true);
+    }
+
+    /// The same, dyed with the current tint, for shapes sculpted in white and
+    /// shaded grey. Texture is laid on from the sides.
+    pub fn add_dyed(&mut self, m: &Mesh) {
+        let first = self.mesh.verts.len();
+        self.add(m);
+        let t = self.tint;
+        for v in &mut self.mesh.verts[first..] {
+            for (c, k) in v.color.iter_mut().zip(t) {
+                *c = (*c as f32 * k) as u8;
+            }
+            v.mat = self.mat as u32 | FROM_SIDES;
+        }
+    }
+
+    /// Copy another mesh in under the current transform.
+    pub fn add(&mut self, m: &Mesh) {
+        let nm = self.normal_matrix();
+        let base = self.mesh.verts.len() as u32;
+        for v in &m.verts {
+            let mut w = *v;
+            w.pos = self.xf.transform_point3(v.p()).into();
+            w.normal = pack_n(nm.mul_vec3(v.n()).normalize_or(Vec3::Y), v.normal[3] as f32 / 32767.0);
+            self.mesh.verts.push(w);
+        }
+        for t in m.idx.chunks_exact(3) {
+            self.index3(base + t[0], base + t[1], base + t[2]);
+        }
+    }
+}
+
+/// A square-edged moulding section `w` wide and `d` proud, for `arch_trim`.
+pub fn trim_section(inner: f32, w: f32, d: f32) -> Vec<Vec2> {
+    // x is away from the opening's centre on the way up; y is out of the wall.
+    vec![v2(-inner - w, -0.02), v2(-inner, -0.02), v2(-inner, d * 0.7), v2(-inner - w * 0.35, d), v2(-inner - w, d)]
+}
+
+pub fn ngon(n: usize, r: f32, phase: f32) -> Vec<Vec2> {
+    (0..n)
+        .map(|i| {
+            let a = phase + std::f32::consts::TAU * i as f32 / n as f32;
+            v2(a.cos() * r, a.sin() * r)
+        })
+        .collect()
+}

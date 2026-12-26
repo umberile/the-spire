@@ -1,0 +1,442 @@
+//! The mistakes from last time, looked for by machine in every place.
+use spire_sim::bvh::{Bvh, Tri};
+use spire_sim::geo::v3;
+use spire_sim::glam::{Vec2, Vec3};
+use spire_sim::level::{Area, Iso, Support, Verb};
+use spire_sim::places::{self, approach};
+use spire_sim::player::Input;
+use spire_sim::rng::Rng;
+use spire_sim::sim::Sim;
+use spire_sim::words;
+use spire_sim::world::World;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, OnceLock};
+
+fn worlds() -> &'static [Arc<World>] {
+    static W: OnceLock<Vec<Arc<World>>> = OnceLock::new();
+    W.get_or_init(|| ["lab", "approach"].iter().map(|n| Arc::new(places::by_name(n).unwrap())).collect())
+}
+fn areas() -> impl Iterator<Item = (&'static World, &'static Area)> {
+    worlds().iter().flat_map(|w| w.areas.iter().map(move |a| (&**w, a)))
+}
+fn report(what: &str, bad: Vec<String>) {
+    assert!(bad.is_empty(), "{} {what}:\n  {}", bad.len(), bad.iter().take(30).cloned().collect::<Vec<_>>().join("\n  "));
+}
+
+/// Split a place into separate lumps of touching triangles, then follow the
+/// contacts between lumps back to the floor or the walls. Whatever cannot be
+/// reached that way is hanging in the air.
+#[test]
+fn everything_rests_hangs_or_is_fixed() {
+    let mut bad = vec![];
+    for (w, a) in areas() {
+        let m = &a.mesh;
+        let mut root: Vec<u32> = (0..m.verts.len() as u32).collect();
+        fn find(r: &mut [u32], mut i: u32) -> u32 {
+            while r[i as usize] != i {
+                r[i as usize] = r[r[i as usize] as usize];
+                i = r[i as usize];
+            }
+            i
+        }
+        let mut tris: Vec<([u32; 3], usize)> = vec![];
+        for (pi, p) in a.pieces.iter().enumerate() {
+            if p.support == Support::Floats {
+                continue;
+            }
+            let mut at: HashMap<[i32; 3], u32> = HashMap::new();
+            for t in m.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
+                for &i in t {
+                    let k = m.verts[i as usize].p().to_array().map(|x| (x * 1000.0).round() as i32);
+                    let j = *at.entry(k).or_insert(i);
+                    let (x, y) = (find(&mut root, i), find(&mut root, j));
+                    root[x as usize] = y;
+                }
+                let r = t.iter().map(|&i| find(&mut root, i)).collect::<Vec<_>>();
+                root[r[0] as usize] = r[1];
+                let r1 = find(&mut root, r[1]);
+                let r2 = find(&mut root, r[2]);
+                root[r1 as usize] = r2;
+                tris.push(([t[0], t[1], t[2]], pi));
+            }
+        }
+        let mut lump: HashMap<u32, usize> = HashMap::new();
+        let mut of: Vec<(usize, Vec<[Vec3; 3]>)> = vec![];
+        let mut all = vec![];
+        for (t, pi) in &tris {
+            let r = find(&mut root, t[0]);
+            let k = *lump.entry(r).or_insert_with(|| {
+                of.push((*pi, vec![]));
+                of.len() - 1
+            });
+            let v = t.map(|i| m.verts[i as usize].p());
+            of[k].1.push(v);
+            all.extend(Tri::new(v[0], v[1], v[2], k as u32, 0, false));
+        }
+        let bvh = Bvh::build(all);
+        // Which lumps touch which.
+        let work: Vec<Vec<(u32, u32)>> = std::thread::scope(|s| {
+            let (bvh, of) = (&bvh, &of);
+            (0..4).map(|n| s.spawn(move || {
+                let mut links = vec![];
+                for (k, (_, ts)) in of.iter().enumerate().skip(n).step_by(4) {
+                    let k = k as u32;
+                    let mut met = std::collections::BTreeSet::new();
+                    let step = (ts.len() / 2500).max(1);
+                    for t in ts.iter().step_by(step) {
+                        for i in 0..3 {
+                            let (p, q) = (t[i], t[(i + 1) % 3]);
+                            bvh.overlap(p - Vec3::splat(0.03), p + Vec3::splat(0.03), |o| {
+                                if o.piece != k && o.closest(p).distance(p) < 0.03 {
+                                    met.insert(o.piece);
+                                }
+                            });
+                            let d = q - p;
+                            let l = d.length();
+                            if l > 1e-4 {
+                                bvh.overlap(p.min(q), p.max(q), |o| {
+                                    if o.piece != k && !met.contains(&o.piece) && o.ray(p, d / l, l, true).is_some() {
+                                        met.insert(o.piece);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    links.extend(met.into_iter().map(|o| (k, o)));
+                }
+                links
+            })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let mut near = vec![vec![]; of.len()];
+        for (x, y) in work.into_iter().flatten() {
+            near[x as usize].push(y as usize);
+            near[y as usize].push(x as usize);
+        }
+        let mut held = vec![false; of.len()];
+        let mut todo: Vec<usize> = (0..of.len()).filter(|&k| a.pieces[of[k].0].support == Support::Shell).collect();
+        while let Some(k) = todo.pop() {
+            if !std::mem::replace(&mut held[k], true) {
+                todo.extend(&near[k]);
+            }
+        }
+        let mut seen: BTreeMap<&str, (usize, Vec3, Vec3)> = BTreeMap::new();
+        for (k, (pi, ts)) in of.iter().enumerate() {
+            if !held[k] {
+                let c = ts.iter().flatten().copied().reduce(Vec3::min).unwrap();
+                let e = ts.iter().flatten().copied().reduce(Vec3::max).unwrap() - c;
+                seen.entry(&a.pieces[*pi].name).or_insert((0, c, e)).0 += 1;
+            }
+        }
+        bad.extend(seen.into_iter().map(|(n, (c, p, e))| format!("{}/{}: {c} loose part(s) of \"{n}\", first at {p:.2}, {e:.2} big", w.name, a.name)));
+    }
+    report("things touch nothing that stands", bad);
+}
+
+/// Made ground: built things that other things are set into.
+const BASES: [&str; 5] = ["terrace", "chapel floor", "plinth", "fallen plinth", "foot of the spire"];
+
+/// The whole underside of a thing that rests must be on or in what is below
+/// it, not just one corner.
+#[test]
+fn nothing_floats_above_uneven_ground() {
+    let mut bad = vec![];
+    for (w, a) in areas() {
+        for (pi, p) in a.pieces.iter().enumerate() {
+            // The tower's own footing is what the terrace is built against.
+            if p.support != Support::Rests || !p.solid || p.name == "foot of the spire" {
+                continue;
+            }
+            let vs = || a.mesh.idx[p.first as usize..(p.first + p.count) as usize].iter().map(|&i| a.mesh.verts[i as usize].p());
+            let low = vs().map(|v| v.y).fold(f32::MAX, f32::min);
+            let mut worst = (0.0f32, Vec3::ZERO);
+            for v in vs().filter(|v| v.y < low + 0.03) {
+                let gap = a.bvh.ray_if(v + Vec3::Y * 0.02, Vec3::NEG_Y, 40.0, true, |t, _| t.piece != pi as u32 && t.n.y > 0.2).map_or(f32::MAX, |h| h.0 - 0.02);
+                // Under the ground? Then the ground's top is above it.
+                let sunk = a.bvh.ray_if(v, Vec3::Y, 60.0, true, |t, _| t.n.y > 0.0 && (a.pieces[t.piece as usize].support == Support::Shell || BASES.contains(&&*a.pieces[t.piece as usize].name))).is_some();
+                if gap > 0.05 && !sunk && gap > worst.0 {
+                    worst = (gap, v);
+                }
+            }
+            if worst.0 > 0.0 {
+                bad.push(format!("{}/{}: \"{}\" is {:.2} m clear of the ground at {:.2}", w.name, a.name, p.name, worst.0.min(99.0), worst.1));
+            }
+        }
+    }
+    report("things float", bad);
+}
+
+/// From every place you can stand, look every way: there must be a surface,
+/// seen from its front, or a doorway, or sky where sky is allowed.
+#[test]
+fn no_way_to_see_the_void() {
+    let mut bad: BTreeMap<String, usize> = BTreeMap::new();
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            let mut eyes: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.clone()).collect();
+            eyes.push(a.spawn.p);
+            eyes.extend(a.interacts.iter().map(|i| i.pos - Vec3::Y * 1.2));
+            let mut r = Rng::new(3);
+            for e in eyes {
+                // The far side of a doorway belongs to the other place.
+                if a.portals.iter().any(|p| p.local(e).z < 0.05 && p.local(e).z > -3.0 && p.inside(p.local(e).with_y(1.0), 0.0)) {
+                    continue;
+                }
+                let Some((d, _)) = a.bvh.ray(e + Vec3::Y * 1.3, Vec3::NEG_Y, 6.0, true) else { continue };
+                let eye = e + Vec3::Y * (1.3 - d + 1.64);
+                if d < 0.02 || a.bvh.ray(e + Vec3::Y * (1.3 - d + 0.1), Vec3::Y, 1.6, true).is_some() {
+                    continue;
+                }
+                for _ in 0..500 {
+                    let dir = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
+                    let reach = a.bvh.ray(eye, dir, 6000.0, true);
+                    let far = reach.map_or(6000.0, |h| h.0);
+                    if w.first_crossing(ai, eye, eye + dir * far).is_some() {
+                        continue;
+                    }
+                    let what = match reach {
+                        // The test room's window is high in the air.
+                        None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
+                        None => "nothing at all".to_string(),
+                        Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
+                        Some((d, t)) => format!("the inside of \"{}\" near {:.1}", a.pieces[t.piece as usize].name, (eye + dir * d).round()),
+                    };
+                    *bad.entry(format!("{}/{} from {:.1}: {what}", w.name, a.name, eye)).or_default() += 1;
+                }
+            }
+        }
+    }
+    report("ways to see the void", bad.into_iter().map(|(k, n)| format!("{k} ({n} of 500)")).collect());
+}
+
+/// Every doorway, gap and path can really be walked, both ways.
+#[test]
+fn every_opening_is_clear() {
+    let mut bad = vec![];
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            for o in &a.openings {
+                let n = o.path.len();
+                let crosses = w.trace(ai, o.path[n - 2] + Vec3::Y, o.path[n - 1] + Vec3::Y).area != ai;
+                for back in [false, true] {
+                    // The way back through a doorway starts in the other place.
+                    if back && crosses {
+                        continue;
+                    }
+                    let mut path = o.path.clone();
+                    if back {
+                        path.reverse();
+                    }
+                    let mut b = spire_sim::bot::Bot::new(Sim::new(w.clone()));
+                    b.sprint = true;
+                    b.crouch = o.name.contains("sleeve");
+                    let at = path[0];
+                    let y = a.bvh.ray(at + Vec3::Y * if b.crouch { 0.6 } else { 1.0 }, Vec3::NEG_Y, 8.0, true).map_or(at.y, |h| at.y + if b.crouch { 0.6 } else { 1.0 } - h.0);
+                    b.sim.player = spire_sim::player::Player::new(ai, Iso::yaw(v3(at.x, y + 0.02, at.z), 0.0));
+                    b.sim.prev = b.sim.player;
+                    b.wait(0.3);
+                    for p in &path[1..] {
+                        let from = b.sim.player.area;
+                        if from != ai {
+                            break;
+                        }
+                        if let Err(e) = b.walk(*p, 0.35, 25.0, |s| s.player.area != from) {
+                            bad.push(format!("{}/{} \"{}\"{}: {e}", w.name, a.name, o.name, if back { " backwards" } else { "" }));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    report("openings are blocked", bad);
+}
+
+/// A prompt must be on something, and that something must be in plain view of
+/// somewhere you can stand.
+#[test]
+fn prompts_are_on_things_you_can_see() {
+    let mut bad = vec![];
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            for t in &a.interacts {
+                if let Verb::Read(d) | Verb::Finish(d) = t.verb {
+                    if words::doc(d).is_none() {
+                        bad.push(format!("{}: there is no text called {d}", t.id));
+                    }
+                }
+                let mut near = f32::MAX;
+                a.bvh.overlap(t.pos - Vec3::splat(0.6), t.pos + Vec3::splat(0.6), |k| near = near.min(k.closest(t.pos).distance(t.pos)));
+                let moving = w.nodes.iter().any(|n| n.area == ai && n.pose.p.distance(t.pos) < 1.0);
+                if near > 0.30 && !moving {
+                    bad.push(format!("{}/{}: \"{}\" is {near:.2} m from anything", w.name, a.name, t.id));
+                }
+                // The lab has things to read on its ceiling.
+                let mut ok = false;
+                for up in [Vec3::Y, Vec3::NEG_Y] {
+                    for i in 0..48 {
+                        let ang = i as f32 * std::f32::consts::TAU / 16.0;
+                        let r = [0.35, 0.6, 0.8][i / 16] * t.reach;
+                        let p = t.pos + v3(ang.cos() * r, 0.0, ang.sin() * r) + up * 0.5;
+                        let Some((d, g)) = a.bvh.ray(p, -up, 4.0, true) else { continue };
+                        if g.n.dot(up) < 0.7 {
+                            continue;
+                        }
+                        for h in [1.64, 0.98] {
+                            let eye = p - up * (d - h);
+                            let to = t.pos - eye;
+                            let l = to.length();
+                            let clear = a.bvh.ray(p - up * (d - 0.15), up, h, true).is_none();
+                            ok |= l < t.reach && clear && a.bvh.ray(eye, to / l, l, true).is_none_or(|x| x.0 > l - t.size.min(0.4) - 0.05);
+                        }
+                    }
+                }
+                if !ok {
+                    bad.push(format!("{}/{}: \"{}\" at {:.2} cannot be seen from anywhere you can stand", w.name, a.name, t.id, t.pos));
+                }
+            }
+        }
+    }
+    report("prompts are out of place", bad);
+}
+
+/// Things that can be picked up stay where they were put until someone does.
+#[test]
+fn loose_things_lie_still() {
+    let mut bad = vec![];
+    for w in worlds() {
+        let mut s = Sim::new(w.clone());
+        for _ in 0..240 {
+            s.tick(&Input::default());
+        }
+        for (d, b) in w.bodies.iter().zip(&s.bodies) {
+            let m = d.pose.p.distance(b.pos);
+            if m > 0.15 || b.vel.length() > 0.02 {
+                bad.push(format!("{}: {} moved {m:.2} m by itself, from {:.2} to {:.2}", w.name, d.id, d.pose.p, b.pos));
+            }
+        }
+    }
+    report("loose things moved", bad);
+}
+
+/// Somebody who runs, jumps and leans on every wall, for a long time.
+fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(), String> {
+    let mut r = Rng::new(seed);
+    let mut s = Sim::new(w.clone());
+    s.player = spire_sim::player::Player::new(at.0, Iso::yaw(at.1 + Vec3::Y * 0.05, r.f() * 6.28));
+    s.prev = s.player;
+    let mut i = Input::default();
+    let mut last = s.player.pos;
+    for t in 0..secs * 60 {
+        if t % 50 == 0 {
+            // Mostly forwards, and often straight at the nearest edge.
+            i = Input { mv: Vec2::new(r.s() * 0.6, if r.chance(0.9) { 1.0 } else { -1.0 }), sprint: r.chance(0.7), crouch: r.chance(0.1), look: Vec2::new(r.s() * 0.05, 0.0), ..Default::default() };
+        } else if t % 50 == 20 {
+            i.look = Vec2::ZERO;
+        }
+        i.jump = r.chance(0.05);
+        i.use_ = r.chance(0.01);
+        s.tick(&i);
+        s.events.clear();
+        let p = &s.player;
+        let a = &w.areas[p.area];
+        if !p.pos.is_finite() {
+            return Err(format!("position lost after {last:.2}"));
+        }
+        if p.pos.y < a.floor {
+            return Err(format!("fell out of {} from {last:.2}", a.name));
+        }
+        if w.name == "approach" && p.area == 0 {
+            let u = p.pos.x - approach::axis(p.pos.z);
+            if u.abs() > approach::width(u, p.pos.z) + 16.0 || p.pos.z > 590.0 || p.pos.z < -4.0 {
+                return Err(format!("climbed out of the valley at {:.2}", p.pos));
+            }
+        }
+        if p.area == 1 && w.name == "approach" && (p.pos.x.abs() > 9.0 || p.pos.z < -21.0 || p.pos.z > 0.5) {
+            return Err(format!("left the porter's hall at {:.2}", p.pos));
+        }
+        last = p.pos;
+    }
+    Ok(())
+}
+
+#[test]
+fn nobody_gets_out() {
+    let mut starts = vec![];
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            starts.push((w, ai, a.spawn.p));
+            for o in &a.openings {
+                let n = if o.path.len() > 20 { 3 } else { 1 };
+                for p in o.path.iter().step_by((o.path.len() / n).max(1)).skip(1) {
+                    if let Some((d, _)) = a.bvh.ray(*p + Vec3::Y * 1.0, Vec3::NEG_Y, 6.0, true) {
+                        starts.push((w, ai, *p + Vec3::Y * (1.0 - d)));
+                    }
+                }
+            }
+        }
+    }
+    let starts = &starts;
+    let bad: Vec<String> = std::thread::scope(|s| {
+        (0..4)
+            .map(|n| {
+                s.spawn(move || {
+                    let mut out = vec![];
+                    for (k, (w, ai, p)) in starts.iter().enumerate().skip(n).step_by(4) {
+                        for seed in 0..3 {
+                            if let Err(e) = wander(w, 1000 * seed + k as u64, (*ai, *p), 60) {
+                                out.push(format!("{} from {:.1}, seed {seed}: {e}", w.name, p));
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    report("ways out", bad);
+}
+
+/// The valley walls hold against somebody who only wants to climb them.
+#[test]
+fn the_valley_walls_hold() {
+    let w = &worlds()[1];
+    let bad: Vec<String> = std::thread::scope(|s| {
+        (0..4)
+            .map(|n| {
+                s.spawn(move || {
+                    let mut out = vec![];
+                    for k in (n..44).step_by(4) {
+                        let z = 70.0 + 11.3 * k as f32;
+                        for side in [-1.0f32, 1.0] {
+                            let u = side * (approach::width(side, z) - 8.0);
+                            let x = approach::axis(z) + u;
+                            let a = &w.areas[0];
+                            let Some((d, _)) = a.bvh.ray(v3(x, 300.0, z), Vec3::NEG_Y, 600.0, true) else { continue };
+                            let mut s = Sim::new(w.clone());
+                            s.player = spire_sim::player::Player::new(0, Iso::yaw(v3(x, 300.05 - d, z), -side * std::f32::consts::FRAC_PI_2));
+                            s.prev = s.player;
+                            let mut top = f32::MIN;
+                            for t in 0..1200 {
+                                s.tick(&Input { mv: Vec2::new(((t / 90) as f32 * 2.1).sin(), 1.0), sprint: true, jump: t % 8 == 0, ..Default::default() });
+                                // How far past the foot of the wall beside them.
+                                let q = s.player.pos;
+                                top = top.max((q.x - approach::axis(q.z)) * side - approach::width(side, q.z));
+                            }
+                            if top > 15.0 {
+                                out.push(format!("side {side} at z {z:.0}: got {top:.1} m past the foot of it"));
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    report("climbable walls", bad);
+}

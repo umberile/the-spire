@@ -1,0 +1,4 @@
+# The Windows program carries Microsoft's C runtime inside it, so it starts on a
+# fresh machine with nothing installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

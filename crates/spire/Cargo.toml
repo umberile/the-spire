@@ -16,5 +16,4 @@ winit.workspace = true
 wgpu.workspace = true
 cpal.workspace = true
 png.workspace = true
-pollster.workspace = true
 log.workspace = true
