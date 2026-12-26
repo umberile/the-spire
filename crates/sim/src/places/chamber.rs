@@ -872,6 +872,7 @@ fn room(w: &mut World) -> AreaBuilder {
     shell(&mut b);
     engine(w, &mut b);
     furniture(w, &mut b);
+    super::nods::seclusion(&mut b, inward(11.0, A, 0.0), Hole { x: 1.02, w: 1.5, sill: 0.62, spring: 2.7, rise: 1.15 });
     b.portal("library", Iso::yaw(Vec3::ZERO, PI), GREAT_DOOR);
     hatch(&mut b, "up", NECK, true);
     b.opening("into the chamber", &[v3(0.0, 0.0, -0.3), v3(0.0, 0.0, -3.0)]);

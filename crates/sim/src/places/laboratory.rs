@@ -623,6 +623,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             });
         }
     });
+    super::nods::pot(b, v3(-4.25, 0.0, -5.95));
+    super::nods::cast_skin(b, v3(X0 + 0.30, 5.6, -5.62));
     // Something that hangs, for the room to have a top to it.
     b.solid("hanging things", Support::Hangs, |g| {
         for (i, (x, z)) in [(-1.0f32, -9.8f32), (0.3, -9.8), (5.0, -4.2), (6.1, -4.2), (3.9, -12.6)].into_iter().enumerate() {

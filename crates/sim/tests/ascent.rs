@@ -7,13 +7,16 @@ use spire_sim::places::chamber::{C, DECK, TOP};
 use spire_sim::places;
 use spire_sim::player::Player;
 use spire_sim::sim::Sim;
-use std::sync::Arc;
+use spire_sim::world::World;
+use std::sync::{Arc, OnceLock};
 
 mod scripts;
 use scripts::ascent::{area, arrive, into_the_car, ride, wake};
 
 fn start() -> Bot {
-    let w = Arc::new(places::tower());
+    // Built once and shared: it is big.
+    static TOWER: OnceLock<Arc<World>> = OnceLock::new();
+    let w = TOWER.get_or_init(|| Arc::new(places::tower())).clone();
     let mut sim = Sim::new(w.clone());
     let a = w.areas.iter().position(|a| a.name == "chamber").unwrap();
     for art in [Art::Ignis, Art::Manus, Art::Vox] {

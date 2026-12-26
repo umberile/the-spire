@@ -2,7 +2,7 @@
 use spire_sim::bvh::{Bvh, Tri};
 use spire_sim::geo::v3;
 use spire_sim::glam::{Vec2, Vec3};
-use spire_sim::level::{Area, Iso, Support, Verb};
+use spire_sim::level::{Area, Drive, Iso, Support, Verb};
 use spire_sim::places::{self, approach};
 use spire_sim::player::Input;
 use spire_sim::rng::Rng;
@@ -292,7 +292,9 @@ fn prompts_are_on_things_you_can_see() {
                 let mut near = f32::MAX;
                 a.bvh.overlap(t.pos - Vec3::splat(0.6), t.pos + Vec3::splat(0.6), |k| near = near.min(k.closest(t.pos).distance(t.pos)));
                 for p in w.parts.iter().filter(|p| p.area == ai || a.portals.iter().any(|q| q.to_area == p.area && q.pose.p.distance(t.pos) < 3.0)) {
-                    let (iso, m) = (p.pose_at(0.0), &w.meshes[p.mesh]);
+                    // Words for something that has moved are where it has moved to.
+                    let out = !t.when.is_empty() && p.by == Drive::Flag(t.when);
+                    let (iso, m) = (p.pose_at(if out { 1.0 } else { 0.0 }), &w.meshes[p.mesh]);
                     let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
                     let l = iso.inv().point(at);
                     for k in m.idx.chunks_exact(3) {

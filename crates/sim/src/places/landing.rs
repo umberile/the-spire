@@ -703,6 +703,8 @@ pub fn landing(w: &mut World) -> AreaBuilder {
     b.a.open_sky = true;
     terrace(w, &mut b);
     seven_twelve(w, &mut b);
+    let rail = oval(FRAC_PI_2, 0.955) + v3(-0.18, 1.0, 0.0);
+    super::nods::sword(w, &mut b, 4, v3(rail.x - 0.38, TOP, rail.z), rail - v3(0.012, 0.0, 0.0));
     archipelago(&mut b);
     other(&mut b);
     hatch(&mut b, "down", HATCH, false);

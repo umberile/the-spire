@@ -866,6 +866,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
             g.lathe(&[v2(0.0, 0.0), v2(0.055, 0.0), v2(0.055, 0.010), v2(0.045, 0.045), v2(0.012, 0.060), v2(0.012, 0.075), v2(0.0, 0.078)], 18);
         });
     });
+    super::nods::ring_on_saucer(&mut b, table + v3(0.46, 0.78, 0.17));
     let fire = v3(1.7, 0.0, -long + 1.55);
     let mut top = 0.0;
     b.solid("cloakroom brazier", Support::Rests, |g| g.at(fire, |g| top = props::brazier(g, 0.44, 0.98)));

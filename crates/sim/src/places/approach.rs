@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{cliff, front, props, tower};
+use super::{cliff, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -232,6 +232,7 @@ pub fn build() -> World {
     colossus(&mut s);
     chapel(&mut s, &mut w);
     camps(&mut s, &mut w);
+    asides(&mut s);
     graves(&mut s);
     wild(&mut s, &mut w);
 
@@ -1161,12 +1162,7 @@ fn headstone(g: &mut Geo, kind: usize, w: f32, h: f32) {
 
 fn graves(s: &mut Site) {
     for n in NAMED {
-        let at = s.stand("named stone", n.at.0, n.at.1, n.yaw, 0.5, 0.22, |g| {
-            g.mat(Mat::Carved, STONE);
-            headstone(g, 0, 1.12, 1.62);
-        });
-        s.sign(n.text, Iso::new(at.point(v3(0.0, 1.02, 0.087)), at.q), 1.06, 0.62, 0.080);
-        s.say(n.id, "Read the stone", at.point(v3(0.0, 1.0, 0.1)), 0.46, 2.6, n.lines);
+        named(s, n.id, n.text, n.lines, n.at, n.yaw, 1.0);
     }
     let mut r = Rng::new(404);
     let mut count = 0;
@@ -1202,6 +1198,129 @@ fn graves(s: &mut Site) {
         g.bevel(v3(-0.55, 0.0, -1.05), v3(0.55, 0.26, 1.05), 0.03);
     }));
     s.taken.push((at.x, at.z, 1.4));
+}
+
+/// Things put there for anybody who wanders off the road.
+fn asides(s: &mut Site) {
+    // Three stones one behind another, each a good deal bigger than the last.
+    for (id, text, lines, u, k) in [
+        ("grave-young", "A YOUNG GENTLEMAN\nASKED IF WE KNEW\nWHO HIS FATHER WAS", &["A young gentleman. He asked if they knew who his father was."][..], 8.6f32, 0.92f32),
+        ("grave-father", "HIS FATHER\nCAME TO SEE\nABOUT IT", &["His father. Came to see about it."][..], 11.4, 1.32),
+        ("grave-old", "THE GRANDFATHER\nWOKEN SPECIALLY\nAFTER 900 YEARS", &["The grandfather, woken specially, after nine hundred years. There is a fourth plot marked out behind him with string, and it is enormous."][..], 14.8, 1.85),
+    ] {
+        named(s, id, text, lines, (u, 271.5), -0.75, k);
+    }
+    let plot = s.on(20.6, 274.6);
+    s.b.solid("string", Support::Rests, |g| {
+        let ring = |i: usize| -> Vec3 {
+            let (x, z) = [(-2.6f32, -2.2f32), (2.6, -2.2), (2.6, 2.2), (-2.6, 2.2)][i % 4];
+            let q = Quat::from_rotation_y(-0.75) * v3(x, 0.0, z);
+            let p = v3(plot.x + q.x, 0.0, plot.z + q.z);
+            v3(p.x, s.land.low(p.x, p.z, 0.1), p.z)
+        };
+        for i in 0..4 {
+            let (a, c) = (ring(i), ring(i + 1));
+            g.mat(Mat::Wood, [0.50, 0.40, 0.28]);
+            g.bar(a - Vec3::Y * 0.2, a + Vec3::Y * 0.42, 0.028, 0.022, 7);
+            g.mat(Mat::Cloth, [0.80, 0.74, 0.60]);
+            let line: Vec<Vec3> = (0..=6).map(|k| { let t = k as f32 / 6.0; a.lerp(c, t) + Vec3::Y * (0.36 - 0.25 * t * (1.0 - t)) }).collect();
+            g.sweep(&ngon(5, 0.008, 0.0), &line, Vec3::Y, false, true);
+        }
+    });
+    s.taken.push((plot.x, plot.z, 3.6));
+    let at = named(s, "grave-bolt", "MAGDA ORRIN\nSTRUCK BY LIGHTNING\n8 TIMES AND ALWAYS\nFELT BETTER FOR IT", &["Magda Orrin. Struck by lightning eight times, and always felt better for it.", "The stone is split from the top down, and the edges of the split have run like wax. Nine, then."], (-11.6, 299.0), 0.5, 1.0);
+    s.b.solid("split in the stone", Support::Fixed, |g| g.place(at.p, at.q, |g| {
+        g.mat(Mat::Ash, [0.035, 0.03, 0.03]);
+        let zig = [(0.10f32, 1.615f32, 0.030f32), (0.045, 1.52, 0.024), (0.085, 1.44, 0.018), (0.04, 1.365, 0.004)];
+        for w in zig.windows(2) {
+            let ((x0, y0, r0), (x1, y1, r1)) = (w[0], w[1]);
+            g.quad(v3(x1 - r1, y1, 0.0885), v3(x1 + r1, y1, 0.0885), v3(x0 + r0, y0, 0.0885), v3(x0 - r0, y0, 0.0885));
+        }
+        // Scorched turf, in a ring.
+        for k in 0..13 {
+            let (a, l) = (TAU * k as f32 / 13.0 + 0.2 * (k as f32 * 2.3).sin(), 0.62 + 0.34 * ((k * 5) % 7) as f32 / 7.0);
+            let (c, d) = (Vec2::from_angle(a - 0.30) * 0.5, Vec2::from_angle(a + 0.30) * 0.5);
+            let e = Vec2::from_angle(a) * l;
+            g.mat(Mat::Ash, [0.085, 0.07, 0.055]);
+            g.tri(v3(0.0, 0.285, 0.0), v3(d.x, 0.27, d.y), v3(c.x, 0.27, c.y));
+            g.tri(v3(c.x, 0.27, c.y), v3(d.x, 0.27, d.y), v3(e.x, 0.235, e.y));
+        }
+    }));
+
+    // A well, with a tenant.
+    let mut wet = Vec3::ZERO;
+    let at = s.stand("well", -24.0, 113.0, 0.35, 1.0, 0.03, |g| wet = nods::well(g));
+    s.say("frog", "Look down the well", at.point(wet), 0.30, 2.6, &[
+        "There is a frog at the bottom. It has the whole of the sky in there with it, which is round, and about a yard across.",
+        "It looks at you as if you had come to sell it something.",
+    ]);
+
+    // Water, carried up to the door by somebody who wanted to learn to fly.
+    let at = Iso::yaw(v3(7.2, DOOR_Y, STAIR_Z - 2.2), 0.22);
+    let mut tag = Vec3::ZERO;
+    s.b.solid("yoke and buckets", Support::Rests, |g| g.place(at.p, at.q, |g| tag = nods::yoke(g)));
+    s.say("yoke", "Look at the buckets", at.point(tag), 0.42, 2.6, &[
+        "A yoke and two buckets, full to the brim. The tag says ASKED TO BE TAUGHT TO FLY. TO CARRY THESE UP THE STEPS UNTIL TOLD TO STOP.",
+        "There are three years of chalk marks down the side of the bucket. The steps are dry.",
+    ]);
+
+    // Under the cliff, where people land.
+    let (u, z) = (54.5, 269.0);
+    let den = Iso::yaw(v3(axis(z) + u, 0.0, z), -FRAC_PI_2);
+    let rocks = [(-2.75f32, -0.9f32, 3.5f32, 201u64), (2.75, -1.2, 3.4, 203), (0.2, -4.2, 4.2, 204)];
+    for (x, zz, k, seed) in rocks {
+        let p = den.point(v3(x, 0.0, zz));
+        let m = figures::boulder(seed);
+        s.stand("den wall", p.x - axis(p.z), p.z, 0.6 * x, k * 0.4, 0.10, |g| g.with(Affine3A::from_scale_rotation_translation(v3(k, k * 1.15, k), Quat::IDENTITY, v3(0.0, k * 0.40, 0.0)), |g| {
+            g.mat(Mat::Rock, [1.0; 3]);
+            g.add_dyed(&m)
+        }));
+    }
+    let floor = s.land.low(den.p.x, den.p.z, 0.6);
+    let roof = den.point(v3(0.0, 0.0, -1.3)) + Vec3::Y * (floor + 2.62);
+    let slab = figures::boulder(205);
+    s.b.solid("den roof", Support::Fixed, |g| g.with(Affine3A::from_scale_rotation_translation(v3(6.2, 2.1, 6.0), Quat::from_rotation_y(0.12) * Quat::from_rotation_z(0.07), roof), |g| {
+        g.mat(Mat::Rock, [1.0; 3]);
+        g.add_dyed(&slab)
+    }));
+    s.taken.push((den.p.x, den.p.z, 6.4));
+    let put = |s: &Site, x: f32, zz: f32, r: f32| -> Vec3 { let p = den.point(v3(x, 0.0, zz)); v3(p.x, s.land.low(p.x, p.z, r) - 0.015, p.z) };
+    let p = put(s, -0.25, -0.55, 0.3);
+    s.b.solid("straw cushion", Support::Rests, |g| g.at(p, nods::cushion));
+    let p = put(s, 0.55, -0.75, 0.25);
+    let q = den.q * Quat::from_rotation_y(-0.25);
+    let mut lid = Iso::ID;
+    s.b.solid("somebody's box", Support::Rests, |g| g.place(p, q, |g| lid = nods::box_of_nothing(g)));
+    s.read("fallen-note", "Read the inside of the lid", p + q * lid.p, 0.30, 2.6, false);
+    // The tree that breaks the fall, and what it has kept.
+    let (tu, tz) = (u + 1.0, z + 6.3);
+    let (trunk, crown) = figures::dead_tree(77, 9.5);
+    let x = axis(tz) + tu;
+    let at = Iso::yaw(v3(x, s.land.low(x, tz, 0.5) - 0.12, tz), 0.4);
+    s.b.solid("the tree that breaks the fall", Support::Rests, |g| g.place(at.p, at.q, |g| g.add(&trunk)));
+    s.b.ghost("its branches", Support::Fixed, |g| g.place(at.p, at.q, |g| g.add(&crown)));
+    s.taken.push((x, tz, 1.8));
+    let mut r = Rng::new(31);
+    let mut twigs: Vec<Vec3> = vec![];
+    for _ in 0..4000 {
+        let v = crown.verts[r.int(crown.verts.len())].p();
+        if twigs.len() < 9 && (2.6..7.6).contains(&v.y) && twigs.iter().all(|t| t.distance(v) > 1.1) {
+            twigs.push(v);
+        }
+    }
+    s.b.ghost("scraps of silk", Support::Hangs, |g| g.place(at.p, at.q, |g| nods::silks(g, &twigs)));
+    s.say("silk", "Look up into the tree", at.p + Vec3::Y * 1.9, 0.45, 3.0, &["Scraps of silk, all the way up, and none of it cheap. Several good coats have come down through this tree at some speed."]);
+}
+
+/// A stone with somebody's name on it, `k` times the usual size.
+fn named(s: &mut Site, id: &'static str, text: &'static str, lines: &'static [&'static str], at: (f32, f32), yaw: f32, k: f32) -> Iso {
+    let at = s.stand("named stone", at.0, at.1, yaw, 0.5 * k, 0.22, |g| {
+        g.mat(Mat::Carved, STONE);
+        g.with(Affine3A::from_scale(v3(k, k, k.sqrt())), |g| headstone(g, 0, 1.12, 1.62));
+    });
+    s.sign(text, Iso::new(at.point(v3(0.0, 1.02 * k, 0.085 * k.sqrt() + 0.002)), at.q), 1.06 * k, 0.62 * k, 0.080 * k);
+    s.say(id, "Read the stone", at.point(v3(0.0, 1.0 * k.min(1.4), 0.1 * k.sqrt())), 0.46 * k.min(1.3), 2.6, lines);
+    at
 }
 
 fn wild(s: &mut Site, _w: &mut World) {

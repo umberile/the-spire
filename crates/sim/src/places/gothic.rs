@@ -140,9 +140,11 @@ fn leaf(g: &mut Geo, at: &[(f32, f32)], w: f32, t: f32) {
         let u = i as f32 / (n - 1) as f32;
         let wide = w * 0.5 * (0.55 + 1.5 * u - 1.75 * u * u).max(0.10);
         let e = [v2(-1.0, 0.1), v2(-0.45, -0.7), v2(0.0, -0.15), v2(0.45, -0.7), v2(1.0, 0.1), v2(0.45, 1.0), v2(0.0, 0.45), v2(-0.45, 1.0)][k];
-        v2(e.x * wide, e.y * t * (1.15 - 0.6 * u))
+        v2(e.y * t * (1.15 - 0.75 * u), -e.x * wide)
     };
-    g.loft(n, Vec3::Y, false, true, 8, path, sec);
+    // Laid out round its width, which never turns, however far the tip curls
+    // over. Laid out round the vertical it would twist where it doubles back.
+    g.loft(n, Vec3::X, false, true, 8, path, sec);
 }
 
 /// A leaf-carved capital from y to y + h, growing from a shaft of radius `r0`

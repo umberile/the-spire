@@ -12,6 +12,7 @@ pub mod laboratory;
 pub mod land;
 pub mod landing;
 pub mod library;
+pub mod nods;
 pub mod props;
 pub mod stacks;
 pub mod tower;

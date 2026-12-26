@@ -180,6 +180,8 @@ Third row. Hats. One umbrella, wet.
 
 Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I was right about the knee. C.V.
 
+On the table. One ring, black, on a saucer. Please do not put it on. He gives advice.
+
 By the brazier. One pair of boots, small, valley mud. Not lost. She took them off at the gate and stood them side by side, and went on in her stockings so as not to mark the floor.
 
 ~Somebody brought her up properly. Leave them where they are. C.V."),
@@ -278,6 +280,55 @@ Eleventh. The Provost, up. Asked him if I had missed one. He said I had not.
 Twentieth. Told to let the engine go cold. Fires drawn, stones off, cork in the horn. If anybody wants it again they can read the floor. It takes all three, and the horn will not listen until it has the other two.
 
 Twenty-first. The needle is on nine and there is a good foot of dial after that. Nobody has ever said what for."),
+    // For people who read a great deal.
+    d("fallen-note", "Inside the lid", Kind::Letter,
+"TO WHOEVER COMES DOWN NEXT
+
+You will be young, and lately insulted, and you will have landed in the tree.
+
+There was a manual in this box. It went to the first of you, in the year of the floods. The second had the sword. The third had the pill, and most of my good advice.
+
+There is a turnip.
+
+The cushion stays. I have only the one.
+
+When you have finished vowing things, go round by the left of the big stone. There is a path up to the road. It has always been there, and not one of you has asked.
+
+~I used to get four or five of these a year at the door, all with the same look on them. C.V."),
+    d("returns", "Returned this week", Kind::Ledger,
+"The Body as a Furnace. Pages stuck together. It wasn't glue.
+
+Nine Breaths for Beginners. There are eight. We would like to hear from whoever is holding the last one.
+
+Thirty Years on the East Bank, and Thirty Years on the West Bank. Same borrower, one after the other. Mud on both.
+
+On Being Struck by Lightning. Brought back by the family.
+
+A Short Way to Live For Ever. Two thousand four hundred and eight pages.
+
+Against Heaven, volumes 1 to 211. Volume 212 is promised for Thursday.
+
+~Every time the boy wins, there turns out to be another sky on top of that one, with ruder people in it. I have had to buy shelves. C.V."),
+    d("reckoning", "A pocket book", Kind::Ledger,
+"Strength, 2.1. Quickness, 2.6. Constitution, 2.2. Spirit, 3.4.
+
+An ordinary porter comes to 1 all round. I measured some.
+
+Ask it before doing anything. It is never wrong, only blunt.
+
+Chance of the pills taking, 71 in the hundred. Chance of anybody counting the dish, 9.
+
+Chance of Dorrit lending me ten marks, 31. If I bring up the business in the baths, 88.
+
+Brought it up.
+
+Slept eleven days on the warm pipe. Left a skin there. Matron was very civil.
+
+Spirit, 3.9.
+
+~Who is \"it\"? C.V.
+
+~It says not to tell you, sir."),
     d("landing-card", "The card on the table", Kind::Letter,
 "THE FIRST LANDING
 

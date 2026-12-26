@@ -5,7 +5,7 @@
 use super::gothic::{self, facing, shade, Tint, Weave};
 use super::stacks::{self, OAK};
 use super::vestibule::{self, part};
-use super::{figures, props};
+use super::{figures, nods, props};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::Rng;
@@ -1030,6 +1030,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     }));
     b.a.signs.push(Sign { text: "TO READERS", pose: Iso::new(board.point(v3(0.0, 0.425, 0.0575)), board.q), w: 0.62, h: 0.10, size: 0.072, ink: [0.12, 0.09, 0.08], sung: false });
     b.interact(Interact::new("readers", "Read the board", Verb::Read("readers"), board.point(v3(0.0, 0.0, 0.07)), 0.55, 2.8));
+    nods::returns(w, b, Iso::yaw(v3(-4.9, 0.0, -1.0), PI + 0.16));
+    nods::slip(b, v3(8.50, 0.7815, -18.75 - 0.43));
     // Blue and gold, out over the galleries.
     for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() {
         for k in 1..N {
