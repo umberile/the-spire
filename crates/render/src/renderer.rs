@@ -1549,8 +1549,8 @@ impl Renderer {
             for vl in &a.veils {
                 fx.push(FxU {
                     a: vl.center.extend(vl.size.x),
-                    b: Vec4::new(vl.density, 0.0, 0.0, vl.seed),
-                    c: Vec4::new(3.0, vl.size.y, vl.size.x / vl.size.y, vl.yaw),
+                    b: Vec4::new(vl.density, vl.round.y, vl.round.z, vl.seed),
+                    c: Vec4::new(3.0, vl.size.y, vl.round.x, vl.yaw),
                 });
             }
             fx[first_fx..].sort_by(|p, q| q.a.truncate().distance_squared(cam.p).total_cmp(&p.a.truncate().distance_squared(cam.p)));

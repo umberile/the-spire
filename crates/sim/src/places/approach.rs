@@ -421,7 +421,9 @@ fn the_front(s: &mut Site) {
         (1750.0, 90.0, v2(1300.0, 190.0), 0.1, 0.8, 0.71),
         (2900.0, -200.0, v2(2100.0, 330.0), 0.0, 0.75, 0.29),
     ] {
-        b.a.veils.push(Veil { center: v3(x, h, 30.0 + h * 0.05), size, yaw, density: d, seed });
+        let r = tower::radius(h - DOOR_Y);
+        let round = v3(mid.z, r, (tower::radius(h - DOOR_Y + 40.0) - r) / 40.0);
+        b.a.veils.push(Veil { center: v3(x, h, 30.0 + h * 0.05), round, size, yaw, density: d, seed });
     }
     b.a.beacons.push(Beacon { flag: "chapel-lit", pos: v3(17.0, 815.0, -12.0), size: 15.0, color: v3(1.0, 0.62, 0.26) * 1.3 });
 }
