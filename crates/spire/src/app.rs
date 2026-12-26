@@ -408,9 +408,8 @@ impl App {
                 l.note(now.clone());
                 self.told = now;
             }
-            // Longer than this is a computer that was put to sleep.
             let ms = (t - before).as_secs_f32() * 1000.0;
-            if self.focused && self.shown && !back && ms < 10_000.0 {
+            if self.focused && self.shown && !back {
                 l.frame(Frame { ms, sim_ms: g.sim_ms, draw_ms: drew, stats: &g.stats, place: g.place() }, || g.whereabouts());
             }
             l.tend();

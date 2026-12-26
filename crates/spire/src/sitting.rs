@@ -25,6 +25,9 @@ fn bin(ms: f32) -> usize {
 /// Seconds of play to a line in the list of how it went.
 const SPAN: f32 = 30.0;
 const MOST: usize = 25;
+/// Milliseconds. Longer than this is a freeze, or a computer that was put to
+/// sleep. It is told, but it would drown everything else in the averages.
+const FROZEN: f32 = 10_000.0;
 
 /// One picture: how long since the one before, and where that time went.
 pub struct Frame<'a> {
@@ -130,6 +133,8 @@ pub struct Sitting {
     second: Sum,
     span: Sum,
     lines: Vec<String>,
+    /// How many freezes, and how long in all.
+    frozen: (u32, f32),
 }
 
 fn clock(s: f32) -> String {
@@ -169,6 +174,7 @@ impl Sitting {
                         second: Sum::default(),
                         span: Sum::default(),
                         lines: vec![],
+                        frozen: (0, 0.0),
                     });
                 }
                 Err(e) => log::info!("no performance log in {}: {e}", dir.display()),
@@ -209,6 +215,12 @@ impl Sitting {
             self.places.push(Place::new(name));
             self.places.len() - 1
         });
+        if f.ms >= FROZEN {
+            self.frozen.0 += 1;
+            self.frozen.1 += f.ms / 1000.0;
+            self.keep(at, &f, &here);
+            return;
+        }
         let p = &mut self.places[i];
         p.all.add(&f);
         p.bins[bin(f.ms)] += 1;
@@ -221,15 +233,7 @@ impl Sitting {
         // A stutter stands out from the frames around it.
         if f.ms > 25.0 && self.usual > 0.0 && f.ms > self.usual * 2.0 {
             p.stutters += 1;
-            let full = self.stutters.len() >= MOST;
-            let least = (0..self.stutters.len()).min_by(|a, b| self.stutters[*a].ms.total_cmp(&self.stutters[*b].ms));
-            if !full || least.is_some_and(|l| self.stutters[l].ms < f.ms) {
-                if let (true, Some(l)) = (full, least) {
-                    self.stutters.remove(l);
-                }
-                let after = self.fresh.join(", ");
-                self.stutters.push(Stutter { at, ms: f.ms, sim: f.sim_ms, draw: f.draw_ms, card: f.stats.gpu_ms.map(|g| g.iter().sum()), after, here: here() });
-            }
+            self.keep(at, &f, &here);
         }
         self.fresh.clear();
         // The first frame somewhere new is held against the old place, and the rest are not.
@@ -256,6 +260,19 @@ impl Sitting {
         }
     }
 
+    /// Put a stutter on the list, if it is among the worst.
+    fn keep(&mut self, at: f32, f: &Frame, here: &impl Fn() -> String) {
+        if self.stutters.len() >= MOST {
+            let least = (0..MOST).min_by(|a, b| self.stutters[*a].ms.total_cmp(&self.stutters[*b].ms)).unwrap_or(0);
+            if self.stutters[least].ms >= f.ms {
+                return;
+            }
+            self.stutters.remove(least);
+        }
+        let after = std::mem::take(&mut self.fresh).join(", ");
+        self.stutters.push(Stutter { at, ms: f.ms, sim: f.sim_ms, draw: f.draw_ms, card: f.stats.gpu_ms.map(|g| g.iter().sum()), after, here: here() });
+    }
+
     fn line(&mut self, at: f32) {
         let s = std::mem::take(&mut self.span);
         if s.n > 0 {
@@ -272,6 +289,9 @@ impl Sitting {
             let late: u32 = play.iter().map(|p| p.late).sum();
             let st: u32 = play.iter().map(|p| p.stutters).sum();
             t += &format!("\nIn play for {}: {:.0} frames a second on average, {:.1}% of frames too slow for 60 a second, {st} stutters.\n", clock(ms / 1000.0), 1000.0 * n as f32 / ms, 100.0 * late as f32 / n as f32);
+        }
+        if self.frozen.0 > 0 {
+            t += &format!("\nFROZE {} TIMES for over {:.0} seconds, {:.0} seconds in all (or the computer slept). Listed under the worst stutters, and left out of everything else.\n", self.frozen.0, FROZEN / 1000.0, self.frozen.1);
         }
         t += "\nPLACE BY PLACE (milliseconds; 16.7 is 60 a second)\n";
         t += "                                                                          |  processor (ms) |        card (ms)         |  most at once\n";
@@ -480,11 +500,24 @@ mod tests {
             s.frame(Frame { ms: 400.0 + i as f32, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
         }
         assert!((s.places[3].at(0.5) - 450.0).abs() < 5.0, "{}", s.places[3].at(0.5));
+        // A freeze is told, and does not spoil the averages.
+        s.just("something large");
+        let before = s.places[3].all.ms;
+        s.frame(Frame { ms: 64_000.0, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
+        assert_eq!((s.places[3].all.ms, s.frozen), (before, (1, 64.0)));
+        // Only the worst are kept, but all of those are.
+        for i in 0..60 {
+            for ms in [10.0, 10.0, 100.0 + i as f32] {
+                s.frame(Frame { ms, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("landing") }, String::new);
+            }
+        }
+        assert_eq!(s.stutters.len(), MOST);
+        assert!(s.stutters.iter().any(|x| x.ms == 64_000.0 && x.after == "something large") && s.stutters.iter().all(|x| x.ms > 130.0), "{:?}", s.stutters.iter().map(|x| x.ms).collect::<Vec<_>>());
         let path = s.path.clone();
         s.end("Left cleanly");
         let t = std::fs::read_to_string(&path).unwrap();
         println!("{t}");
-        for want in ["Card: a test", "Left cleanly after", "approach", "library", "200.0 ms", "1280 x 720"] {
+        for want in ["Card: a test", "Left cleanly after", "approach", "library", "64000.0 ms", "FROZE 1 TIMES", "1280 x 720"] {
             assert!(t.contains(want), "no \"{want}\" in\n{t}");
         }
         assert_eq!(std::fs::read_dir(&beside).unwrap().count(), 1, "something was left lying about");
