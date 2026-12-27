@@ -578,6 +578,8 @@ pub enum When {
     Moves(&'static str),
     /// The flag has been set for this many seconds.
     Since(&'static str, f32),
+    /// The traveller is near this part and facing away from it.
+    Unseen(&'static str),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.
@@ -683,6 +685,9 @@ pub struct Node {
     /// Swing axis, local.
     pub axis: Vec3,
     pub mesh: usize,
+    /// Rings itself this often, in seconds (never, if 0), on this note.
+    pub every: f32,
+    pub note: f32,
 }
 
 /// A mesh repeated many times and never collided with: grass, papers, birds.
@@ -772,6 +777,8 @@ pub struct Area {
     pub spawn: Iso,
     /// Below this, things have fallen out of the world and are brought back.
     pub floor: f32,
+    /// Below this there is nowhere to get back from: whoever lands is put back.
+    pub deep: f32,
     /// Roofless places let rays escape upwards.
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.
@@ -783,6 +790,17 @@ pub struct Area {
     pub probes: Option<(Vec3, Vec3, f32)>,
     /// Coloured windows the sun falls through.
     pub panes: Vec<Pane>,
+    pub steam: Vec<Steam>,
+}
+
+/// Steam off something hot, between one flag and another.
+#[derive(Clone, Debug)]
+pub struct Steam {
+    pub pos: Vec3,
+    /// How wide the thing is.
+    pub size: f32,
+    pub when: &'static str,
+    pub until: &'static str,
 }
 
 /// One flat stretch of leaded glass, however many openings it fills.
@@ -800,7 +818,7 @@ pub struct AreaBuilder {
 
 impl AreaBuilder {
     pub fn new(name: &'static str, title: &'static str) -> Self {
-        AreaBuilder { a: Area { name, title, spawn: Iso::ID, floor: -50.0, ..Default::default() } }
+        AreaBuilder { a: Area { name, title, spawn: Iso::ID, floor: -50.0, deep: f32::MIN, ..Default::default() } }
     }
 
     fn push(&mut self, name: &str, support: Support, solid: bool, m: Mesh) -> &mut Piece {

@@ -385,6 +385,104 @@ The handle gives a quarter of an inch and stops. There is a card on a loop of st
 YOUR ROOM IS BEING MADE UP
 
 ~You are early. Nobody minds."),
+
+    // The Lodging.
+    d("pillow-night", "The card on the pillow", Kind::Letter,
+"Good night.
+
+We have guessed at the pillows. If they are wrong, say so. Out loud is enough.
+
+The soup will stay hot until you want it.
+
+You will be called at twelve minutes past seven."),
+    d("pillow-day", "The card on the pillow", Kind::Letter,
+"Good morning. You slept very well.
+
+You turned over twice, and said a name. We have not written it down.
+
+It is twelve minutes past seven. The door gives on the corridor now, and the rest of the hotel is at the other end of it."),
+    d("house-rules", "House rules", Kind::Letter,
+"Breakfast is served when you wake.
+
+Shoes left outside the door will be cleaned. Shoes not left outside the door will be cleaned.
+
+Guests are asked not to put the furniture back.
+
+There is a waltz on this floor. It is private.
+
+Should you hear a bell, it is for us.
+
+There is no charge. Please do not ask at the desk what is meant by this.
+
+~Departures by arrangement."),
+    d("paper-1", "The Seventh Floor, morning edition", Kind::Letter,
+"GUEST ARRIVES. A guest has come to 712 by way of the hill, and has slept. The bed is understood to have given satisfaction.
+
+WEATHER. Warm, with carpets.
+
+LOST. One brass lamp, from the wall between 717 and 719. The management asks that nobody look for it."),
+    d("paper-2", "The Seventh Floor, late morning", Kind::Letter,
+"GUEST GOES OUT. The guest in 712 went out this morning at twelve minutes past seven, and was seen shortly afterwards passing 712.
+
+LOST. The lamp is still missing. There is a bright patch on the paper where it hung. Two readers write that they have felt a draught there, and one that he has smelled ironing."),
+    d("paper-3", "The Seventh Floor, noon", Kind::Letter,
+"GUEST GOES OUT. The guest in 712 went out again this morning, again at twelve minutes past seven. Boots have been moved to give more room.
+
+SITUATIONS. Maid wanted, seventh floor. The last one went in at the wall and is very happy.
+
+LETTERS. A correspondent points out that the locks up here were made by the same man as the locks downstairs, and come to anybody who will sing at them."),
+    d("paper-4", "The Seventh Floor, afternoon", Kind::Letter,
+"THE LAMP: A LETTER.
+
+Sir,
+
+It is quite plain where the lamp was. I stood in front of the place and sang, and a piece of the wall came open, and I have passed a very pleasant hour among the pillowcases.
+
+I do not see what all the walking is for.
+
+~A resident, 718"),
+    d("staff-notice", "To all floors", Kind::Letter,
+"Beds are to be turned down before the guest is tired.
+
+Soup goes up hot. If the guest has not come yet, it stays hot.
+
+Do not correct a guest about the day.
+
+If a guest asks how long they have been with us, say: as long as you like.
+
+If a guest asks for the way out, say: of course, and bring them some tea.
+
+712 has been ringing since before there was a 712. Whoever is passing, please.
+
+~Smile at the bottom of the stair, not at the top. They can hear you starting."),
+    d("pell-drafts", "A sheet of practice", Kind::Letter,
+"One sentence, copied out nine times, by somebody learning another person's handwriting.
+
+My dear Mother, I am well and very happy, and have been made a present of a coat.
+
+~Too many loops. He does not loop.
+
+My dear Mother, I am well and very happy, and my coat is mended, and I send it to show you.
+
+~Better. Shorter. He is not a boy who writes much.
+
+I am well and very happy. Here is my coat. Your loving Pell Marable.
+
+~That will do. The name is as it stands in the register, and the register is correct. Put sixteen marks in with it. They stop asking after the money. C.V."),
+    d("pell-letter", "Under the pillow", Kind::Letter,
+"Wen,
+
+I've got a cupboard. It's a good one, there's a bed in it. I do the lamps on seven, eight, and as much of nine as there is.
+
+They took my coat to be mended. I said it was only the elbow, and they asked how long I had been worrying about the elbow.
+
+Nobody stops you going home. I go down to the hall with my bag, and they're all so pleased to see me, and somebody's kept me a breakfast. Then it's time for the lamps.
+
+I've taken the one off the wall by the staff door. If you do come, that's how you'll know which bit of wall.
+
+Don't come, though.
+
+~Pell. Two Rs and two Ls. If it's only got one, it isn't me."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

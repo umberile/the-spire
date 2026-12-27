@@ -28,6 +28,8 @@ pub enum Event {
     Lit { area: usize, pos: Vec3 },
     Knock { area: usize, pos: Vec3, mat: Mat, speed: f32 },
     Bell { area: usize, pos: Vec3, note: f32 },
+    /// A small bell, somewhere.
+    Tinkle { area: usize, pos: Vec3, note: f32 },
     Crossed,
     PickedUp,
     PutDown,
@@ -742,6 +744,10 @@ impl Sim {
                 When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
                 When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
                 When::Since(f, t) => self.ages.get(f).is_some_and(|a| *a >= t),
+                When::Unseen(p) => w.part(p).is_some_and(|k| {
+                    let to = self.poses[k].p - self.player.eye();
+                    w.parts[k].area == self.player.area && to.length() < 16.0 && to.normalize_or_zero().dot(self.player.look()) < 0.1
+                }),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {
@@ -785,8 +791,13 @@ impl Sim {
         });
         self.embers = embers;
 
-        // Bells.
-        for s in &mut self.swings {
+        // Bells. Some do not wait to be rung.
+        for (i, s) in self.swings.iter_mut().enumerate() {
+            let n = &self.world.nodes[i];
+            if n.every > 0.0 && n.area == self.player.area && (self.time / n.every as f64).floor() != ((self.time - DT as f64) / n.every as f64).floor() {
+                s.vel += 5.0;
+                self.events.push(Event::Tinkle { area: n.area, pos: n.pose.p, note: n.note });
+            }
             s.vel += (-s.angle * 14.0 - s.vel * 0.55) * DT;
             s.angle += s.vel * DT;
         }
@@ -800,7 +811,8 @@ impl Sim {
             self.firm = Player { vel: Vec3::ZERO, ..*p };
         }
         let upright = p.up().y > 0.999;
-        if p.pos.y < w.areas[p.area].floor || (!upright && self.footing < -4.5) {
+        let sunk = p.grounded && upright && p.pos.y < w.areas[p.area].deep;
+        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) {
             let a = p.area;
             self.player = if self.firm.area == a && self.firm.pos.y > w.areas[a].floor { self.firm } else { Player::new(a, w.areas[a].spawn) };
             self.prev = self.player;

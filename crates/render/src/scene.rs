@@ -296,8 +296,21 @@ impl<'a> Frame<'a> {
             f.fx.push((area, pos + Vec3::Y * size * 0.6, Fx::Glow { size: size * 6.0 + 0.08, color: color * 0.030 * k, floor }));
         }
         for (area, a) in world.areas.iter().enumerate() {
+            for (n, s) in a.steam.iter().enumerate() {
+                if (s.when.is_empty() || sim.flags.contains(s.when)) && (s.until.is_empty() || !sim.flags.contains(s.until)) {
+                    for i in 0..9 {
+                        // Each wisp starts low and close, and thins as it climbs.
+                        let life = (time * 0.32 + i as f32 / 9.0 + n as f32 * 0.37).fract();
+                        let turn = i as f32 * 2.4 + time * 0.35;
+                        let r = s.size * (0.35 + 0.9 * life);
+                        let at = s.pos + Vec3::new(turn.sin() * r * 0.6, s.size * 4.2 * life, (turn * 1.3).cos() * r * 0.5);
+                        let k = (life * 6.0).min(1.0) * (1.0 - life).powi(2);
+                        f.fx.push((area, at, Fx::Glow { size: s.size * (1.3 + 2.2 * life), color: Vec3::new(0.95, 0.90, 0.82) * 0.013 * k, floor: None }));
+                    }
+                }
+            }
             for b in &a.beacons {
-                if sim.flags.contains(b.flag) {
+                if b.flag.is_empty() || sim.flags.contains(b.flag) {
                     let k = 0.85 + 0.15 * (time * 0.9).sin() * (time * 0.37).cos();
                     f.fx.push((area, b.pos, Fx::Glow { size: b.size, color: b.color * k, floor: None }));
                     if b.reach > 0.0 {

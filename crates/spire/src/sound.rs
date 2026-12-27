@@ -67,6 +67,7 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
             (Cue::Knock(surface(*mat)), a)
         }
         Event::Bell { area, pos, note } => (Cue::Bell(*note), hear(sim, *area, *pos, 28.0)),
+        Event::Tinkle { area, pos, note } => (Cue::Chime(*note), hear(sim, *area, *pos, 3.5)),
         Event::Crossed => (Cue::Cross, here(0.6)),
         Event::PickedUp => (Cue::Take, here(1.0)),
         Event::PutDown => (Cue::Put, here(1.0)),

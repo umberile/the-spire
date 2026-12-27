@@ -282,7 +282,7 @@ pub fn door(g: &mut Geo, leaf: (Mat, Tint), frame: (Mat, Tint)) {
 }
 
 /// What the hotel has on its walls.
-const PAPER: Tint = [0.50, 0.36, 0.17];
+pub const PAPER: Tint = [0.50, 0.36, 0.17];
 
 /// The hotel's carpet: red, with a gold lattice. It lies between two corners
 /// at height `y`, or in a round of radius `round` about the middle of them.
@@ -410,7 +410,7 @@ pub fn papered(g: &mut Geo, x0: f32, x1: f32, h: f32, gaps: &[(f32, f32)]) {
     }
     g.mat(Mat::Gilt, shade(props::BRASS, 0.75));
     g.bevel(v3(x0, h - 0.62, 0.0), v3(x1, h - 0.57, 0.030), 0.008);
-    g.mat(Mat::Plaster, [0.80, 0.74, 0.64]);
+    g.mat(Mat::Wax, [0.84, 0.78, 0.68]);
     g.bevel(v3(x0, h - 0.24, 0.0), v3(x1, h - 0.10, 0.10), 0.03);
     g.bevel(v3(x0, h - 0.12, 0.0), v3(x1, h, 0.19), 0.03);
 }
@@ -454,7 +454,7 @@ fn hall(w: &mut World, b: &mut AreaBuilder) {
         }
         carpet(g, v2(-1.56, -long), v2(1.56, 0.0), 0.012, None);
         // Ceiling, crossed by a moulding at every bay.
-        g.mat(Mat::Plaster, [0.78, 0.73, 0.65]);
+        g.mat(Mat::Wax, [0.78, 0.73, 0.65]);
         for k in 0..16 {
             let (a, c) = (-step * k as f32, -step * (k + 1) as f32);
             g.quad(v3(SH, high, a), v3(-SH, high, a), v3(-SH, high, c), v3(SH, high, c));
@@ -965,7 +965,7 @@ fn bedroom(g: &mut Geo) -> Vec3 {
 }
 
 /// A buttoned armchair, facing +z.
-fn armchair(g: &mut Geo) {
+pub fn armchair(g: &mut Geo) {
     let c = [0.20, 0.30, 0.22];
     g.mat(Mat::Leather, c);
     g.bevel(v3(-0.40, 0.16, -0.38), v3(0.40, 0.34, 0.40), 0.05);
@@ -990,7 +990,7 @@ fn armchair(g: &mut Geo) {
 }
 
 /// A suitcase that has come open, and what was in it.
-fn suitcase(g: &mut Geo) {
+pub fn suitcase(g: &mut Geo) {
     let c = [0.42, 0.26, 0.15];
     for (tilt, up) in [(0.0f32, 1.0f32), (-1.9, -1.0)] {
         g.place(v3(0.0, 0.0, -0.20), Quat::from_rotation_x(tilt), |g| g.at(v3(0.0, 0.0, 0.20), |g| {

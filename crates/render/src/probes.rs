@@ -110,7 +110,8 @@ impl Field {
                         let face = h.normal.dot(e.sun_dir);
                         if e.sun != Vec3::ZERO && face > 0.0 && !h.back {
                             let (block, pane) = w.light_ray(h.area, h.pos + h.normal * 0.02, e.sun_dir, 900.0);
-                            if block.is_none() {
+                            // A backdrop is only light, and lets light by.
+                            if block.is_none_or(|b| b.mat == Mat::Glow) {
                                 own += al * e.sun * face / std::f32::consts::PI * if pane { albedo[Mat::Glass as usize] } else { Vec3::ONE };
                             }
                         }

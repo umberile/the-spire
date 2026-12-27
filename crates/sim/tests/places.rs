@@ -602,6 +602,15 @@ const LET_IN: &[(&str, &str)] = &[
     ("manus lectern", "manus primer"),
     ("coat racks", "coats, to the touch"),
     ("brazier behind bars", "bars"),
+    // Panelling is cut round whatever is fixed to the wall.
+    ("wainscot and paper", "bedroom door frame"),
+    ("wainscot and paper", "window"),
+    ("corridor walls", "corridor ceiling"),
+    ("corridor walls", "corridor doors"),
+    ("corridor walls", "corridor lamps"),
+    ("service dado", "service floors"),
+    ("service dado", "service stair"),
+    ("service dado", "baize door frame"),
     // Standing on two shelves at once is what gives these their height.
     ("workbenches", "glassware"),
 ];
