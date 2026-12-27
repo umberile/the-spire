@@ -138,6 +138,11 @@ pub struct Sim {
     pub prev_bodies: Vec<Body>,
     pub wicks: Vec<Wick>,
     pub swings: Vec<Swing>,
+    /// These as they were a tick ago, so that a fast screen can show what lies
+    /// between. Nothing in here reads them, and they are not saved.
+    pub prev_swings: Vec<Swing>,
+    pub prev_watchers: Vec<Watcher>,
+    pub prev_beams: Vec<Beam>,
     pub embers: Vec<Ember>,
     /// What is carried, and the move from the traveller's place to its own.
     pub held: Option<(usize, Iso)>,
@@ -299,6 +304,9 @@ impl Sim {
             bodies,
             wicks,
             swings: vec![Swing::default(); world.nodes.len()],
+            prev_swings: vec![Swing::default(); world.nodes.len()],
+            prev_watchers: world.auditors.iter().map(Watcher::new).collect(),
+            prev_beams: vec![],
             embers: vec![],
             held: None,
             flags: world.known.iter().map(|a| a.flag().to_string()).collect(),
@@ -673,6 +681,9 @@ impl Sim {
         self.time += DT as f64;
         self.prev = self.player;
         self.prev_bodies.copy_from_slice(&self.bodies);
+        self.prev_swings.clone_from(&self.swings);
+        self.prev_watchers.clone_from(&self.watchers);
+        self.prev_beams.clone_from(&self.beams);
 
         self.move_parts();
 

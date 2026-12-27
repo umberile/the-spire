@@ -3,6 +3,7 @@
 use glam::{Quat, Vec2, Vec3};
 use spire_sim::level::*;
 use spire_sim::sim::Sim;
+use spire_sim::watch::Watcher;
 use spire_sim::works::{far_corner, Aim, EARSHOT, SHOWN};
 use spire_sim::world::World;
 
@@ -89,6 +90,12 @@ pub struct Fish {
     pub hi: Vec3,
 }
 
+/// From 0 to 1 without a corner at either end.
+fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
 /// A point on a smooth closed way, `u` in stops from the first.
 fn along(way: &[Vec3], u: f32) -> Vec3 {
     let n = way.len();
@@ -130,6 +137,18 @@ fn swim(s: &Shoal, time: f32, near: Vec3) -> Fish {
         out.fish.push((Iso::new(p, q), size));
     }
     out
+}
+
+/// An Auditor `t` of the way from where it stood a tick ago to where it stands now.
+fn midway(was: &Watcher, now: &Watcher, t: f32) -> Watcher {
+    let mut a = now.clone();
+    // Put somewhere else altogether, it does not glide there.
+    if was.pos.distance(now.pos) < 0.5 {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        a.pos = was.pos.lerp(now.pos, t);
+        (a.yaw, a.turn, a.bow, a.gone) = (mix(was.yaw, now.yaw), mix(was.turn, now.turn), mix(was.bow, now.bow), mix(was.gone, now.gone));
+    }
+    a
 }
 
 fn wobble(t: f32, seed: f32) -> f32 {
@@ -175,9 +194,10 @@ impl<'a> Frame<'a> {
     }
 
     /// The Auditors, and the light behind their eyes; and whoever else is about.
-    fn watchmen(&mut self, sim: &Sim, time: f32) {
+    fn watchmen(&mut self, sim: &Sim, time: f32, t: f32) {
         let done = sim.flags.contains(spire_sim::watch::VOICE);
-        for (k, (d, a)) in self.world.auditors.iter().zip(&sim.watchers).enumerate() {
+        let now = sim.prev_watchers.iter().zip(&sim.watchers).map(|(a, b)| midway(a, b, t));
+        for (k, (d, a)) in self.world.auditors.iter().zip(now).enumerate() {
             // They do not so much walk as arrive.
             let s = a.gone * 2.1;
             let bob = Vec3::Y * (0.022 * (s * 2.0).cos() - 0.022);
@@ -211,6 +231,10 @@ impl<'a> Frame<'a> {
             // The nearer you are the more it is you being looked at.
             let k = 1.0 - ((far / p.near - 0.7) / 0.3).clamp(0.0, 1.0);
             let k = k * k * (3.0 - 2.0 * k);
+            // Nobody can look behind them. Once you are well round she goes back
+            // to her work, before her head would have to whip across.
+            let round = to.x.atan2(to.z).abs() - 1.9;
+            let k = k * (1.0 - smooth(round));
             let (mut yaw, mut tip) = (0.05 * (time * 0.31).sin(), 0.30 + 0.03 * (time * 0.23).sin());
             yaw += (to.x.atan2(to.z).clamp(-1.05, 1.05) - yaw) * k;
             tip += ((-(to.y) / Vec2::new(to.x, to.z).length().max(0.2)).atan().clamp(-0.35, 0.45) - tip) * k;
@@ -311,7 +335,7 @@ impl<'a> Frame<'a> {
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
         f.fade = shut.max(sim.led_away());
-        f.watchmen(sim, time);
+        f.watchmen(sim, time, t);
         f.seen_from(cam);
         for t in world.tolls.iter().filter(|t| sim.flags.contains(t.flag)) {
             // It goes on feeling them, more faintly.
@@ -347,8 +371,8 @@ impl<'a> Frame<'a> {
                 }
             }
         }
-        for (n, s) in world.nodes.iter().zip(&sim.swings) {
-            let q = n.pose.q * Quat::from_axis_angle(n.axis, s.angle);
+        for (n, (a, b)) in world.nodes.iter().zip(sim.prev_swings.iter().zip(&sim.swings)) {
+            let q = n.pose.q * Quat::from_axis_angle(n.axis, a.angle + (b.angle - a.angle) * t);
             f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None });
         }
         for (area, a) in world.areas.iter().enumerate() {
@@ -378,6 +402,8 @@ impl<'a> Frame<'a> {
                     // Flames stand along the edge of the hole.
                     let mut heart = Vec3::ZERO;
                     let mut n = 0.0;
+                    // Its light comes up with the fire, and goes with the last of it.
+                    let caught = smooth(m.x * 10.0);
                     for i in 0..26 {
                         let a = i as f32 * 2.399 + (time * 1.7 + i as f32).sin() * 0.05;
                         let q = m.at + Vec2::from_angle(a) * (r + 0.05);
@@ -386,12 +412,14 @@ impl<'a> Frame<'a> {
                             let size = 0.22 + 0.16 * (i as f32 * 1.37).fract();
                             f.fx.push((p.area, at, Fx::Flame { size, big: 1.0, seed: i as f32 * 0.73, bright: 0.9 }));
                             f.fx.push((p.area, at, Fx::Glow { size: size * 4.0, color: Vec3::new(1.0, 0.42, 0.12) * 0.05, floor: None }));
-                            heart += at;
-                            n += 1.0;
+                            // Each counts for less as it runs out of cloth.
+                            let left = ((half - q.abs()).min_element() / 0.25).min(1.0);
+                            heart += at * left;
+                            n += left;
                         }
                     }
                     if n > 0.0 {
-                        let c = Vec3::new(1.0, 0.46, 0.15) * (3.0 + n * 0.45);
+                        let c = Vec3::new(1.0, 0.46, 0.15) * ((n / 3.0).min(1.0) * 3.0 + n * 0.45) * caught;
                         f.lights.push(DynLight { area: p.area, pos: heart / n + iso.dir(Vec3::Z) * 0.45, color: c * wobble(time, 3.1), steady: Vec3::ZERO, radius: 15.0, shadow: false, shade: false });
                     }
                 }
@@ -448,10 +476,17 @@ impl<'a> Frame<'a> {
                 }
             }
         }
-        for b in &sim.beams {
-            f.fx.push((b.area, b.a, Fx::Beam { to: b.b, width: 0.16, color: Vec3::new(1.0, 0.80, 0.48) * 0.55 }));
-            f.fx.push((b.area, b.b, Fx::Glow { size: 0.55, color: Vec3::new(1.0, 0.76, 0.42) * 0.30, floor: None }));
-            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 1.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false, shade: false });
+        let same = sim.beams.len() == sim.prev_beams.len();
+        for (i, b) in sim.beams.iter().enumerate() {
+            let mut b = *b;
+            if let Some(was) = sim.prev_beams.get(i).filter(|w| same && w.area == b.area && w.a.distance(b.a) < 0.5) {
+                (b.a, b.b) = (was.a.lerp(b.a, t), was.b.lerp(b.b, t));
+            }
+            // These rooms are dim and eyes wide open in them: more than this is a white bar.
+            f.fx.push((b.area, b.a, Fx::Beam { to: b.b, width: 0.16, color: Vec3::new(1.0, 0.80, 0.48) * 0.17 }));
+            f.fx.push((b.area, b.b, Fx::Glow { size: 0.55, color: Vec3::new(1.0, 0.76, 0.42) * 0.10, floor: None }));
+            // What it adds of its own beside a polished mirror has to be small, or the mirror burns.
+            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 0.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false, shade: false });
         }
         if let Some(l) = &sim.wisp {
             // Between ticks it goes on the way it was going.
@@ -534,9 +569,10 @@ impl<'a> Frame<'a> {
             f.fx.push((area, b, Fx::Glow { size: 1.5, color: c * 0.35 * k, floor: None }));
         }
         for e in &sim.embers {
-            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false, shade: false });
-            f.fx.push((e.area, e.pos, Fx::Ember { size: 0.05 }));
-            f.fx.push((e.area, e.pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12, floor: None }));
+            let pos = e.pos - e.vel * (1.0 - t) / 60.0;
+            f.lights.push(DynLight { area: e.area, pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false, shade: false });
+            f.fx.push((e.area, pos, Fx::Ember { size: 0.05 }));
+            f.fx.push((e.area, pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12, floor: None }));
         }
         f
     }

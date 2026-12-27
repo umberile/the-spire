@@ -15,7 +15,7 @@ fn full(i: u32) -> vec2f { return vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 
     // The sea of cloud brings its own haze.
     if (V.heaven.z > 0.5 && d.y < -0.002) { return vec4f(c, 0.0); }
     let a = air(V.cam.xyz, d, far, c);
-    return vec4f(a.add + beams(d, 1e6, i.clip.xy, V.screen.z), 0.0);
+    return vec4f(a.add + beams_calm(d, 1e6, i.clip.xy, V.screen.z), 0.0);
 }
 
 // Doorway shapes, written to the stencil. The depth of what is beyond is left

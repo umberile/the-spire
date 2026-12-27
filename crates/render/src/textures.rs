@@ -63,7 +63,7 @@ pub fn prelude() -> String {
         Mat::Wood | Mat::Tile | Mat::Plaster => 0.55,
         _ => 1.0,
     });
-    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("WAX", Mat::Wax), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade)] {
+    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("WAX", Mat::Wax), ("PLASTER", Mat::Plaster), ("RUBBLE", Mat::Rubble), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade)] {
         s += &format!("const {n} = {}u;\n", m as u32);
     }
     s

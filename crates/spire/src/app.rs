@@ -221,8 +221,13 @@ impl App {
         self.screen = None;
         let t = Instant::now();
         match screen(&w, Quality::level(self.game.set.quality.into()), self.game.set.vsync) {
-            Ok(s) => {
+            Ok(mut s) => {
                 log::info!("drawing ready in {:.2} s", t.elapsed().as_secs_f32());
+                // A card that shares the processor's memory begins at Medium, until somebody says otherwise.
+                if s.r.gpu.info.device_type == wgpu::DeviceType::IntegratedGpu && self.game.set.quality > 1 && !self.game.store.dir.join("settings.json").exists() {
+                    self.game.set.quality = 1;
+                    s.r.set_quality(Quality::level(1));
+                }
                 let i = &s.r.gpu.info;
                 self.game.about = format!("{}, {:?}, {} {}", i.name, i.backend, i.driver, i.driver_info);
                 self.screen = Some(s);
