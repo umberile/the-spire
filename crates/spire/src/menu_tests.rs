@@ -591,3 +591,20 @@ fn large_text_is_large_on_the_controls_page() {
     assert!(large > usual * 1.2, "{large} is hardly larger than {usual}");
     done(g);
 }
+
+/// "Go back" from a question is a way back to the line that was lit, not to the
+/// first one, from where a careless Up and Enter leaves the game.
+#[test]
+fn going_back_from_a_question_is_going_back() {
+    let mut ui = Ui::new();
+    let mut g = lab("question", &mut ui);
+    g.save(false);
+    key(&mut g, K::Escape);
+    click(&mut g, &mut ui, "Save and return to the title");
+    settle(&mut g);
+    click(&mut g, &mut ui, "The test room");
+    assert!(matches!(g.pages.last(), Some(Page::Ask { .. })), "{:?}", g.pages);
+    click(&mut g, &mut ui, "Go back");
+    assert_eq!(g.rows()[g.sel].0, "The test room");
+    done(g);
+}

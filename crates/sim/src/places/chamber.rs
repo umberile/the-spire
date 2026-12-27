@@ -735,6 +735,9 @@ pub fn pen(g: &mut Geo, y: f32) {
                 }
             }
             if k == 0 {
+                // A foot fits between the floor and the rim of the car.
+                g.mat(Mat::Iron, BLACK);
+                g.bevel(v3(-gap, -0.06, CAGE + 0.12), v3(gap, 0.004, e), 0.004);
                 for s in [-1.0f32, 1.0] {
                     g.mat(Mat::Gilt, brass);
                     g.at(v3(s * gap, 0.0, e), |g| g.lathe(&[v2(0.07, 0.13), v2(0.05, 0.18), v2(0.035, 0.30), v2(0.035, 1.40), v2(0.060, 1.45), v2(0.030, 1.50), v2(0.065, 1.57), v2(0.065, 1.63), v2(0.0, 1.69)], 14));

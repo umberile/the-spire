@@ -51,6 +51,9 @@ pub struct Player {
     pub vel: Vec3,
     pub grounded: bool,
     pub crouch: f32,
+    /// How fast the knees are bending.
+    #[serde(default)]
+    pub crouch_v: f32,
     /// Eye height still to be caught up after a step, and how fast it is coming.
     pub ease: f32,
     #[serde(default)]
@@ -102,6 +105,7 @@ impl Player {
             vel: Vec3::ZERO,
             grounded: true,
             crouch: 0.0,
+            crouch_v: 0.0,
             ease: 0.0,
             ease_v: 0.0,
             sway: Quat::IDENTITY,
@@ -128,18 +132,31 @@ impl Player {
     pub fn height(&self) -> f32 {
         STAND + (CROUCH - STAND) * self.crouch
     }
-    /// How far the eyes are above the feet. Knees start and stop bending
-    /// gently, though the body is as low as `crouch` says it is.
+    /// How far the eyes are above the feet.
     pub fn eye_height(&self) -> f32 {
-        let c = self.crouch;
-        STAND + (CROUCH - STAND) * (c * c * (3.0 - 2.0 * c)) - 0.14 + self.ease
+        self.height() - 0.14 + self.ease
+    }
+    /// Bend the knees or straighten them: starting and stopping gently, and just
+    /// as gently if the traveller thinks better of it half-way.
+    fn bend(&mut self, want: f32, dt: f32) {
+        const PUSH: f32 = 100.0;
+        let far = want - self.crouch;
+        // As fast as can still be stopped in time.
+        let v = far.signum() * ((2.0 * PUSH * far.abs() + (0.5 * PUSH * dt).powi(2)).sqrt() - 0.5 * PUSH * dt);
+        self.crouch_v += (v - self.crouch_v).clamp(-PUSH * dt, PUSH * dt);
+        let to = self.crouch + self.crouch_v * dt;
+        let there = (want - to) * far <= 1e-6 && self.crouch_v * far >= 0.0;
+        self.crouch = if there { want } else { to.clamp(0.0, 1.0) };
+        if there || self.crouch != to {
+            self.crouch_v = 0.0;
+        }
     }
     pub fn eye(&self) -> Vec3 {
         self.pos + self.up() * self.eye_height()
     }
     /// All of it numbers, and a frame that is a turn and nothing else.
     pub fn sound(&self) -> bool {
-        let v = [self.yaw, self.pitch, self.crouch, self.ease, self.ease_v, self.tip, self.turn, self.stride];
+        let v = [self.yaw, self.pitch, self.crouch, self.crouch_v, self.ease, self.ease_v, self.tip, self.turn, self.stride];
         self.pos.is_finite() && self.vel.is_finite() && self.lag.is_finite() && self.frame.is_normalized() && self.sway.is_normalized() && v.iter().all(|x| x.is_finite())
     }
 
@@ -232,14 +249,16 @@ impl Player {
 
         // Crouch, and only stand again when there is room.
         let want = if inp.crouch { 1.0 } else { 0.0 };
-        if want < self.crouch {
+        if want < self.crouch || self.crouch_v < 0.0 {
             let top = self.pos + up * (self.height() - RADIUS);
             let need = (STAND - self.height()).max(0.0) + 0.02;
             if sweep_ball(&tris, top, up, need, RADIUS * 0.9).is_none() {
-                self.crouch = (self.crouch - dt * 5.5).max(0.0);
+                self.bend(want, dt);
+            } else {
+                self.crouch_v = 0.0;
             }
         } else {
-            self.crouch = (self.crouch + dt * 5.5).min(want);
+            self.bend(want, dt);
         }
 
         // Wanted velocity along the floor.

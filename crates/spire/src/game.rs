@@ -134,6 +134,8 @@ pub struct Game {
     pub playing: bool,
     pub pages: Vec<Page>,
     pub sel: usize,
+    /// The line that was lit when a question was put.
+    asked: usize,
     /// The first line shown of a list too long for the screen, how many are shown,
     /// and whether to move it so that the chosen line can be seen.
     pub top: usize,
@@ -261,6 +263,7 @@ impl Game {
             playing: false,
             pages: vec![Page::Title],
             sel: 0,
+            asked: 0,
             top: 0,
             shown: usize::MAX,
             follow: false,
@@ -505,6 +508,9 @@ impl Game {
 
     fn open(&mut self, p: Page) {
         let journal = matches!(p, Page::Journal);
+        if matches!(p, Page::Ask { .. }) {
+            self.asked = self.sel;
+        }
         self.pages.push(p);
         self.sel = 0;
         if journal {
@@ -537,6 +543,9 @@ impl Game {
             _ => None,
         };
         self.sel = by.and_then(|a| self.rows().iter().position(|r| r.1 == a)).unwrap_or(0);
+        if matches!(gone, Some(Page::Ask { .. })) {
+            self.sel = self.asked.min(self.rows().len().saturating_sub(1));
+        }
         self.follow = true;
         self.hot.clear();
         self.settle_keys();

@@ -99,6 +99,16 @@ fn crouching() {
         let low = spire_sim::player::STAND - spire_sim::player::CROUCH;
         assert!((hi - b.sim.player.eye().y - if down { low } else { 0.0 }).abs() < 0.01);
     }
+    // Nor do they turn round all at once when the key is only tapped.
+    for held in [1, 2, 4, 5, 7, 10] {
+        last = 0.0;
+        for i in 0..40 {
+            let d = rise(&mut b, Input { crouch: i < held, ..Default::default() });
+            assert!((d - last).abs() < 0.03, "held for {held}: from {last:.3} to {d:.3} m a tick");
+            last = d;
+        }
+        assert!((hi - b.sim.player.eye().y).abs() < 0.001 && b.sim.player.crouch == 0.0, "held for {held}: {}", b.sim.player.crouch);
+    }
 }
 
 /// Which way the camera is turned.

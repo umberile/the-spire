@@ -199,6 +199,66 @@ pub fn build() -> AreaBuilder {
             g.bevel(v3(-x, 0.175, z - 0.097), v3(x * 0.97, 0.205, z + 0.097), 0.006);
         }
     }));
+    // Where the hull and the posts stand in it, the sea has their dark in it.
+    let gloom = b.ghost("water in the shade", Support::Floats, |g| {
+        g.mat(Mat::Glow, [1.0; 3]);
+        let line = |g: &mut Geo, edge: &[(Vec3, Vec3)]| {
+            // Dark at the edge and nothing by the end of it.
+            const FADE: [(f32, u8); 4] = [(0.0, 80), (0.30, 125), (0.65, 205), (1.0, 255)];
+            for (y, k) in FADE.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>() {
+                for e in edge.windows(2) {
+                    let p = |e: &(Vec3, Vec3), t: f32| { let q = e.0 + e.1 * t; v3(q.x, WATER + 0.004, q.z) };
+                    let from = g.mesh.verts.len();
+                    g.quad(p(&e[0], y.0), p(&e[1], y.0), p(&e[1], k.0), p(&e[0], k.0));
+                    for v in &mut g.mesh.verts[from..] {
+                        let q = v3(v.pos[0], 0.0, v.pos[2]);
+                        let near = [&e[0], &e[1]].iter().map(|e| v3(p(e, y.0).x, 0.0, p(e, y.0).z).distance(q)).fold(f32::MAX, f32::min);
+                        let c = if near < 1e-3 { y.1 } else { k.1 };
+                        v.color[..3].fill(c);
+                    }
+                }
+            }
+        };
+        let q = Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03);
+        // Round the hull once, down one side and back up the other.
+        let mut rim: Vec<Vec3> = vec![];
+        for (s, back) in [(1.0f32, false), (-1.0, true)] {
+            for k in 1..40 {
+                let t = if back { 40 - k } else { k } as f32 / 40.0;
+                let skin = |v: f32| at + q * hull_at(4.4, 4.4 * 0.17, 4.4 * 0.13, t, v, s).0;
+                if let Some(v) = (0..=100).map(|v| v as f32 / 100.0).find(|v| skin(*v).y > WATER) {
+                    if v > 0.0 { rim.push(skin(v)) }
+                }
+            }
+        }
+        rim.push(rim[0]);
+        let mid = v3(at.x, 0.0, at.z);
+        let n = rim.len() - 1;
+        let edge: Vec<(Vec3, Vec3)> = (0..=n).map(|i| {
+            let (a, p, c) = (rim[(i + n - 1) % n], rim[i], rim[(i + 1) % n]);
+            let out = (c - a).with_y(0.0).cross(Vec3::Y).normalize_or(Vec3::X);
+            (p, if out.dot(p.with_y(0.0) - mid) < 0.0 { -out } else { out } * 0.34)
+        }).collect();
+        line(g, &edge);
+        for x in [-1.05f32, 1.05] {
+            for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
+                let ring: Vec<(Vec3, Vec3)> = (0..=14).map(|i| { let (s, c) = (TAU * i as f32 / 14.0).sin_cos(); (v3(x + 0.085 * c, 0.0, z + 0.085 * s), v3(c, 0.0, s) * 0.15) }).collect();
+                line(g, &ring);
+            }
+        }
+        // The right way up, whichever way round it was gone.
+        for t in g.mesh.idx.chunks_exact_mut(3) {
+            let p = |i: u32| Vec3::from(g.mesh.verts[i as usize].pos);
+            if (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).y < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        for v in &mut g.mesh.verts {
+            v.mat |= OVERHEAD;
+            v.normal = pack_n(Vec3::Y, 0.0);
+        }
+    });
+    gloom.shadowless = true;
     b.solid("painter", Support::Hangs, |g| {
         g.mat(Mat::Bark, [0.46, 0.38, 0.26]);
         let (a, c) = (v3(1.05, stage + 0.55, z1 + 2.72), at + v3(-0.02, 0.62, 2.0));

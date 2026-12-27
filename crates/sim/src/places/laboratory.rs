@@ -590,7 +590,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     b.solid("laboratory sconces", Support::Fixed, |g| {
         for (p, n) in [
             (v3(1.75, 2.35, -0.02), Vec3::NEG_Z), (v3(X1 - 0.02, GY + 2.0, -1.2), Vec3::NEG_X), (v3(X1 - 0.02, 4.4, -7.0), Vec3::NEG_X), (v3(8.35, 2.3, -DEEP + 0.02), Vec3::Z), (v3(-0.45, 2.3, -DEEP + 0.02), Vec3::Z),
-            (v3(SIDE - 0.32, 3.05, -6.6), Vec3::NEG_X), (v3(X0 + 0.02, 2.3, -6.15), Vec3::X), (v3(5.75, GY + 2.0, -0.02), Vec3::NEG_Z),
+            (v3(SIDE - 0.32, 3.40, -6.6), Vec3::NEG_X), (v3(X0 + 0.02, 2.3, -6.15), Vec3::X), (v3(5.75, GY + 2.0, -0.02), Vec3::NEG_Z),
         ] {
             let at = facing(p, n);
             g.place(at.p, at.q, |g| lit.push(at.point(stacks::sconce(g))));

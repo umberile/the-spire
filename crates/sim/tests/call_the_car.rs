@@ -2,9 +2,10 @@
 //! sing one: in front of its own shut gate, below and above.
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
+use spire_sim::glam::Vec2;
 use spire_sim::level::{Art, Iso};
 use spire_sim::places::{self, chamber::TOP};
-use spire_sim::player::Player;
+use spire_sim::player::{Input, Player};
 use spire_sim::sim::Sim;
 use std::sync::Arc;
 
@@ -46,4 +47,36 @@ fn the_car_hears_you_from_its_gate() {
     b.look_at(v3(0.0, TOP + 1.4, -12.0)).unwrap();
     b.sing().unwrap();
     assert!(b.flag("ascend"), "it did not hear at the top, from {}", b.place());
+}
+
+/// Walking in at the top, at any pace and from either side, nobody's foot goes
+/// down between the landing and the car.
+#[test]
+fn the_step_into_the_car_is_whole() {
+    let w = Arc::new(places::by_name("chamber").unwrap());
+    let car = w.part("car-3").unwrap();
+    let top = w.areas.iter().position(|a| a.name == "landing").unwrap();
+    let mut b = Bot::new(Sim::new(w.clone()));
+    b.sim.flags.insert("ascend".into());
+    // It goes up by itself, and the gates draw back.
+    b.wait(80.0);
+    assert_eq!(b.sim.parts[car].x, 1.0, "the car is not there");
+    for x in [-0.4f32, 0.0, 0.3] {
+        for from in [-8.6f32, -8.9, -9.13, -9.4] {
+            for sprint in [false, true] {
+                b.sim.player = Player::new(top, Iso::yaw(v3(x, TOP + 0.02, from), 0.0));
+                b.sim.prev = b.sim.player;
+                b.wait(0.3);
+                for _ in 0..180 {
+                    b.tick(Input { mv: Vec2::Y, sprint, ..Default::default() });
+                    let p = b.sim.player.pos;
+                    assert!(p.y > TOP - 0.06, "from {x}, {from}, running {sprint}: {}", b.place());
+                    if p.z < -11.6 {
+                        break;
+                    }
+                }
+                assert!(b.sim.player.pos.z < -11.4, "stuck on the way in from {x}, {from}, running {sprint}: {}", b.place());
+            }
+        }
+    }
 }
