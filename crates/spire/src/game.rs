@@ -2,7 +2,7 @@
 //! them. It knows nothing about windows, so tests can press its keys.
 
 use crate::sound;
-use crate::store::{Display, Found, Settings, Store};
+use crate::store::{Display, Found, Settings, Store, PALEST};
 use glam::{Vec2, Vec3};
 use spire_audio::{At, Cue, Msg};
 use spire_render::scene::{Camera, Frame};
@@ -39,8 +39,11 @@ pub enum Act {
     Journal,
     Open(&'static str),
     Save,
+    /// Back to the last save, but ask first if there is something to lose.
     LoadLast,
-    Older,
+    LoadLastAnyway,
+    /// Use the copy from the save before, of the world named.
+    Older(&'static str),
     ToTitle,
     Quit,
     Back,
@@ -89,12 +92,37 @@ pub struct Line {
     pub age: f32,
     /// Spoken long ago, or only thought.
     pub old: bool,
+    /// Said because E was pressed. What E does next waits a moment, so that a
+    /// second press does not cut it short.
+    pub answer: bool,
 }
 
 impl Line {
     fn new(text: &str, left: f32) -> Line {
-        Line { text: text.into(), left, age: 0.0, old: false }
+        Line { text: text.into(), left, age: 0.0, old: false, answer: false }
     }
+}
+
+/// What a discipline's buttons do.
+pub fn how(a: Art) -> &'static [(&'static str, &'static str)] {
+    match a {
+        Art::Ignis => &[("Left", "loose an ember"), ("Right", "call a light, send it, call it back")],
+        Art::Manus => &[("Left", "take hold, and let go"), ("Right", "push"), ("Wheel", "nearer and farther")],
+        Art::Vox => &[("Left", "sing"), ("Right", "ask what things answer to")],
+        Art::Gravitas => &[("Left", "make the slate you are looking at your floor"), ("Right", "back to the ordinary down")],
+    }
+}
+
+/// The same as a line at the foot of the screen, and how to change to another
+/// once there is another.
+fn lesson(a: Art, s: &Sim) -> String {
+    let uses: Vec<String> = how(a).iter().map(|(b, what)| if *b == "Wheel" { format!("{b}: {what}") } else { format!("{b} button: {what}") }).collect();
+    let keys: Vec<&str> = Art::ALL.into_iter().filter(|a| s.knows(*a)).map(|a| ["1", "2", "3", "4"][a as usize]).collect();
+    let mut t = uses.join(".  ");
+    if keys.len() > 1 {
+        t += &format!("\n{} or Q: change discipline", keys.join(", "));
+    }
+    t
 }
 
 type Loader = (&'static str, Receiver<Arc<World>>);
@@ -106,6 +134,13 @@ pub struct Game {
     pub playing: bool,
     pub pages: Vec<Page>,
     pub sel: usize,
+    /// The first line shown of a list too long for the screen, how many are shown,
+    /// and whether to move it so that the chosen line can be seen.
+    pub top: usize,
+    pub shown: usize,
+    pub follow: bool,
+    /// A spot next to the page where the pointer is on no line of it.
+    pub beside: Vec2,
     pub wants: Vec<Want>,
     pub sounds: Vec<Msg>,
     pub lines: VecDeque<Line>,
@@ -152,6 +187,16 @@ pub struct Game {
     told: f32,
     clock: f32,
     taught: u32,
+    /// Which disciplines have said what their buttons do, this sitting.
+    told: [bool; 4],
+    /// Keys are where they are on a French keyboard, which prints other letters on some.
+    azerty: bool,
+    /// How long a mouse button has been held on a page.
+    leant: f32,
+    /// Field of view of the picture behind the title, in radians.
+    view: f32,
+    /// The surfaces on the card are the small ones, for a machine set to Low.
+    pub coarse: bool,
     from: Vec3,
     been: HashSet<usize>,
     ending: Option<f32>,
@@ -162,15 +207,39 @@ pub const HOME: &str = "approach";
 /// How quickly knees give and straighten, per second.
 const KNEES: f32 = 14.0;
 const LAB: &str = "lab";
+/// 50 degrees up and down.
+const TITLE_VIEW: f32 = 0.872_664_6;
 
 fn ask(title: &str, text: String, rows: &[(&str, Act)]) -> Page {
     Page::Ask { title: title.into(), text, rows: rows.iter().map(|(a, b)| (a.to_string(), b.clone())).collect() }
+}
+
+#[cfg(not(test))]
+fn build(name: &str) -> Option<Arc<World>> {
+    places::by_name(name).map(Arc::new)
+}
+/// The tower is a gigabyte, and a dozen tests at once would each build their own.
+#[cfg(test)]
+fn build(name: &str) -> Option<Arc<World>> {
+    static BUILT: std::sync::Mutex<Vec<Arc<World>>> = std::sync::Mutex::new(vec![]);
+    let mut all = BUILT.lock().unwrap();
+    if let Some(w) = all.iter().find(|w| w.name == name) {
+        return Some(w.clone());
+    }
+    all.push(Arc::new(places::by_name(name)?));
+    all.last().cloned()
+}
+
+fn lettered(s: &str, azerty: bool) -> String {
+    const PAIRS: [(&str, &str); 3] = [("W A S D", "Z Q S D"), (" or Q:", " or A:"), ("Q or wheel", "A or wheel")];
+    PAIRS.iter().fold(s.to_string(), |s, (us, fr)| if azerty { s.replace(us, fr) } else { s.replace(fr, us) })
 }
 
 impl Game {
     pub fn new(store: Store) -> Game {
         let (set, trouble) = match store.settings() {
             Found::Good(s) => (s, None),
+            Found::Older(s) => (s, None),
             Found::Nothing => (Settings::default(), None),
             Found::Damaged { why, .. } => {
                 log::warn!("settings unreadable: {why}");
@@ -184,6 +253,10 @@ impl Game {
             playing: false,
             pages: vec![Page::Title],
             sel: 0,
+            top: 0,
+            shown: usize::MAX,
+            follow: false,
+            beside: Vec2::ZERO,
             wants: vec![],
             sounds: vec![],
             lines: VecDeque::new(),
@@ -219,11 +292,17 @@ impl Game {
             told: 1e3,
             clock: 0.0,
             taught: 0,
+            told: [false; 4],
+            azerty: false,
+            leant: 0.0,
+            view: TITLE_VIEW,
+            coarse: false,
             from: Vec3::ZERO,
             been: HashSet::new(),
             ending: None,
             settings_dirty: false,
         };
+        g.coarse = g.set.quality == 0;
         g.pages.extend(trouble);
         g.fetch(HOME);
         g
@@ -239,9 +318,9 @@ impl Game {
         let (tx, rx) = channel();
         let go = move || {
             let t = std::time::Instant::now();
-            if let Some(w) = places::by_name(name) {
+            if let Some(w) = build(name) {
                 log::info!("built {name} in {:.2} s", t.elapsed().as_secs_f32());
-                let _ = tx.send(Arc::new(w));
+                let _ = tx.send(w);
             }
         };
         if let Err(e) = std::thread::Builder::new().name(format!("build {name}")).stack_size(16 << 20).spawn(go) {
@@ -314,6 +393,10 @@ impl Game {
                 self.fade = 1.0;
                 (self.acc, self.look, self.bob, self.dip) = (0.0, Vec2::ZERO, 0.0, [0.0; 3]);
                 self.settle_keys();
+                // Whoever comes back next day has forgotten the buttons.
+                if let Some(a) = self.sim.as_ref().and_then(|s| s.chosen).filter(|_| !fresh) {
+                    self.remind(a);
+                }
             }
             Err(why) => {
                 log::error!("save refused: {why}");
@@ -326,6 +409,13 @@ impl Game {
         // Places on the way to somewhere else have no name.
         if !s.is_empty() {
             self.card = Some(Line::new(s, 5.5));
+        }
+    }
+
+    fn remind(&mut self, a: Art) {
+        if let (Some(s), false) = (&self.sim, self.told[a as usize]) {
+            self.hint = Some(Line::new(&self.lettered(&lesson(a, s)), 9.0));
+            self.told[a as usize] = true;
         }
     }
 
@@ -364,6 +454,11 @@ impl Game {
         match self.store.load(world) {
             Found::Good(s) => self.go(world, Start::Load(Box::new(s))),
             Found::Nothing => self.go(world, Start::New),
+            Found::Older(_) => self.open(ask(
+                "Continue",
+                "Your last save could not be read, and has been put aside. The save before it is in good order.".into(),
+                &[("Use the save before it", Act::Older(world)), ("Go back", Act::Back)],
+            )),
             Found::Damaged { why, moved, older } => {
                 log::error!("damaged save: {why}");
                 let kept = match moved.as_ref().and_then(|p| p.file_name()) {
@@ -372,7 +467,7 @@ impl Game {
                 };
                 let text = format!("Your saved game is damaged and could not be read. {kept}");
                 let page = if older.is_some() {
-                    ask("Continue", format!("{text}\n\nThe save before it is in good order."), &[("Use the save before it", Act::Older), ("Go back", Act::Back)])
+                    ask("Continue", format!("{text}\n\nThe save before it is in good order."), &[("Use the save before it", Act::Older(world)), ("Go back", Act::Back)])
                 } else {
                     ask("Continue", text, &[("Go back", Act::Back)])
                 };
@@ -394,23 +489,40 @@ impl Game {
     // ---- Pages ----
 
     fn open(&mut self, p: Page) {
+        let journal = matches!(p, Page::Journal);
         self.pages.push(p);
         self.sel = 0;
+        if journal {
+            // The newest paper is the one most likely wanted, and it is the last.
+            self.sel = self.rows().len().saturating_sub(2);
+            (self.top, self.follow) = (0, true);
+        }
         self.hot.clear();
     }
 
-    fn close(&mut self) {
-        if self.pages.len() > 1 || self.playing {
-            if matches!(self.pages.last(), Some(Page::Settings)) && self.settings_dirty {
-                self.settings_dirty = false;
-                if let Err(e) = self.store.keep_settings(&self.set) {
-                    log::error!("settings not kept: {e}");
-                    self.toast("The settings could not be saved. The log says why.");
-                }
+    /// Write the settings down if they have changed.
+    pub fn keep_settings(&mut self) {
+        if std::mem::take(&mut self.settings_dirty) {
+            if let Err(e) = self.store.keep_settings(&self.set) {
+                log::error!("settings not kept: {e}");
+                self.toast("The settings could not be saved. The log says why.");
             }
-            self.pages.pop();
         }
-        self.sel = 0;
+    }
+
+    fn close(&mut self) {
+        self.keep_settings();
+        let gone = if self.pages.len() > 1 || self.playing { self.pages.pop() } else { None };
+        // Back on the line that opened it.
+        let by = match gone {
+            Some(Page::Reader { doc, .. }) => Some(Act::Open(doc)),
+            Some(Page::Settings) => Some(Act::Settings),
+            Some(Page::Controls) => Some(Act::Controls),
+            Some(Page::Journal) => Some(Act::Journal),
+            _ => None,
+        };
+        self.sel = by.and_then(|a| self.rows().iter().position(|r| r.1 == a)).unwrap_or(0);
+        self.follow = true;
         self.hot.clear();
         self.settle_keys();
     }
@@ -437,7 +549,7 @@ impl Game {
                 if self.store.has_save(HOME) {
                     v.push(("Continue".to_string(), Act::Continue));
                 }
-                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("The test room", Act::TestRoom), ("Settings", Act::Settings), ("Controls", Act::Controls), ("Leave", Act::Quit)]));
+                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), ("The test room", Act::TestRoom), ("Leave", Act::Quit)]));
                 v
             }
             Some(Page::Pause) => r(&[
@@ -509,23 +621,38 @@ impl Game {
             3 => s.quality = turn(s.quality as usize, 3) as u8,
             4 => s.fov = slide(s.fov, 5.0, 65.0, 115.0),
             5 => s.bob = slide(s.bob, 0.1, 0.0, 1.0),
-            6 => s.mouse = slide(s.mouse, 0.05, 0.1, 4.0),
+            6 => {
+                // Finer where a small change is felt more.
+                let v = s.mouse + d as f32 * 0.01;
+                s.mouse = slide(s.mouse, if v < 1.0 { 0.05 } else if v < 2.0 { 0.1 } else { 0.25 }, 0.1, 4.0);
+            }
             7 => s.invert = !s.invert,
             8 => s.volume = slide(s.volume, 0.05, 0.0, 1.0),
             9 => s.text = slide(s.text, 0.1, 0.8, 1.6),
-            10 => s.plates = slide(s.plates, 0.05, 0.3, 1.0),
+            10 => s.plates = slide(s.plates, 0.05, PALEST, 1.0),
             _ => return,
         }
         if *s != was {
             self.settings_dirty = true;
         }
+        if s.display != Display::Windowed {
+            s.full = s.display;
+        }
+        let (quality, vsync) = (s.quality, s.vsync);
         if s.display != was.display || s.monitor != was.monitor {
             self.wants.push(Want::Display);
         }
-        if s.quality != was.quality {
+        if quality != was.quality {
             self.wants.push(Want::Quality);
+            // The surfaces are made ready once, when the game starts.
+            let note = ["Textures will be lighter once the game is started again", "Textures will be sharper once the game is started again"];
+            self.toasts.retain(|t| !note.contains(&t.text.as_str()));
+            if (quality == 0) != self.coarse {
+                self.toast(note[self.coarse as usize]);
+                self.toasts.last_mut().unwrap().left = 7.0;
+            }
         }
-        if s.vsync != was.vsync {
+        if vsync != was.vsync {
             self.wants.push(Want::Vsync);
         }
         self.tick_sound();
@@ -539,12 +666,11 @@ impl Game {
         match a {
             Act::None => {}
             Act::Continue => self.resume_save(HOME),
-            Act::Older => {
+            Act::Older(w) => {
                 // The damaged file is out of the way; the copy takes its place.
-                let (from, to) = (self.store.dir.join(format!("save-{HOME}.json.before")), self.store.dir.join(format!("save-{HOME}.json")));
                 self.pages.pop();
-                match std::fs::copy(from, to) {
-                    Ok(_) => self.resume_save(HOME),
+                match self.store.use_older(w) {
+                    Ok(()) => self.resume_save(w),
                     Err(e) => {
                         log::error!("the older save could not be used: {e}");
                         self.toast("That save could not be used either. The log says why.");
@@ -573,7 +699,21 @@ impl Game {
             Act::Save => {
                 self.save(true);
             }
-            Act::LoadLast => {
+            Act::LoadLast if self.playing && self.sim.as_ref().is_some_and(|s| self.store.has_save(s.world.name)) => {
+                let when = match self.sim.as_ref().and_then(|s| self.store.since_save(s.world.name)) {
+                    None => "",
+                    Some(0) => "It was made less than a minute ago. ",
+                    Some(1) => "It was made a minute ago. ",
+                    Some(m) if m < 100 => &format!("It was made {m} minutes ago. "),
+                    Some(m) => &format!("It was made about {} hours ago. ", (m + 30) / 60),
+                };
+                self.open(ask(
+                    "Return to the last save",
+                    format!("{when}What you have done since then will be lost."),
+                    &[("Stay here", Act::Back), ("Return to it", Act::LoadLastAnyway)],
+                ));
+            }
+            Act::LoadLast | Act::LoadLastAnyway => {
                 let w = if self.playing { self.sim.as_ref().map_or(HOME, |s| s.world.name) } else { LAB };
                 if self.store.has_save(w) {
                     self.resume_save(w);
@@ -595,8 +735,8 @@ impl Game {
             }
             Act::Back => self.close(),
             Act::Stay => {
+                // What is left of the dark goes by itself.
                 self.ending = None;
-                self.fade = 1.0;
                 self.close();
             }
             Act::Change(i) => self.change(i, 1, true),
@@ -625,7 +765,12 @@ impl Game {
             Btn::Key(K::F4) if !repeat => return self.wants.push(Want::Report),
             Btn::Key(K::F12) if !repeat => return self.wants.push(Want::Picture),
             Btn::Key(K::F11) if !repeat => {
-                self.set.display = if self.set.display == Display::Windowed { Display::Borderless } else { Display::Windowed };
+                let s = &mut self.set;
+                if s.display == Display::Windowed {
+                    s.display = s.full;
+                } else {
+                    (s.full, s.display) = (s.display, Display::Windowed);
+                }
                 let _ = self.store.keep_settings(&self.set);
                 return self.wants.push(Want::Display);
             }
@@ -655,7 +800,13 @@ impl Game {
         if let Some(Page::Reader { .. }) = self.pages.last() {
             match b {
                 Btn::Key(K::Escape) if !repeat => self.close(),
-                Btn::Key(K::KeyE | K::Enter | K::Space | K::ArrowRight | K::KeyD | K::PageDown) | Btn::Mouse(0) if !repeat => self.turn(1),
+                // Two of these also mean walking: not until they are pressed again.
+                Btn::Key(K::KeyE | K::Enter | K::Space | K::ArrowRight | K::KeyD | K::PageDown) | Btn::Mouse(0) if !repeat => {
+                    self.turn(1);
+                    if self.in_hand() {
+                        self.stale.insert(b);
+                    }
+                }
                 Btn::Key(K::ArrowLeft | K::KeyA | K::PageUp) | Btn::Mouse(1) if !repeat => self.turn(-1),
                 _ => {}
             }
@@ -669,10 +820,12 @@ impl Game {
         match b {
             Btn::Key(K::ArrowUp | K::KeyW) => {
                 self.sel = (self.sel + rows.len() - 1) % rows.len();
+                self.follow = true;
                 self.tick_sound();
             }
             Btn::Key(K::ArrowDown | K::KeyS) => {
                 self.sel = (self.sel + 1) % rows.len();
+                self.follow = true;
                 self.tick_sound();
             }
             Btn::Key(K::ArrowLeft | K::KeyA) => {
@@ -691,11 +844,10 @@ impl Game {
                 _ => self.close(),
             },
             Btn::Key(K::KeyJ | K::Tab) if !repeat && matches!(self.pages.last(), Some(Page::Journal)) => self.close(),
+            Btn::Key(K::KeyP) if !repeat && matches!(self.pages.last(), Some(Page::Pause)) => self.close(),
             Btn::Mouse(0) => {
-                let m = self.mouse;
-                // The arrows lie on top of the line they belong to.
-                let hit = self.hot.iter().rev().find(|(r, ..)| m.x >= r[0] && m.x < r[2] && m.y >= r[1] && m.y < r[3]).copied();
-                if let Some((_, i, side)) = hit {
+                self.leant = 0.0;
+                if let Some((i, side)) = self.under() {
                     self.sel = i;
                     self.choose(i, side);
                 }
@@ -721,9 +873,52 @@ impl Game {
         self.stale.remove(&b);
     }
 
+    /// The line under the pointer, and which of its arrows if any. They lie on
+    /// top of the line they belong to.
+    fn under(&self) -> Option<(usize, i32)> {
+        let m = self.mouse;
+        self.hot.iter().rev().find(|(r, ..)| m.x >= r[0] && m.x < r[2] && m.y >= r[1] && m.y < r[3]).map(|h| (h.1, h.2))
+    }
+
+    /// Move a long list under the pointer. The line that is lit is always the one
+    /// a click would open.
+    fn scroll(&mut self, by: i32) {
+        let n = self.rows().len();
+        let to = (self.top as i32 + by).clamp(0, n.saturating_sub(self.shown) as i32) as usize;
+        let moved = to as i32 - self.top as i32;
+        for h in &mut self.hot {
+            h.1 = (h.1 as i32 + moved) as usize;
+        }
+        self.top = to;
+        self.sel = self.under().map_or(self.sel, |h| h.0).clamp(to, to.saturating_add(self.shown).min(n) - 1);
+    }
+
+    /// A key typed this letter. Keys are known by where they are, so that walking
+    /// falls under the hand on any keyboard, but on a French one the letters printed
+    /// there are not the ones in our words.
+    pub fn typed(&mut self, k: K, letter: char) {
+        let was = self.azerty;
+        match (k, letter.to_ascii_uppercase()) {
+            (K::KeyW, 'Z') | (K::KeyZ, 'W') | (K::KeyQ, 'A') | (K::KeyA, 'Q') => self.azerty = true,
+            (K::KeyW, 'W') | (K::KeyZ, 'Z') | (K::KeyQ, 'Q') | (K::KeyA, 'A') => self.azerty = false,
+            _ => {}
+        }
+        if let Some(h) = self.hint.as_mut().filter(|_| was != self.azerty) {
+            h.text = lettered(&lettered(&h.text, false), self.azerty);
+        }
+    }
+    /// The title has been up for longer than a blink.
+    pub fn waited(&self) -> bool {
+        self.clock > 0.7
+    }
+    /// Our own words about keys, with the letters this keyboard has on them.
+    pub fn lettered(&self, s: &str) -> String {
+        lettered(s, self.azerty)
+    }
+
     pub fn wheel(&mut self, up: bool) {
         match self.pages.last() {
-            Some(Page::Journal) => self.press(Btn::Key(if up { K::ArrowUp } else { K::ArrowDown }), true),
+            Some(Page::Journal) => self.scroll(if up { -2 } else { 2 }),
             Some(Page::Reader { leaf, .. }) => {
                 if up || leaf + 1 < self.leaves {
                     self.turn(if up { -1 } else { 1 });
@@ -744,8 +939,8 @@ impl Game {
 
     pub fn point(&mut self, x: f32, y: f32) {
         self.mouse = Vec2::new(x, y);
-        if let Some(h) = self.hot.iter().find(|(r, ..)| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]) {
-            self.sel = h.1;
+        if let Some((i, _)) = self.under() {
+            self.sel = i;
         }
     }
 
@@ -791,6 +986,7 @@ impl Game {
     pub fn update(&mut self, dt: f32) {
         self.clock += dt;
         self.arrivals();
+        self.lean(dt);
         let hand = self.in_hand();
         let t0 = std::time::Instant::now();
         if hand || (!self.playing && self.sim.is_some()) {
@@ -812,6 +1008,22 @@ impl Game {
         self.pass(dt, hand);
     }
 
+    /// A button held on an arrow goes on pressing it, as a key does.
+    fn lean(&mut self, dt: f32) {
+        const EVERY: f32 = 0.07;
+        if !self.held.contains(&Btn::Mouse(0)) || !matches!(self.pages.last(), Some(Page::Settings)) {
+            return;
+        }
+        self.leant += dt.min(0.1);
+        if let (true, Some((i, side))) = (self.leant > 0.45 + EVERY, self.under()) {
+            // Only what slides; the others would only spin.
+            if side != 0 && matches!(i, 4..=6 | 8..=10) {
+                self.leant -= EVERY;
+                self.change(i, side, false);
+            }
+        }
+    }
+
     /// Time going by for everything that is not the world: eyes, words, sound.
     fn pass(&mut self, dt: f32, hand: bool) {
         // Eyes take about a second to get used to a change of light.
@@ -827,6 +1039,13 @@ impl Game {
         };
         self.fresh += dt;
         self.told += dt;
+        // From the title, the field of view can be seen while it is being set.
+        let view = if matches!(self.pages.last(), Some(Page::Settings)) { self.fov() } else { TITLE_VIEW };
+        self.view += (view - self.view) * (1.0 - (-dt * 7.0).exp());
+        if matches!(self.pages.last(), Some(Page::End)) {
+            // The far shore comes back, behind the words.
+            self.fade = (self.fade - dt / 9.0).max(0.3);
+        }
         if !self.playing || hand {
             self.lines.retain_mut(step);
             for o in [&mut self.card, &mut self.hint] {
@@ -868,7 +1087,9 @@ impl Game {
         if !self.playing {
             return;
         }
-        for e in &events {
+        // A new paper is found and read at once, which is one rustle and not two.
+        let read = events.iter().any(|e| matches!(e, Event::Read(_)));
+        for e in events.iter().filter(|e| !(read && matches!(e, Event::Found(_)))) {
             if let Some((c, at)) = sound::cue(s, e) {
                 self.sounds.push(Msg::Play(c, at));
             }
@@ -876,24 +1097,31 @@ impl Game {
         let area = s.player.area;
         let title = s.world.areas[area].title;
         let walked = s.player.pos.distance(self.from);
-        let (held, ignis) = (s.held.is_some(), !s.world.known.is_empty());
+        // Held in the hand, not by Manus, which has buttons of its own.
+        let (held, ignis) = (s.held.is_some() && s.mind.is_none(), !s.world.known.is_empty());
         for e in events {
             match e {
-                Event::Say(t) => self.say(t),
+                Event::Say(t) => {
+                    self.say(t);
+                    self.lines.back_mut().unwrap().answer = inp.use_;
+                }
                 Event::Echo { text, .. } | Event::Think(text) => {
                     self.say(text);
-                    self.lines.back_mut().unwrap().old = true;
+                    let l = self.lines.back_mut().unwrap();
+                    (l.old, l.answer) = (true, inp.use_);
                 }
-                Event::Chose(_) => self.fresh = 0.0,
+                Event::Chose(a) => {
+                    self.fresh = 0.0;
+                    self.remind(a);
+                }
                 Event::Learned(a) => {
                     self.fresh = 0.0;
                     self.show_card(a.name());
-                    self.hint = Some(Line::new(match a {
-                        Art::Ignis => "Left button: loose an ember.  Right button: call a light, send it, call it back",
-                        Art::Manus => "Left button: take hold, and let go.  Right button: push.  Wheel: nearer and farther",
-                        Art::Vox => "Left button: sing.  Right button: ask what things answer to",
-                        Art::Gravitas => "Left button: make the slate you are looking at your floor.  Right button: back to the ordinary down",
-                    }, 14.0));
+                    self.told[a as usize] = false;
+                    self.remind(a);
+                    if let Some(h) = &mut self.hint {
+                        h.left = 14.0;
+                    }
                 }
                 Event::Read(id) => {
                     self.open(Page::Reader { doc: id, leaf: 0 });
@@ -917,17 +1145,20 @@ impl Game {
         if self.been.insert(area) {
             self.show_card(title);
         }
-        // Say each thing once, when it is first of use.
+        // Say each thing once, when it is first of use and what was said before it
+        // has been up long enough to read.
+        let up = self.hint.as_ref().map_or(f32::MAX, |h| h.age);
         let teach = match self.taught {
-            0 => Some("W A S D to walk, the mouse to look"),
+            _ if up < 5.0 => None,
+            0 => Some("W A S D or the arrow keys to walk, the mouse to look"),
             1 if walked > 5.0 => Some("Shift to run, Space to jump, Ctrl to crouch"),
             2 if walked > 14.0 => Some(if ignis { "E to use what you are looking at, left button to loose an ember" } else { "E to use what you are looking at, J for your journal" }),
-            3 if held => Some("E to put it down, right button to throw it"),
+            3 if held && self.hint.is_none() => Some("E to put it down, right button to throw it"),
             _ => None,
         };
         if let Some(t) = teach {
             self.taught += 1;
-            self.hint = Some(Line::new(t, 7.0));
+            self.hint = Some(Line::new(&self.lettered(t), 7.0));
         }
     }
 
@@ -952,11 +1183,11 @@ impl Game {
             f = Frame::of(s, t, self.fov(), bob, self.look);
         } else {
             // The title looks up the valley, breathing a little.
-            f = Frame::of(s, t, 50f32.to_radians(), Vec3::ZERO, Vec2::ZERO);
+            f = Frame::of(s, t, self.view, Vec3::ZERO, Vec2::ZERO);
             let e = s.player.eye();
             let (a, b) = ((self.clock * 0.11).sin(), (self.clock * 0.07).cos());
             let look = glam::Quat::from_rotation_y(s.player.yaw + 0.16 + a * 0.012) * glam::Quat::from_rotation_x(0.26 + b * 0.012);
-            f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: 50f32.to_radians() };
+            f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: self.view };
         }
         f.fade = f.fade.max(self.fade);
         f.exposure = self.eyes.unwrap_or(f.exposure);
@@ -1008,6 +1239,10 @@ impl Game {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod menu_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1202,7 +1437,7 @@ mod tests {
                 assert!(over < 1.5, "{what}: \"{t}\" and \"{}\" overlap by {over:.1} px at {w}x{h}", o.text.as_ref().unwrap());
             }
             for c in t.chars() {
-                assert!(ui.fonts.has(c), "{what}: the letters have no \"{c}\"");
+                assert!(ui.fonts.font(m.face).lookup_glyph_index(c) != 0, "{what}: {:?} has no \"{c}\"", m.face);
             }
         }
     }
@@ -1216,6 +1451,9 @@ mod tests {
         g.about = "NVIDIA GeForce RTX 4070 Laptop GPU, Vulkan, high".into();
         let ids: Vec<&'static str> = words::DOCS.iter().map(|d| d.id).collect();
         g.sim.as_mut().unwrap().journal = ids.iter().map(|s| s.to_string()).collect();
+        for a in Art::ALL {
+            g.sim.as_mut().unwrap().flags.insert(a.flag().into());
+        }
         let mut ui = Ui::new();
         for size in [(1920, 1080), (1280, 720), (640, 400), (800, 600), (2560, 1080), (1024, 1366), (3840, 2160)] {
             for text in [0.8, 1.0, 1.6] {
@@ -1226,11 +1464,16 @@ mod tests {
                 for p in [Page::Title, Page::Loading, Page::Pause, Page::Settings, Page::Controls, Page::Journal, Page::End] {
                     g.pages = vec![p.clone()];
                     for sel in [0, 9, 99] {
-                        g.sel = sel;
+                        (g.sel, g.follow) = (sel, true);
                         tidy(&mut g, &mut ui, &tag(&format!("{p:?}")));
                     }
                 }
-                g.pages = vec![ask("Continue", "Your saved game is damaged and could not be read. It has not been deleted. It is still in the saves folder, now named save-approach.damaged-1790000000.json.\n\nThe save before it is in good order.".into(), &[("Use the save before it", Act::Older), ("Go back", Act::Back)])];
+                // Before there is any picture, with the line that says so.
+                let sim = g.sim.take();
+                (g.pages, g.clock) = (vec![Page::Title], 5.0);
+                tidy(&mut g, &mut ui, &tag("starting"));
+                g.sim = sim;
+                g.pages = vec![ask("Continue", "Your saved game is damaged and could not be read. It has not been deleted. It is still in the saves folder, now named save-approach.damaged-1790000000.json.\n\nThe save before it is in good order.".into(), &[("Use the save before it", Act::Older(HOME)), ("Go back", Act::Back)])];
                 tidy(&mut g, &mut ui, &tag("a question"));
                 for id in &ids {
                     let mut leaf = 0;
@@ -1246,7 +1489,7 @@ mod tests {
                 g.pages.clear();
                 g.overlay = true;
                 g.say("There is writing here. You would need a light to make it out. There is writing here. You would need a light to make it out. There is writing here.");
-                g.hint = Some(Line { age: 1.0, ..Line::new("E to use what you are looking at, left button to loose an ember", 5.0) });
+                g.hint = Some(Line { age: 1.0, ..Line::new(&lesson(Art::Gravitas, g.sim.as_ref().unwrap()), 5.0) });
                 g.toast("Kept in your journal");
                 g.toast("The game could not be saved. The log says why.");
                 tidy(&mut g, &mut ui, &tag("playing"));
@@ -1273,7 +1516,7 @@ mod tests {
         g.sim = None;
         let mut ui = Ui::new();
         for name in ["lab", "approach"] {
-            let w = places::by_name(name).unwrap();
+            let w = build(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
             all.extend(w.tuned.iter().flat_map(|t| [t.deaf.to_string(), t.faint.to_string()]));
             all.extend(w.nodes.iter().map(|n| n.sung.to_string()));
@@ -1310,7 +1553,7 @@ mod tests {
     /// SPIRE_TOUR=folder it also takes pictures of what the player sees.
     #[test]
     fn the_whole_tower_is_played_through_the_game() {
-        let mut b = Bot::new(Sim::new(Arc::new(places::by_name(HOME).unwrap())));
+        let mut b = Bot::new(Sim::new(build(HOME).unwrap()));
         scripts::whole(&mut b).unwrap();
 
         let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);

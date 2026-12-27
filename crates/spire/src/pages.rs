@@ -1,6 +1,7 @@
 //! How the pages look: words on soft dark plates, and nothing else.
 
-use crate::game::{Act, Game, Page};
+use crate::game::{how, Act, Game, Page};
+use spire_render::scene::ANSWERS;
 use spire_render::text::Face;
 use spire_render::ui::{Align, Rgba, Ui};
 use spire_sim::level::Art;
@@ -12,9 +13,11 @@ const DIM: Rgba = [0.42, 0.39, 0.34, 1.0];
 /// Words that are not being said now.
 const OLD: Rgba = [0.62, 0.80, 0.70, 1.0];
 const WARM: Rgba = [1.0, 0.66, 0.30, 1.0];
+/// Names of what is known but not in hand: quieter, and still to be read.
+const RESTING: Rgba = [0.62, 0.58, 0.50, 1.0];
 
 const CONTROLS: &[(&str, &str)] = &[
-    ("W A S D", "Walk"),
+    ("W A S D or arrows", "Walk"),
     ("Mouse", "Look"),
     ("Shift", "Run"),
     ("Space", "Jump"),
@@ -22,7 +25,7 @@ const CONTROLS: &[(&str, &str)] = &[
     ("E", "Read, pick up, put down, light, ring"),
     ("Left button", "Use the discipline in hand, once you have one"),
     ("Right button or F", "Its second use, or throw what you carry"),
-    ("1 to 4, Q or wheel", "Choose a discipline"),
+    ("1 to 4, Q or wheel", "Choose a discipline, once you have several"),
     ("J", "Journal"),
     ("Esc", "Pause"),
     ("F5", "Save"),
@@ -53,10 +56,10 @@ impl Pen<'_> {
         self.ui.plate(x, y, w, h, 6.0 * self.s, soft, [0.006, 0.006, 0.008, self.dark * a]);
     }
     fn wrap(&self, f: Face, px: f32, s: &str, max: f32) -> Vec<String> {
-        self.ui.fonts.wrap(f, px, s, max)
+        self.ui.wrap(f, px, s, max)
     }
     fn width(&self, f: Face, px: f32, s: &str) -> f32 {
-        self.ui.fonts.width(f, px, s)
+        self.ui.width(f, px, s)
     }
     /// Lines of words on a plate, centred on x, with `y` the top or the foot.
     fn block(&mut self, lines: &[String], face: Face, px: f32, x: f32, y: f32, foot: bool, c: Rgba, a: f32) -> f32 {
@@ -72,6 +75,16 @@ impl Pen<'_> {
         }
         ph
     }
+    /// Where the top of something this wide and tall can go without touching the
+    /// words already there: the place nearest to `top`. None on a full screen.
+    fn free(&self, x: f32, top: f32, w: f32, h: f32, gap: f32) -> Option<f32> {
+        let clear = |y: f32| self.busy.iter().all(|b| b[2] <= x - gap || b[0] >= x + w + gap || b[3] <= y - gap + 0.1 || b[1] >= y + h + gap - 0.1);
+        let beside = self.busy.iter().flat_map(|b| [b[1] - h - gap, b[3] + gap]);
+        std::iter::once(top)
+            .chain(beside)
+            .filter(|y| *y >= 2.0 && y + h <= self.h - 2.0 && clear(*y))
+            .min_by(|a, b| (a - top).abs().total_cmp(&(b - top).abs()))
+    }
 }
 
 /// In at the start, out at the end.
@@ -80,12 +93,31 @@ fn ease(age: f32, left: f32) -> f32 {
 }
 
 pub fn draw(g: &mut Game, ui: &mut Ui) {
+    once(g, ui);
+    // The sheet of letters was full and began again half-way through the page.
+    if std::mem::take(&mut ui.atlas.again) {
+        let (w, h) = (ui.w, ui.h);
+        ui.begin(w, h);
+        once(g, ui);
+        ui.atlas.again = false;
+    }
+}
+
+fn once(g: &mut Game, ui: &mut Ui) {
     let (w, h) = (g.size.0 as f32, g.size.1 as f32);
     let unit = (h / 1080.0).min(w / 1500.0).max(0.5);
     let mut p = Pen { ui, w, h, s: unit * g.set.text, dark: g.set.plates, busy: vec![] };
     g.hot.clear();
+    // A plate is there to darken a picture. Over black it would be the lightest thing.
+    if !matches!(g.pages.last(), None | Some(Page::Loading)) {
+        p.dark *= if g.sim.is_none() { 0.0 } else { 1.0 - g.fade };
+    }
     match g.pages.last().cloned() {
-        None => hud(g, &mut p),
+        None => {
+            // First, so that nothing else is put where they are.
+            toasts(g, &mut p);
+            hud(g, &mut p);
+        }
         Some(Page::Reader { doc, leaf }) => reader(g, &mut p, doc, leaf),
         Some(Page::Loading) => {
             let px = 30.0 * p.s;
@@ -94,7 +126,9 @@ pub fn draw(g: &mut Game, ui: &mut Ui) {
         }
         Some(page) => menu(g, &mut p, &page),
     }
-    toasts(g, &mut p);
+    if !g.pages.is_empty() {
+        toasts(g, &mut p);
+    }
     if g.overlay {
         overlay(g, &mut p, unit);
     }
@@ -132,16 +166,20 @@ fn hud(g: &Game, p: &mut Pen) {
     if let Some(l) = g.lines.back() {
         subtitle(p, &l.text, l.old, ease(l.age, l.left), used);
     }
-    disciplines(g, s, p);
     if let Some(c) = &g.card {
         let px = 62.0 * p.s;
         let a = ((c.age - 0.8) / 1.2).min(c.left / 1.6).clamp(0.0, 1.0);
         let w = p.width(Face::Regular, px, &c.text);
-        p.plate(p.w * 0.5 - w * 0.5 - px * 0.6, p.h * 0.24 - px, w + px * 1.2, px * 1.5, a * 0.7);
+        let (left, top) = (p.w * 0.5 - w * 0.5 - px * 0.6, p.h * 0.24 - px);
+        p.plate(left, top, w + px * 1.2, px * 1.5, a);
+        p.busy.push([left, top, left + w + px * 1.2, top + px * 1.5]);
         p.ui.text(Face::Regular, px, p.w * 0.5, p.h * 0.24, Align::Center, faded(WORDS, a), &c.text);
     }
 
-    if let Some((words, at)) = s.offer().filter(|_| g.lines.is_empty()) {
+    // What E would do is said whatever else is being said, except in the moment
+    // after E has been answered.
+    let answered = g.lines.back().is_some_and(|l| l.answer && l.age < 1.5);
+    if let Some((words, at)) = s.offer().filter(|_| !answered) {
         let e = &s.player;
         let v = e.look_rot().inverse() * (at - e.eye());
         if v.z < -0.02 {
@@ -154,11 +192,14 @@ fn hud(g: &Game, p: &mut Pen) {
             let pw = w + px * 1.2;
             let left = (x - pw * 0.5).clamp(p.w * 0.02, (p.w * 0.98 - pw).max(0.0));
             let top = (y + p.h * 0.045).clamp(p.h * 0.05, p.h * 0.80 - px * 1.7);
+            let top = p.free(left, top, pw, px * 1.7, px * 0.35).unwrap_or(top);
             p.plate(left, top, pw, px * 1.7, 1.0);
+            p.busy.push([left, top, left + pw, top + px * 1.7]);
             p.ui.text(Face::Bold, px, left + px * 0.6, top + px * 1.13, Align::Left, WARM, "E");
             p.ui.text(Face::Regular, px, left + px * 0.6 + kw, top + px * 1.13, Align::Left, WORDS, &words);
         }
     }
+    disciplines(g, s, p);
 }
 
 /// What you know, in the corner, and which of it is in hand.
@@ -168,27 +209,33 @@ fn disciplines(g: &Game, s: &Sim, p: &mut Pen) {
         return;
     }
     // Plain for a moment after a change, and then out of the way.
-    let a = 0.42 + 0.58 * (1.0 - (g.fresh - 2.5) / 1.5).clamp(0.0, 1.0);
+    let mut a = 0.8 + 0.2 * (1.0 - (g.fresh - 2.5) / 1.5).clamp(0.0, 1.0);
+    // While things show what they answer to, the names are in the same colours.
+    let asked = s.sensed.map_or(0.0, |age| ((age * 3.0).min(1.0) * ((6.0 - age) / 1.5).min(1.0)).max(0.0));
+    a += (1.0 - a) * asked;
     let px = 25.0 * p.s;
+    let small = px * 0.86;
     let gap = px * 0.9;
-    let word = |p: &Pen, a: Art| (p.width(Face::Bold, px * 0.72, "3") + px * 0.28, p.width(Face::Regular, px, a.name()));
+    let word = |p: &Pen, a: Art| (p.width(Face::Regular, small, "3") + px * 0.28, p.width(Face::Regular, px, a.name()));
     let w: f32 = mine.iter().map(|a| word(p, *a)).map(|(k, n)| k + n).sum::<f32>() + gap * (mine.len() - 1) as f32;
-    let (x, mut y) = (p.w * 0.98 - w - px * 1.2, p.h * 0.965 - px * 1.5);
+    let (pw, ph) = (w + px * 1.2, px * 1.6);
+    let x = p.w * 0.98 - pw;
     // Above whatever is being said there.
-    for _ in 0..3 {
-        for b in &p.busy {
-            if b[2] > x - px * 0.4 && b[3] > y && b[1] < y + px * 1.5 {
-                y = b[1] - px * 1.8;
-            }
-        }
-    }
-    p.plate(x, y, w + px * 1.2, px * 1.5, a);
+    let Some(y) = p.free(x, p.h * 0.965 - ph, pw, ph, px * 0.4) else { return };
+    p.plate(x, y, pw, ph, a);
     let mut at = x + px * 0.6;
     for m in mine {
         let on = s.chosen == Some(m);
         let (k, n) = word(p, m);
-        p.ui.text(Face::Bold, px * 0.72, at, y + px * 1.02, Align::Left, faded(if on { WARM } else { DIM }, a), ["1", "2", "3", "4"][m as usize]);
-        p.ui.text(Face::Regular, px, at + k, y + px * 1.02, Align::Left, faded(if on { WORDS } else { DIM }, a), m.name());
+        let c = ANSWERS[m as usize].lerp(glam::Vec3::ONE, 0.15);
+        let c = [c.x, c.y, c.z, 1.0];
+        let tint = |from: Rgba| faded(std::array::from_fn(|i| from[i] + (c[i] - from[i]) * asked), a);
+        let base = y + px * 1.02;
+        p.ui.text(Face::Regular, small, at, base, Align::Left, tint(if on { WARM } else { RESTING }), ["1", "2", "3", "4"][m as usize]);
+        p.ui.text(Face::Regular, px, at + k, base, Align::Left, tint(if on { WORDS } else { RESTING }), m.name());
+        if on {
+            p.ui.rect(at, y + px * 1.30, k + n, (px * 0.08).max(1.5), tint(WARM));
+        }
         at += k + n + gap;
     }
 }
@@ -228,35 +275,52 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let body = match page {
         Page::Ask { text, .. } => text.as_str(),
         Page::Journal if rows.len() == 1 => "Nothing yet. What you read is kept here.",
-        Page::End => "The boat has cast off, and the wood on the far shore is still only something to look at. It has not been built yet, and neither has the rest of the tower.",
+        Page::End => "The boat has cast off, and the wood on the far shore is still only something to look at. It has not been built yet, and neither has the rest of the tower.\n\nYour game is saved, and will go on from here.",
         _ => "",
     };
-    let first = matches!(page, Page::Title);
-    let keys: &[(&str, &str)] = if matches!(page, Page::Controls) { CONTROLS } else { &[] };
+    // The first page and the last stand to one side of a picture.
+    let first = matches!(page, Page::Title | Page::End);
+    let mut keys: Vec<(String, String)> = vec![];
+    // Lines before the ones about disciplines, which stand a little apart.
+    let mut plain = usize::MAX;
+    if matches!(page, Page::Controls) {
+        keys.extend(CONTROLS.iter().map(|(k, what)| (g.lettered(k), what.to_string())));
+        plain = keys.len();
+        for a in Art::ALL.into_iter().filter(|a| g.sim.as_ref().is_some_and(|s| s.knows(*a))) {
+            keys.push((a.name().into(), how(a).iter().map(|(b, what)| format!("{b}: {what}")).collect::<Vec<_>>().join(".  ")));
+        }
+    }
+    let apart = |i: usize| if i == plain { 0.5 } else { 0.0 };
 
     // Shrink until everything is on the screen, however large the text is set.
-    let (mut px, mut head, mut shown, mut pw, mut ph, mut lines);
+    let (mut px, mut head, mut shown, mut pw, mut ph, mut vw, mut lines);
     loop {
         px = 31.0 * p.s;
-        head = px * if first { 3.4 } else { 1.55 };
+        head = px * match page {
+            Page::Title => 3.4,
+            Page::End => 1.9,
+            _ => 1.55,
+        };
         let lh = px * 1.42;
-        let key_w = keys.iter().map(|k| p.width(Face::Bold, px * 0.86, k.0)).fold(0.0, f32::max) + px;
+        let key_w = keys.iter().map(|k| p.width(Face::Regular, px * 0.86, &k.0)).fold(0.0, f32::max) + px;
         let mut inner = p.width(Face::Regular, head, title);
+        // One width for every value, so that their arrows stand in two columns.
+        vw = rows.iter().filter_map(|r| if let Act::Change(i) = r.1 { Some(p.width(Face::Regular, px, &values[i].value) + px * 0.5) } else { None }).fold(px * 5.0, f32::max);
         for (label, a) in &rows {
             let mut w = p.width(Face::Regular, px, label);
-            if let Act::Change(i) = a {
-                w += px * 3.4 + p.width(Face::Regular, px, &values[*i].value).max(px * 5.0);
+            if let Act::Change(_) = a {
+                w += px * 3.4 + vw;
             }
             inner = inner.max(w);
         }
-        for k in keys {
-            inner = inner.max(key_w + p.width(Face::Regular, px * 0.86, k.1));
+        for k in &keys {
+            inner = inner.max(key_w + p.width(Face::Regular, px * 0.86, &k.1));
         }
         if !body.is_empty() {
             inner = inner.max((px * 17.0).min(p.w * 0.8));
         }
         lines = if body.is_empty() { vec![] } else { p.wrap(Face::Regular, px * 0.9, body, inner) };
-        let fixed = px * 1.6 + head * 1.25 + lines.len() as f32 * px * 1.22 + if lines.is_empty() { 0.0 } else { px * 0.8 } + keys.len() as f32 * px * 1.18 + if keys.is_empty() { 0.0 } else { px * 0.6 };
+        let fixed = px * 1.6 + head * 1.25 + lines.len() as f32 * px * 1.22 + if lines.is_empty() { 0.0 } else { px * 0.8 } + keys.len() as f32 * px * 1.18 + if plain < keys.len() { px * apart(plain) } else { 0.0 } + if keys.is_empty() { 0.0 } else { px * 0.6 };
         // A long journal is shown a stretch at a time.
         shown = rows.len();
         if matches!(page, Page::Journal) {
@@ -289,16 +353,23 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     if !lines.is_empty() {
         at += px * 0.8;
     }
-    let key_w = keys.iter().map(|k| p.width(Face::Bold, px * 0.86, k.0)).fold(0.0, f32::max) + px;
-    for k in keys {
-        at += px * 1.18;
-        p.ui.text(Face::Bold, px * 0.86, left, at - px * 0.25, Align::Left, WARM, k.0);
-        p.ui.text(Face::Regular, px * 0.86, left + key_w, at - px * 0.25, Align::Left, WORDS, k.1);
+    let key_w = keys.iter().map(|k| p.width(Face::Regular, px * 0.86, &k.0)).fold(0.0, f32::max) + px;
+    for (i, k) in keys.iter().enumerate() {
+        at += px * (1.18 + apart(i));
+        p.ui.text(Face::Regular, px * 0.86, left, at - px * 0.25, Align::Left, WARM, &k.0);
+        p.ui.text(Face::Regular, px * 0.86, left + key_w, at - px * 0.25, Align::Left, WORDS, &k.1);
     }
     if !keys.is_empty() {
         at += px * 0.6;
     }
-    let start = (g.sel + 1).saturating_sub(shown.div_ceil(2)).min(rows.len() - shown);
+    g.beside = glam::Vec2::new((x - px * 0.6).max(1.0), p.h * 0.5);
+    // Only as far as it takes to have the chosen line in view, and one beyond it.
+    if std::mem::take(&mut g.follow) || g.shown != shown {
+        g.top = g.top.min(g.sel.saturating_sub(1)).max((g.sel + 2).saturating_sub(shown));
+    }
+    g.top = g.top.min(rows.len() - shown);
+    g.shown = shown;
+    let start = g.top;
     for (n, (label, a)) in rows.iter().enumerate().skip(start).take(shown) {
         let on = n == g.sel;
         let r = [x, at, x + pw, at + lh];
@@ -307,15 +378,10 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
         }
         let base = at + lh * 0.72;
         p.ui.text(Face::Regular, px, left, base, Align::Left, if on { WARM } else { WORDS }, label);
-        // A stretch of a long list: say that it goes on.
-        if shown < rows.len() && ((n == start && start > 0) || (n == start + shown - 1 && n + 1 < rows.len())) {
-            p.ui.text(Face::Regular, px, right + px * 0.9, base, Align::Right, DIM, "...");
-        }
         g.hot.push((r, n, 0));
         if let Act::Change(i) = a {
             let c = if on { WARM } else { DIM };
             let v = &values[*i].value;
-            let vw = p.width(Face::Regular, px, v).max(px * 5.0);
             p.ui.text(Face::Regular, px, right - px * 0.75 - vw * 0.5, base, Align::Center, WORDS, v);
             p.ui.text(Face::Bold, px, right, base, Align::Right, c, ">");
             p.ui.text(Face::Bold, px, right - vw - px * 1.5, base, Align::Left, c, "<");
@@ -323,6 +389,58 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
             g.hot.push(([right - vw - px * 2.0, r[1], right - vw - px * 0.6, r[3]], n, -1));
         }
         at += lh;
+    }
+    if shown < rows.len() {
+        // A stretch of a long list: show which, down the side.
+        let (track, all) = (shown as f32 * lh, rows.len() as f32);
+        let (bx, by, bw) = (x + pw - px * 0.45, at - track, (px * 0.11).max(2.0));
+        p.ui.rect(bx, by, bw, track, faded(DIM, 0.10));
+        p.ui.rect(bx, by + track * start as f32 / all, bw, track * shown as f32 / all, DIM_WARM);
+    }
+    // The first seconds: the words are ready before the picture is.
+    if matches!(page, Page::Title) && g.sim.is_none() && g.waited() {
+        let px = px * 0.8;
+        let w = p.width(Face::Italic, px, UNREADY);
+        let base = p.h - px * 1.6;
+        if base - px * 1.2 > y + ph {
+            p.plate(left - px * 0.4, base - px, w + px * 0.8, px * 1.5, 1.0);
+            p.ui.text(Face::Italic, px, left, base, Align::Left, DIM_WARM, UNREADY);
+        }
+    }
+}
+const UNREADY: &str = "The valley is still being put up.";
+
+type Lines = [(Face, String)];
+
+/// Cut a paper into leaves of at most `per` lines, or one of `most`. A leaf ends
+/// between paragraphs if that does not leave it a good deal shorter, and never
+/// strands one line of a paragraph, or a scrap of the whole, on the other side.
+fn cut(lines: &Lines, per: usize, most: usize) -> Vec<&Lines> {
+    const FEW: usize = 4;
+    let mut leaves = vec![];
+    let mut rest = lines;
+    if rest.len() <= most {
+        return vec![rest];
+    }
+    let gap = |l: &(Face, String)| l.1.is_empty();
+    loop {
+        // Leaves never begin with a gap, nor end with one.
+        rest = &rest[rest.iter().take_while(|l| gap(l)).count()..];
+        if rest.len() <= per {
+            leaves.push(rest);
+            return leaves;
+        }
+        // The last cut that leaves enough for the leaf after it.
+        let last = per.min(rest.len().saturating_sub(FEW)).max(1);
+        let between = (1..=last).rev().find(|n| gap(&rest[*n]));
+        let good = |n: &usize| {
+            let before = rest[..*n].iter().rev().take_while(|l| !gap(l)).count();
+            let after = rest[*n..].iter().take_while(|l| !gap(l)).count();
+            before == 0 || after == 0 || (before > 1 && after > 1)
+        };
+        let n = between.filter(|n| n * 4 >= per * 3).or_else(|| (1..=last).rev().find(good)).unwrap_or(last);
+        leaves.push(&rest[..n]);
+        rest = &rest[n..];
     }
 }
 
@@ -337,6 +455,7 @@ fn reader(g: &mut Game, p: &mut Pen, id: &str, leaf: usize) {
     let room = p.h * 0.90 - head * 2.1 - foot * 2.6 - px;
     let per = ((room / lh) as usize).max(3);
 
+    p.ui.old_figures = true;
     let heads = p.wrap(Face::Italic, head, d.title, col);
     let per = per.saturating_sub(((heads.len() - 1) as f32 * head * 1.2 / lh).ceil() as usize).max(2);
     let mut lines: Vec<(Face, String)> = vec![];
@@ -350,17 +469,9 @@ fn reader(g: &mut Game, p: &mut Pen, id: &str, leaf: usize) {
         };
         lines.extend(p.wrap(f, px, t, col).into_iter().map(|l| (f, l)));
     }
-    // Leaves never begin with a gap.
-    let mut leaves: Vec<&[(Face, String)]> = vec![];
-    let mut rest = &lines[..];
-    while !rest.is_empty() {
-        while rest.first().is_some_and(|l| l.1.is_empty()) {
-            rest = &rest[1..];
-        }
-        let n = per.min(rest.len());
-        leaves.push(&rest[..n]);
-        rest = &rest[n..];
-    }
+    // A line or two more than usual is better than turning over for them.
+    let most = ((p.h * 0.97 - heads.len() as f32 * head * 1.2 - px * 1.6 - foot * 2.4) / lh) as usize;
+    let leaves = cut(&lines, per, most.min(per + 2));
     g.leaves = leaves.len();
     let leaf = leaf.min(leaves.len() - 1);
     let tall = leaves.iter().map(|l| l.len()).max().unwrap_or(1) as f32 * lh;
@@ -379,6 +490,8 @@ fn reader(g: &mut Game, p: &mut Pen, id: &str, leaf: usize) {
         at += lh;
         p.ui.text(*f, px, tx, at - lh * 0.3, al, WORDS, l);
     }
+    p.ui.old_figures = false;
+    g.beside = glam::Vec2::new((x - px * 0.6).max(1.0), p.h * 0.5);
     let base = y + ph - foot * 0.85;
     let last = leaf + 1 == leaves.len();
     p.ui.text(Face::Regular, foot, x + px * 1.3, base, Align::Left, DIM_WARM, if last { "E  Close" } else { "E  Turn over" });
@@ -387,3 +500,48 @@ fn reader(g: &mut Game, p: &mut Pen, id: &str, leaf: usize) {
     }
 }
 const DIM_WARM: Rgba = [0.62, 0.48, 0.32, 1.0];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every paper at many sizes: nothing is lost between two leaves, and no leaf
+    /// begins or ends with a scrap.
+    #[test]
+    fn leaves_end_where_the_sense_does() {
+        let ui = Ui::new();
+        for d in words::DOCS {
+            for wide in [14.0, 19.0, 23.0] {
+                let mut lines: Vec<(Face, String)> = vec![];
+                for para in d.text.split("\n\n") {
+                    if !lines.is_empty() {
+                        lines.push((Face::Regular, String::new()));
+                    }
+                    lines.extend(ui.wrap(Face::Regular, 30.0, para, 30.0 * wide).into_iter().map(|l| (Face::Regular, l)));
+                }
+                for per in [9, 12, 15, 18, 21, 26] {
+                    let leaves = cut(&lines, per, per + 2);
+                    let words = |l: &mut dyn Iterator<Item = &(Face, String)>| l.map(|l| l.1.as_str()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("/");
+                    assert_eq!(words(&mut leaves.iter().flat_map(|l| l.iter())), words(&mut lines.iter()), "{} lost something", d.id);
+                    if leaves.len() == 1 {
+                        continue;
+                    }
+                    for (n, l) in leaves.iter().enumerate() {
+                        assert!(l.len() <= per, "{}: leaf {n} is too long", d.id);
+                        assert!(l.len() > 2, "{}: leaf {n} of {} is only {:?}, with {per} lines to a leaf", d.id, leaves.len(), l);
+                        assert!(!l[0].1.is_empty());
+                    }
+                    for two in leaves.windows(2) {
+                        let (a, b) = (two[0], two[1]);
+                        let end = (b.as_ptr() as usize - a.as_ptr() as usize) / size_of::<(Face, String)>();
+                        if end == a.len() && !a[a.len() - 1].1.is_empty() {
+                            // Cut inside a paragraph: two lines at least on either side.
+                            assert!(a.len() < 2 || !a[a.len() - 2].1.is_empty(), "{}: one line is left behind", d.id);
+                            assert!(b.len() < 2 || !b[1].1.is_empty(), "{}: one line is carried over", d.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

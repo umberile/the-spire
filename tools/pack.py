@@ -13,10 +13,14 @@ Windows may say "Windows protected your PC" the first time, because the program
 is not signed by a paid certificate. Choose "More info", then "Run anyway".
 
 Walk W A S D       Look mouse        Run Shift       Jump Space      Crouch Ctrl or C
+Use the discipline in hand: left button      Its second use, or throw: right button or F
+Choose a discipline: 1 to 4, Q or the wheel. Controls, in the menu, says what each one does.
 Use or read E      Journal J         Pause Esc       Save F5         Window/full screen F11
 Counts F3          Report F4 (copied, ready to paste)                Picture F12
 
 Saves, settings, logs, reports and pictures are kept in %APPDATA%\\TheSpire.
+Each time you play, a file called performance is written beside the program. It says how
+smoothly the game ran, and is never sent anywhere.
 If it will not start, try running it with  --graphics=dx12  and look in the logs folder there.
 """
 

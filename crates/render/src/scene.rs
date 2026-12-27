@@ -156,6 +156,10 @@ fn wobble(t: f32, seed: f32) -> f32 {
     1.0 + a * 0.10
 }
 
+/// What Vox shows of a thing that answers to each discipline, in their order:
+/// fire, force, sound and weight. The names on the page wear the same colours.
+pub const ANSWERS: [Vec3; 4] = [Vec3::new(1.0, 0.42, 0.10), Vec3::new(0.30, 0.52, 1.0), Vec3::new(0.40, 1.0, 0.62), Vec3::new(0.78, 0.44, 1.0)];
+
 /// Light that eyes take in without narrowing.
 const EASY: f32 = 0.45;
 
@@ -502,7 +506,7 @@ impl<'a> Frame<'a> {
         for (&(area, i), &age) in &sim.shown {
             f.sung.push((area, i, (age * 1.6).min(1.0) * ((SHOWN - age) / 3.0).min(1.0)));
         }
-        let blue = Vec3::new(0.30, 0.52, 1.0);
+        let blue = ANSWERS[1];
         let hold = |i: usize, k: f32, f: &mut Frame| {
             let r = world.bodies[i].half.max_element();
             f.fx.push((sim.bodies[i].area, mix(i).p, Fx::Glow { size: r * 2.2 + 0.12, color: blue * k, floor: None }));
@@ -522,43 +526,60 @@ impl<'a> Frame<'a> {
             let k = (age * 3.0).min(1.0) * ((6.0 - age) / 1.5).min(1.0);
             let me = sim.player.eye();
             let area = sim.player.area;
-            let mut mark = |a: usize, p: Vec3, c: Vec3| {
+            let mut mark = |a: usize, p: Vec3, art: Art, much: f32| {
                 let d = p.distance(me);
                 if a == area && d < 22.0 && age * 16.0 > d {
-                    f.fx.push((a, p, Fx::Glow { size: 0.20 + d * 0.022, color: c * k * 0.5, floor: None }));
+                    let (size, c) = (0.20 + d * 0.022, ANSWERS[art as usize] * k * 0.5 * much);
+                    let mut glow = |size: f32, color: Vec3| f.fx.push((a, p, Fx::Glow { size, color, floor: None }));
+                    // Each has a manner of its own too, for those who cannot tell the colours.
+                    match art {
+                        Art::Ignis => glow(size * (0.85 + 0.15 * wobble(age * 1.6, p.x + p.z)), c * (0.5 + 5.0 * (wobble(age * 1.4, p.x - p.z) - 0.9)).clamp(0.2, 1.4)),
+                        Art::Manus => glow(size, c),
+                        Art::Vox => {
+                            glow(size * 0.7, c);
+                            for part in [0.0, 0.5] {
+                                let out = (age * 0.8 + part).fract();
+                                glow(size * (0.7 + out * 1.7), c * (1.0 - out) * 0.45);
+                            }
+                        }
+                        Art::Gravitas => {
+                            glow(size * 0.7, c);
+                            let up = Vec3::Y * size * 1.5;
+                            f.fx.push((a, p - up, Fx::Beam { to: p + up, width: 0.012 + d * 0.0015, color: c * 1.2 }));
+                        }
+                    }
                 }
             };
             for (i, w) in sim.wicks.iter().enumerate().filter(|w| !w.1.lit && !w.1.spent) {
                 if world.wicks[i].fuel != Fuel::Cord || i % 4 == 0 {
                     let (a, p) = sim.wick_pos(i);
-                    mark(a, p, Vec3::new(1.0, 0.42, 0.10) * (0.7 + 0.3 * w.heat));
+                    mark(a, p, Art::Ignis, 0.7 + 0.3 * w.heat);
                 }
             }
             for (i, b) in sim.bodies.iter().enumerate().filter(|b| sim.penned(b.0).is_none()) {
-                mark(b.area, mix(i).p, blue);
+                mark(b.area, mix(i).p, Art::Manus, 1.0);
             }
             // Bells that have still to be rung, just under the lip, where the
             // bell itself is not in the way.
             for n in world.nodes.iter().filter(|n| !n.ring.is_empty() && !sim.flags.contains(n.ring) && (n.when.is_empty() || sim.flags.contains(n.when))) {
                 let lip = world.meshes[n.mesh].verts.iter().map(|v| v.p().y).fold(0.0, f32::min);
-                mark(n.area, n.pose.point(Vec3::Y * (lip - 0.06)), blue);
+                mark(n.area, n.pose.point(Vec3::Y * (lip - 0.06)), Art::Manus, 1.0);
             }
             for (k, p) in world.parts.iter().enumerate() {
                 match p.by {
-                    Drive::Hand => mark(p.area, sim.poses[k].p, blue),
-                    Drive::Heat if !sim.parts[k].lit => mark(p.area, sim.poses[k].p, Vec3::new(1.0, 0.42, 0.10)),
+                    Drive::Hand => mark(p.area, sim.poses[k].p, Art::Manus, 1.0),
+                    Drive::Heat if !sim.parts[k].lit => mark(p.area, sim.poses[k].p, Art::Ignis, 1.0),
                     _ => {}
                 }
             }
-            let green = Vec3::new(0.40, 1.0, 0.62);
             for q in world.tuned.iter().filter(|q| sim.listens(q)) {
-                mark(q.area, q.pos, green);
+                mark(q.area, q.pos, Art::Vox, 1.0);
             }
             for q in &world.echoes {
-                mark(q.area, q.pos, green * 0.7);
+                mark(q.area, q.pos, Art::Vox, 0.7);
             }
             for (i, r) in world.roses.iter().enumerate() {
-                mark(r.area, sim.rose(i).point(Vec3::Z * 0.05), Vec3::new(0.78, 0.44, 1.0));
+                mark(r.area, sim.rose(i).point(Vec3::Z * 0.05), Art::Gravitas, 1.0);
             }
         }
         if let Some((area, a, b, age)) = sim.line {
