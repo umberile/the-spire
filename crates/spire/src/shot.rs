@@ -130,7 +130,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         sim.shine();
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
-        f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
+        f.seen_from(Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() });
         f.exposure = f.meter();
         // Reflections come from the picture before.
         r.snapshot(w, h, Some(&f));
@@ -283,7 +283,7 @@ mod tests {
                 let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
                 let q = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
                 let pos = Vec3::new(top.x, y, p[2]);
-                f.cam = Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() };
+                f.seen_from(Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() });
                 f.exposure = f.meter();
                 let px = r.snapshot(w, h, Some(&f));
                 let at = |x: u32, y: u32| {
@@ -347,7 +347,7 @@ mod tests {
         let (w, h) = (192, 108);
         let mut shoot = |area: usize, pose: Iso, exposure: Option<f32>| {
             let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
-            f.cam = Camera { area, pose, fov: 80f32.to_radians() };
+            f.seen_from(Camera { area, pose, fov: 80f32.to_radians() });
             f.exposure = exposure.unwrap_or_else(|| f.meter());
             (r.snapshot(w, h, Some(&f)), f.exposure)
         };
@@ -437,7 +437,7 @@ mod tests {
             // Begins with its back to them, and ends face to face.
             let (k, d) = (k.min(1.0), at - to);
             let q = Quat::from_rotation_y((-d.x).atan2(-d.z) + (1.0 - k) * 2.6) * Quat::from_rotation_x((d.y / d.with_y(0.0).length()).atan());
-            f.cam = Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 };
+            f.seen_from(Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 });
             f.exposure = eyes;
             r.snapshot(w, h, Some(&f))
         };
