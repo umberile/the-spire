@@ -273,7 +273,9 @@ pub fn bed(g: &mut Geo, w: f32, l: f32, down: bool, quilt: Tint) -> f32 {
         let at = |s: f32, t: f32| {
             let z = foot + (edge(s) - foot) * t;
             let sag = 0.010 * (z * 9.0).sin() * ((s.abs() - w).max(0.0) / over);
-            hang(s, if fine { 0.012 + puff(s, z) + sag } else { 0.006 }).0 + Vec3::Z * z
+            // Pressed flat where the sheet is folded back over it.
+            let free = ((z - edge(s)) / 0.10 - 1.4).clamp(0.0, 1.0);
+            hang(s, if fine { 0.012 + puff(s, z) * free + sag * free } else { 0.006 }).0 + Vec3::Z * z
         };
         let t = j as f32 / m as f32;
         // Sewn to its lining all the way round.
@@ -401,11 +403,16 @@ pub fn cutlery(g: &mut Geo, kind: usize) {
 }
 
 pub fn glass(g: &mut Geo, tall: bool) {
-    g.mat(Mat::Marble, [0.80, 0.86, 0.88]);
+    // Frosted, so that a lamp behind it shows through.
+    g.mat(Mat::Wax, [0.88, 0.94, 0.93]);
+    let first = g.mesh.verts.len();
     if tall {
         g.lathe(&[v2(0.0, 0.0), v2(0.033, 0.0), v2(0.033, 0.002), v2(0.005, 0.008), v2(0.004, 0.075), v2(0.012, 0.085), v2(0.034, 0.110), v2(0.038, 0.145), v2(0.034, 0.175), v2(0.0325, 0.175), v2(0.036, 0.145), v2(0.032, 0.112), v2(0.0, 0.092)], 18);
     } else {
         g.lathe(&[v2(0.0, 0.0), v2(0.029, 0.0), v2(0.034, 0.095), v2(0.0325, 0.095), v2(0.028, 0.006), v2(0.0, 0.006)], 18);
+    }
+    for v in &mut g.mesh.verts[first..] {
+        v.mat |= CLEAR;
     }
 }
 
