@@ -122,4 +122,4 @@ Two workflows run on every push. `windows.yml` builds the zip and plays the fini
 
 Milestone 6, the Drowned Exchange: Auditors, three bells, the vault and the Charter of Sale. It waits until the Lodging has been played. Its street can be seen through the gate at the end of the Lodging, from `crates/sim/src/places/lodging/porch.rs`.
 
-Ideas for floors the brief does not have are in `docs/FLOOR_IDEAS.md`. They are for the user to choose from; none is to be built before that.
+Floors the brief does not have are in `docs/FLOOR_IDEAS.md`. Two are approved, the Tribulation Yard and the Long Breakfast, to be built once the brief's own floors are finished. New ideas go there for the user to choose from; none is to be built before that.
