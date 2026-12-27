@@ -499,7 +499,9 @@ pub fn build() -> World {
         // Each place, looked at by whoever is sitting there.
         let q = Quat::from_rotation_y(seat(k));
         g.place(q * v3(0.0, top, 1.02), q, |g| {
-            soup(g, true);
+            if k != 0 {
+                soup(g, true);
+            }
             // The last is for somebody left-handed.
             let hand = if k == 6 { -1.0 } else { 1.0 };
             for (x, i) in [(0.17f32, 0usize), (0.20, 2), (-0.17, 1), (-0.20, 1)] {
@@ -515,6 +517,23 @@ pub fn build() -> World {
             });
         });
     });
+    // The first has finished his, once his city is heard again, and been passed
+    // what he asked for.
+    let q = Quat::from_rotation_y(seat(0));
+    let place = Iso::new(q * v3(0.0, top, 1.02), q);
+    let mut g = Geo::default();
+    soup(&mut g, true);
+    part(&mut w, "quay-soup", 0, place, g.mesh, Motion::Here, Drive::While("", crate::watch::VOICE), 1.0, Noise::None);
+    let mut g = Geo::default();
+    soup(&mut g, false);
+    g.place(v3(0.015, 0.028, 0.02), Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.42), |g| cutlery(g, 0));
+    g.at(v3(0.075, 0.0, -0.165), |g| {
+        g.mat(Mat::Gilt, SILVER);
+        g.lathe(&[v2(0.0, 0.0), v2(0.024, 0.0), v2(0.026, 0.004), v2(0.012, 0.012), v2(0.026, 0.026), v2(0.030, 0.042), v2(0.027, 0.042), v2(0.022, 0.030), v2(0.0, 0.026)], 20);
+        g.mat(Mat::Plaster, [0.96, 0.96, 0.94]);
+        g.lathe(&[v2(0.026, 0.036), v2(0.012, 0.043), v2(0.0, 0.045)], 16);
+    });
+    part(&mut w, "quay-done", 0, place, g.mesh, Motion::Here, Drive::While(crate::watch::VOICE, ""), 1.0, Noise::None);
     for (k, text) in ["ANSELM QUAY", "MEREL ASKE", "OSRIC FENN", "ILSE VARRO", "TOBIAH CRANE", "SABINE HOLT"].into_iter().enumerate() {
         let q = Quat::from_rotation_y(seat(k));
         let at = q * v3(0.0, top + 0.026, 1.02 - 0.245 + 0.0165);

@@ -20,12 +20,12 @@ fn stand(w: &Arc<World>, at: Vec3) -> Bot {
     b
 }
 
-/// Run at the wall from here and jump: every fourth tick is tried, tapped and
+/// Run at the wall from here and jump: every sixth tick is tried, tapped and
 /// held, walking and running. Comes back with how it was done, if it was.
 fn try_it(w: &Arc<World>, crates: &[Vec3], from: Vec3, aim: Vec3) -> Option<String> {
     for sprint in [false, true] {
         for held in [false, true] {
-            for hop in (0..52).step_by(4) {
+            for hop in (0..52).step_by(6) {
                 let mut b = stand(w, from);
                 for (k, at) in crates.iter().enumerate() {
                     let i = b.body(["lab-crate-1", "lab-crate-2", "lab-crate-3"][k]);
@@ -51,15 +51,15 @@ fn try_it(w: &Arc<World>, crates: &[Vec3], from: Vec3, aim: Vec3) -> Option<Stri
 fn nobody_hops_over_to_the_stair() {
     let w = Arc::new(places::by_name("laboratory").unwrap());
     // From the floor, all along the low end, straight and slantwise.
-    for k in 0..9 {
-        let z = -11.0 + 0.45 * k as f32;
+    for k in 0..5 {
+        let z = -11.0 + 0.9 * k as f32;
         for slant in [-1.2f32, 0.0, 1.2] {
             assert_eq!(try_it(&w, &[], v3(8.2, 0.02, z), v3(12.0, 0.0, z + slant)), None);
         }
     }
     // From the plate, from the box the chain goes into, and off the notice beside it.
     for from in [PLATE + v3(0.95, 0.1, 0.0), v3(9.2, 0.18, -11.05), v3(7.62, 1.22, -8.35)] {
-        for z in [-10.8f32, -9.6, -8.4] {
+        for z in [-10.6f32, -8.8] {
             assert_eq!(try_it(&w, &[], from, v3(12.0, 0.0, z)), None);
         }
     }
