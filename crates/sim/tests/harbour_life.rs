@@ -43,6 +43,12 @@ fn the_street_is_lived_in_and_never_twice_the_same() {
     assert!(stirs(&mut b, 60.0).is_empty(), "somebody spoke in the silence");
     b.sim.flags.insert(VOICE.into());
     assert!(stirs(&mut b, 14.0).is_empty(), "somebody talked over the great bell");
+    // Then everybody at once, and fewer and fewer of them.
+    let cry = stirs(&mut b, 26.0);
+    let half = cry.iter().filter(|c| c.0 < 60.0 + 14.0 + 13.0).count();
+    println!("{} remarks, {half} of them in the first half", cry.len());
+    assert!(cry.len() >= 40 && half > cry.len() * 6 / 10);
+    assert!(cry.windows(2).all(|w| w[0].1 != w[1].1 && w[1].0 - w[0].0 < 2.0));
     let all = stirs(&mut b, 600.0);
     println!("{} in ten minutes", all.len());
     for (t, w) in all.iter().take(20) {
@@ -79,6 +85,7 @@ fn the_same_game_always_sounds_the_same() {
     stirs(&mut c, 60.0);
     let mut c = Bot::new(Sim::load(porch(), &c.sim.save()).unwrap());
     let rest = stirs(&mut c, 59.0);
+    let whole: Vec<_> = whole.into_iter().filter(|w| w.0 > 61.0).collect();
     assert!(!rest.is_empty());
     assert!(whole.ends_with(&rest) || rest.iter().all(|r| whole.contains(r)), "{rest:?}\n{whole:?}");
 }
@@ -89,6 +96,7 @@ fn it_is_heard_from_everywhere_in_the_city() {
     for (area, p) in [("bonded-store", v3(0.0, 0.0, -6.0)), ("custom-house", v3(-9.2, 0.0, -3.0)), ("exchange-hall", v3(0.0, 0.0, -3.0)), ("above-the-exchange", v3(0.0, 0.0, 0.8))] {
         let mut b = stand(area, p);
         b.sim.flags.insert(VOICE.into());
+        stirs(&mut b, 40.0);
         let n = stirs(&mut b, 180.0);
         println!("{area}: {} in three minutes", n.len());
         assert!(n.len() >= 8, "{area}: {} in three minutes", n.len());

@@ -96,6 +96,9 @@ fn the_great_bell_is_heard_from_its_first_stroke() {
     let quiet = db(&out[at - 2 * sec..at]);
     let soon = db(&out[at..at + sec / 10]);
     let strokes: Vec<f32> = (0..12).map(|k| at + (k as f32 * spire_sim::watch::STROKE * sec as f32) as usize).map(|a| db(&out[a..a + sec])).collect();
+    // Between the strokes, and through the doors, everybody is talking.
+    let level = |from: f32, to: f32| average(&out[at + (from * sec as f32) as usize..at + (to * sec as f32) as usize]);
+    println!("between the second and third strokes {:.1} dB, between the fifth and sixth {:.1}", level(8.0, 9.0), level(21.9, 22.9));
     let jump = out[at..].windows(3).fold(0.0f32, |a, w| a.max((w[2] - w[0]).abs()));
     println!("before {quiet:.0} dB; first tenth of a second {soon:.1}; strokes {strokes:.1?}; loudest {:.1}, furthest between samples {jump:.3}", db(&out[at..]));
     assert_eq!(quiet, -180.0, "something was heard before the bell");
@@ -136,6 +139,7 @@ fn the_city_has_something_to_say() {
         }
         let sec = RATE as usize * 2;
         let bell = db(&out[..sec * 55]);
+        println!("{what}: second by second from the first stroke {:.0?}", out[..sec * 56].chunks(sec).map(average).collect::<Vec<_>>());
         let after = &out[sec * 80..];
         // How far the liveliest quarter second stands above the bed under it.
         let mut q: Vec<f32> = after.chunks(sec / 4).map(average).collect();

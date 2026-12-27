@@ -31,8 +31,12 @@ pub struct Haunt {
     pub life: Life,
 }
 
-/// Seconds after the great bell begins before anybody thinks of answering it.
+/// Seconds after the great bell begins, once the shutters are going back: a whole
+/// city finds that it can be heard, and everybody has been waiting to say something.
 const WAKING: f32 = 15.0;
+/// It lasts this long, in so many remarks. After that it is only a harbour.
+const ALL_AT_ONCE: f32 = 24.0;
+const REMARKS: usize = 44;
 /// Something is due about once in this many seconds.
 const TURN: f64 = 9.0;
 /// Farther off than this it could not be told from the wind. Bells carry.
@@ -55,8 +59,12 @@ impl Sim {
     }
 
     pub(crate) fn stir(&mut self) {
-        if self.world.haunts.is_empty() || !self.flags.contains(VOICE) || self.pealing.is_none_or(|t| t < WAKING) {
+        let since = self.pealing.unwrap_or(0.0) - WAKING;
+        if self.world.haunts.is_empty() || !self.flags.contains(VOICE) || since < 0.0 {
             return;
+        }
+        if since < ALL_AT_ONCE {
+            return self.outcry(since);
         }
         let n = (self.time / TURN).floor();
         let now = (self.time - n * TURN) as f32;
@@ -77,12 +85,7 @@ impl Sim {
             _ => [first, f32::MAX],
         };
         let Some(k) = beats.iter().position(|t| due(*t)) else { return };
-        let w = self.world.clone();
-        let near: Vec<_> = w
-            .haunts
-            .iter()
-            .filter(|h| kind(h.life) && self.off(h.area, h.pos).is_some_and(|l| l < if let Life::Bell(_) = h.life { BELLSHOT } else { EARSHOT }))
-            .collect();
+        let near = self.within(kind);
         if near.is_empty() {
             return;
         }
@@ -91,7 +94,28 @@ impl Sim {
             // From the next window along.
             i = (i + 1) % near.len();
         }
-        let h = near[i];
+        self.heard(near[i]);
+    }
+
+    /// Everybody at once, dying away as they remember their manners.
+    fn outcry(&mut self, since: f32) {
+        // Thick and fast to begin with, and farther and farther between.
+        let when = |k: usize| ALL_AT_ONCE * ((k as f32 + 0.9 * round(k as f64, 0.569_840_290_9)) / REMARKS as f32).powf(1.5);
+        for k in (0..REMARKS).filter(|k| since - DT < when(*k) && when(*k) <= since) {
+            let near = self.within(|l| matches!(l, Life::Talk(_)));
+            if !near.is_empty() {
+                self.heard(near[(round(k as f64 + 1.0, 0.618_033_988_7) * near.len() as f32) as usize % near.len()]);
+            }
+        }
+    }
+
+    /// What there is of a kind near enough to be told from the wind.
+    fn within(&self, kind: impl Fn(Life) -> bool) -> Vec<Haunt> {
+        let far = |h: &Haunt| if let Life::Bell(_) = h.life { BELLSHOT } else { EARSHOT };
+        self.world.haunts.iter().filter(|h| kind(h.life) && self.off(h.area, h.pos).is_some_and(|l| l < far(h))).copied().collect()
+    }
+
+    fn heard(&mut self, h: Haunt) {
         self.events.push(Event::Stir { area: h.area, pos: h.pos, life: h.life });
     }
 }
