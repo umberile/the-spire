@@ -871,7 +871,7 @@ impl Renderer {
         self.lamps = [None; POINT_SHADOWS];
         let mut bytes = 0u64;
         let fonts = Fonts::new();
-        let mut atlas = Atlas::new(2048);
+        let mut atlas = Atlas::roomy(2048);
         let mut areas = vec![];
         for a in &w.areas {
             // Group triangles into blocks of space so whole blocks can be skipped.
@@ -992,7 +992,7 @@ impl Renderer {
         let t = self.gpu.device.create_texture(&TextureDescriptor {
             label: Some("inscriptions"),
             size: Extent3d { width: atlas.n as u32, height: atlas.n as u32, depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            mip_level_count: Atlas::SIZES as u32,
             sample_count: 1,
             dimension: TextureDimension::D2,
             format: TextureFormat::R8Unorm,
@@ -1000,7 +1000,9 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        write_r8(&self.gpu.queue, &t, atlas.n as u32, &atlas.px);
+        for (i, (n, px)) in atlas.shrunk().iter().enumerate() {
+            write_r8(&self.gpu.queue, &t, i as u32, *n as u32, px);
+        }
         let meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
         self.world = Some(GpuWorld { areas, meshes, glyphs: t.create_view(&Default::default()), bytes });
         self.bind = None;
@@ -1868,7 +1870,7 @@ impl Renderer {
 
     fn ui_pass(&mut self, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, clear: bool) {
         if self.ui.atlas.dirty {
-            write_r8(&self.gpu.queue, &self.ui_tex, self.ui.atlas.n as u32, &self.ui.atlas.px);
+            write_r8(&self.gpu.queue, &self.ui_tex, 0, self.ui.atlas.n as u32, &self.ui.atlas.px);
             self.ui.atlas.dirty = false;
         }
         let n = self.ui.verts.len().min(65536 / 6 * 6);
@@ -2116,9 +2118,9 @@ pub fn layout_sign(s: &Sign, fonts: &Fonts, mut put: impl FnMut(char, f32, f32, 
     (widest, total)
 }
 
-fn write_r8(q: &Queue, t: &Texture, n: u32, px: &[u8]) {
+fn write_r8(q: &Queue, t: &Texture, mip_level: u32, n: u32, px: &[u8]) {
     q.write_texture(
-        t.as_image_copy(),
+        TexelCopyTextureInfo { mip_level, ..t.as_image_copy() },
         px,
         TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n), rows_per_image: Some(n) },
         Extent3d { width: n, height: n, depth_or_array_layers: 1 },

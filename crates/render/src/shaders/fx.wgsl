@@ -172,7 +172,7 @@ struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 }
 @fragment fn fs_sign(i: TOut) -> @location(0) vec4f {
     let c = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
-    let a = textureSample(tex_glyph, samp_clamp, i.uv).r * c;
+    let a = textureSample(tex_glyph, samp, i.uv).r * c;
     let far = 1.0 - smoothstep(30.0, 70.0, distance(i.pos, V.cam.xyz));
     return vec4f(mix(vec3f(1.0), i.ink, a * far), 1.0);
 }
@@ -180,7 +180,7 @@ struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 /// Writing that answered a voice: light, not ink.
 @fragment fn fs_sung(i: TOut) -> @location(0) vec4f {
     let c = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
-    let a = textureSample(tex_glyph, samp_clamp, i.uv).r * c;
+    let a = textureSample(tex_glyph, samp, i.uv).r * c;
     let live = 0.75 + 0.45 * textureSampleLevel(tex_noise, samp, i.pos.xz * 0.21 + i.pos.y * 0.17 + V.cam.w * 0.03, 0.0).b;
     return vec4f(i.ink * a * live, 0.0);
 }

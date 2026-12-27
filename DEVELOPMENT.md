@@ -23,6 +23,8 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Drawing order.** Lighting a pixel costs far more than finding out how near it is. In each view the shapes are laid down first, depth only, and then only what shows is lit. Ferns take part in that and grass does not (`Scatter::dense`): blades hide too little of each other to be worth drawing twice. The two passes must agree on depth to the last bit, which is what `@invariant` in `world.wgsl` is for.
 
+**Letters in the world** are painted from one sheet (`Atlas::roomy`) that also has smaller, averaged copies, so that a distant plate fades into a grey line and does not break up into black crumbs. A crumb is what the dead-pixel check on Windows once took for a dead pixel.
+
 **Extreme range** uses a reversed, infinite 32-bit depth buffer, so a candle and a tower 17 km tall share one frame. Far storeys are simpler copies.
 
 **Light.** One sun per area with four shadow slices (the two far ones are kept between frames), and clustered small lights with cube shadows that are redrawn only when something near them moves. Indoors, a grid of probes (`probes.rs`) looks round each room once at loading and remembers what it saw. When a flame is lit those spots are lit again on a thread of their own, a few bounces deep, and the picture eases towards the answer. Stained glass colours the sun that comes through it, sunbeams are drawn as a pass of their own at half the width and height, and polished floors reflect what was on the screen a frame ago. HDR, ambient shading, bloom, filmic tone curve.
