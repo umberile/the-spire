@@ -289,14 +289,14 @@ pub fn build() -> World {
             g.place(at.p, at.q, |g| ascent::papered(g, -W, W, h, &doors(k).into_iter().map(gap).collect::<Vec<_>>()));
             if k <= 3 {
                 let at = side(2, upper(k));
-                g.place(at.p, at.q, |g| ascent::papered(g, -I, W, h, &doors(k + 1).into_iter().map(gap).collect::<Vec<_>>()));
+                g.place(at.p, at.q, |g| ascent::papered(g, -W, W, h, &doors(k + 1).into_iter().map(gap).collect::<Vec<_>>()));
             }
         }
         // Over the last of the south galleries it goes on up, and near the top
         // it thinks better of it and is the other way up.
         let at = side(2, upper(4));
         g.place(at.p, at.q, |g| {
-            ascent::papered(g, -I, W, UNDER - RH - upper(4) + 0.24, &doors(5).into_iter().map(gap).collect::<Vec<_>>());
+            ascent::papered(g, -W, W, UNDER - RH - upper(4) + 0.24, &doors(5).into_iter().map(gap).collect::<Vec<_>>());
         });
         let at = under(0.0, W);
         g.place(at.p, at.q, |g| ascent::papered(g, -W, W, RH - 0.24, &(0..7).map(|j| gap(DOOR_X + 2.1 * j as f32)).collect::<Vec<_>>()));
@@ -534,7 +534,7 @@ pub fn build() -> World {
         } else {
             b.solid("dining chair", Support::Rests, |g| g.place(v3(a.sin() * r, table, a.cos() * r), q, ascent::chair));
         }
-        b.a.steam.push(Steam { pos: v3(a.sin() * 1.02, top + 0.07, a.cos() * 1.02), size: 0.08, when: "", until: "" });
+        b.a.steam.push(Steam { pos: v3(a.sin() * 1.02, top + 0.07, a.cos() * 1.02), size: 0.08, when: "", until: if k == 0 { crate::watch::VOICE } else { "" } });
     }
     b.solid("candles on the table", Support::Rests, |g| g.at(Vec3::Y * top, |g| {
         g.mat(Mat::Gilt, SILVER);

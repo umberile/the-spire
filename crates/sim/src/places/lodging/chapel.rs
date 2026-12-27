@@ -105,7 +105,7 @@ pub fn build() -> World {
     let r = 2.7;
     b.ghost("chapel shell", Support::Shell, |g| {
         g.mat(Mat::Ashlar, STONE);
-        shell(g, lo, hi, T, [&[Hole { x: 0.0, w: DW + 0.02, sill: 0.0, spring: DH + 0.01, rise: 0.0 }], &[], &[], &[]]);
+        shell(g, lo, hi, T, [&[Hole { x: 0.0, w: DW + 0.02, sill: 0.0, spring: DH + 0.01, rise: 0.0 }], &[], &[Hole { x: 0.0, w: r * 2.0, sill: H - r, spring: H + r, rise: 0.0 }], &[]]);
     })
     .solid = true;
     b.solid("chapel ribs", Support::Fixed, |g| {
@@ -150,8 +150,16 @@ pub fn build() -> World {
     });
     b.solid("chapel window", Support::Fixed, |g| {
         // The wheel, in the one wall that could not be a floor.
-        g.with(Affine3A::from_translation(v3(0.0, H, LONG - 0.06)), |g| gothic::rose(g, r, 0.5, shade(STONE, 0.92)));
-        let p = Pane { pose: Iso::yaw(v3(0.0, H, LONG - 0.012), PI), half: Vec2::splat(r) };
+        // Its stone is let into the wall, a finger proud, with a moulding round.
+        let deep = 0.5;
+        let face = LONG - 0.02;
+        g.place(v3(0.0, H, face + deep * 0.5), Quat::from_rotation_y(PI), |g| gothic::rose(g, r, deep, shade(STONE, 0.92)));
+        g.place(v3(0.0, H, LONG), Quat::from_rotation_y(PI), |g| {
+            g.mat(Mat::Carved, STONE);
+            let e = r + 0.07;
+            g.sweep(&[v2(-0.10, -0.02), v2(0.11, -0.02), v2(0.11, 0.03), v2(0.07, 0.05), v2(0.05, 0.10), v2(-0.02, 0.12), v2(-0.06, 0.07), v2(-0.10, 0.05)], &[v3(-e, -e, 0.0), v3(e, -e, 0.0), v3(e, e, 0.0), v3(-e, e, 0.0)], Vec3::Z, true, false);
+        });
+        let p = Pane { pose: Iso::yaw(v3(0.0, H, face + deep * 0.5 + 0.05), PI), half: Vec2::splat(r) };
         let half = Hole { x: 0.0, w: r * 2.0, sill: -0.001, spring: 0.0, rise: 1.0 };
         gothic::glaze(g, &p, &[(Vec2::ZERO, half)]);
         g.with(Affine3A::from_translation(p.pose.p) * Affine3A::from_rotation_z(PI) * Affine3A::from_translation(-p.pose.p), |g| gothic::glaze(g, &p, &[(Vec2::ZERO, half)]));
@@ -262,7 +270,7 @@ pub fn build() -> World {
     for (n, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("chapel-{n}"), area: 0, pos: p, body: None, fuel: Fuel::Lamp, lit: true, shadow: n == 0, mesh: None });
     }
-    b.a.lights.push(Light { pos: v3(0.0, H, LONG - 1.9), color: v3(0.72, 0.80, 1.0) * 9.0, radius: 14.0, shadow: true, flicker: 0.0 });
+    b.a.lights.push(Light { pos: v3(0.0, H, LONG - 3.6), color: v3(0.72, 0.80, 1.0) * 6.0, radius: 14.0, shadow: true, flicker: 0.0 });
     b.a.lights.push(Light { pos: v3(0.0, H + 1.8, 5.4), color: v3(0.95, 0.86, 0.74) * 2.2, radius: 9.0, shadow: false, flicker: 0.0 });
 
     b.portal("well", Iso::ID, DOORWAY);
