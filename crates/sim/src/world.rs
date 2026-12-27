@@ -62,6 +62,40 @@ impl World {
             p.to_portal = ti;
             p.xf = from.inv().then(&flip).then(&to);
         }
+        for (ar, i) in [(a.0, ia), (b.0, ib)] {
+            self.areas[ar].portals[i].lid = self.roofed_beyond(ar, i);
+        }
+    }
+
+    /// Would sunlight coming in by this opening have had to pass through
+    /// something in the place beyond?
+    fn roofed_beyond(&self, area: usize, i: usize) -> bool {
+        let (a, p) = (&self.areas[area], &self.areas[area].portals[i]);
+        if a.env.sun == Vec3::ZERO || p.normal().dot(a.env.sun_dir) >= 0.0 {
+            return false;
+        }
+        let (o, d) = (&self.areas[p.to_area], p.xf.dir(a.env.sun_dir));
+        // Walls that nobody can ever reach were never made solid, but they
+        // keep the light out like any others.
+        let shell: Vec<Tri> = o
+            .pieces
+            .iter()
+            .filter(|p| !p.solid && p.support == Support::Shell)
+            .flat_map(|p| o.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3))
+            .filter_map(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| o.mesh.verts[i as usize].p());
+                Tri::new(a, b, c, 0, 0, false)
+            })
+            .collect();
+        let mut open = 0;
+        for x in 0..5 {
+            for y in 0..5 {
+                let l = Vec3::new((x as f32 / 4.0 - 0.5) * p.w * 0.9, p.h * (0.05 + 0.9 * y as f32 / 4.0), -0.05);
+                let from = p.xf.point(p.pose.point(l));
+                open += (o.bvh.ray(from, d, 800.0, true).is_none() && !shell.iter().any(|t| t.ray(from, d, 800.0, true).is_some())) as i32;
+            }
+        }
+        open < 13
     }
 
     /// Take in everything from another world. Its places keep their names.

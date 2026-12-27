@@ -96,6 +96,9 @@ pub struct Portal {
     /// The part on this side that covers it while at rest: from here nothing
     /// shows until that has moved. Empty if it always stands open.
     pub door: &'static str,
+    /// The place beyond is roofed, so this place's sun can't come in by it.
+    /// Neither side can see the other's walls; this is how it knows.
+    pub lid: bool,
 }
 
 impl Portal {
@@ -627,6 +630,9 @@ pub struct Scatter {
     pub range: f32,
     /// A plainer mesh to use beyond a distance.
     pub far: Option<(usize, f32)>,
+    /// Whether it hides so much of itself that it is quicker to draw twice:
+    /// broad leaves are, blades of grass are not.
+    pub dense: bool,
 }
 
 /// Thin sheets of cloud that drift across the tower. Each lies along `yaw` and
@@ -690,6 +696,8 @@ pub struct Area {
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.
     pub underfoot: Option<fn(f32, f32) -> Mat>,
+    /// Another pair of footsteps keeps this far behind the traveller here.
+    pub second: Option<f32>,
     /// Rooms with bounced light: the box it is worked out in, and how far
     /// apart the points are at which it is.
     pub probes: Option<(Vec3, Vec3, f32)>,
@@ -772,6 +780,7 @@ impl AreaBuilder {
             to_portal: usize::MAX,
             xf: Iso::ID,
             door: "",
+            lid: false,
         });
     }
 

@@ -143,14 +143,14 @@ Odile, of the steps. To look round. The room is left blank, and the ink has been
 
 The next line is yours. No name yet, and nothing under purpose. Under room, in a hand you have seen before, it already says 712."),
     d("statue", "The card", Kind::Letter,
-"THE PROVOST, FROM THE LIFE
+"AN ANGEL, FROM THE LIFE
 Marble, with ironwork.
 
-The sculptor was asked for a likeness. She said she went by what she had seen on the stairs, and she took eleven years over it.
+The sculptor said she could not carve what she had never seen, so I had her shown. She was eleven years over it, and in all that time asked for nothing except that the window be kept shut.
 
 On the first night it was left alone in here it got as far as the door.
 
-The chains are my own addition. I am told they spoil the line of the arms. C.V."),
+The chains are my own addition. I am told they spoil the line of the wings. C.V."),
     d("primer-ignis", "A Primer of Ignis", Kind::Letter,
 "For new arrivals. Do not take it out of the hall.
 
@@ -178,7 +178,11 @@ Second row. More coats. One has a child's mitten in each pocket, both for the le
 
 Third row. Hats. One umbrella, wet.
 
-Fourth row. A walking stick, ebony, for a bad knee. ~Owner no longer needs it. I was right about the knee. C.V.
+Fourth row. A walking stick, ebony, for a bad knee.
+
+~Owner no longer needs it. I was right about the knee. C.V.
+
+Fifth row. One pair of footsteps, handed in from the stair. No trouble to anyone. They will see you as far as the door.
 
 On the table. One ring, black, on a saucer. Please do not put it on. He gives advice.
 
@@ -286,15 +290,17 @@ Twenty-first. The needle is on nine and there is a good foot of dial after that.
 
 You will be young, and lately insulted, and you will have landed in the tree.
 
-There was a manual in this box. It went to the first of you, in the year of the floods. The second had the sword. The third had the pill, and most of my good advice.
+There was a manual in this box, and a sword, and a pill, and they were to be yours. A gentleman came down on a rope, years ago, and asked for all three by name.
 
-There is a turnip.
+I told him they were meant for somebody. He said yes, and told me who, and what a lot of noise you would have made with them.
+
+He didn't want the turnip.
 
 The cushion stays. I have only the one.
 
-When you have finished vowing things, go round by the left of the big stone. There is a path up to the road. It has always been there, and not one of you has asked.
+When you have finished vowing things, go round by the left of the big stone. There is a path up to the road. It has always been there, and he is the only one who asked.
 
-~I used to get four or five of these a year at the door, all with the same look on them. C.V."),
+~I used to get four or five of these a year at the door, all with the same look on them. Then one without it. I counted the spoons. C.V."),
     d("returns", "Returned this week", Kind::Ledger,
 "The Body as a Furnace. Pages stuck together. It wasn't glue.
 
@@ -306,9 +312,39 @@ On Being Struck by Lightning. Brought back by the family.
 
 A Short Way to Live For Ever. Two thousand four hundred and eight pages.
 
+Great Love, a Life. The author would like it known that everybody in it was extremely useful.
+
 Against Heaven, volumes 1 to 211. Volume 212 is promised for Thursday.
 
 ~Every time the boy wins, there turns out to be another sky on top of that one, with ruder people in it. I have had to buy shelves. C.V."),
+    d("improve", "A handbill", Kind::Letter,
+"ARE YOU AS GOOD AS YOU COULD BE?
+
+We weren't, either.
+
+Evenings, in the lower hall. There is nothing to pay and nothing to learn. You will notice a slight cough, and then an interest in other people's opinions, and then that you agree.
+
+Nobody has ever left. We asked, and he said he was very happy.
+
+Leave your coat with the porter.
+
+~I went, to see how it was done. Forty chairs, and the same gentleman in all of them. When I looked into him he was a scrap, the sort of thing one finds left over from a soul, and he had made it go round forty. I took notes. I have asked him to leave the kitchens alone. C.V."),
+    d("exchanges", "Exchanges", Kind::Letter,
+"LIKE FOR LIKE. THE STAFF DO NOT ARBITRATE.
+
+Offered, the answers for Thursday. Wanted, anything about Dorrit.
+
+Offered, an arm, left, my own. Wanted, the same, better.
+
+Offered, two thirds of a spell. Wanted, your third. Let us each come alone, and each say so.
+
+Offered, a skin, six yards, one owner. Wanted, a word with anybody else who has a snake in the family.
+
+Offered, friendship. Wanted, which evenings you are out.
+
+~One of these is mine. I put it up to see who would answer. C.V.
+
+~It says the last one, sir."),
     d("reckoning", "A pocket book", Kind::Ledger,
 "Strength, 2.1. Quickness, 2.6. Constitution, 2.2. Spirit, 3.4.
 

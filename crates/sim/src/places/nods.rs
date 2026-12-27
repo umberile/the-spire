@@ -205,6 +205,79 @@ pub fn silks(g: &mut Geo, twigs: &[Vec3]) {
     }
 }
 
+/// Rope enough for the cliff, coiled by somebody tidy, and the list he worked
+/// from lying on it. Returns where the list is.
+pub fn rope(g: &mut Geo) -> Vec3 {
+    let thick = 0.017;
+    for k in 0..5 {
+        let (r, y) = (0.215 - 0.004 * ((k * 3) % 5) as f32, thick + 0.031 * k as f32);
+        let ring: Vec<Vec3> = (0..=30).map(|i| { let a = TAU * i as f32 / 30.0; v3(a.cos() * r, y + 0.004 * (a * 2.0 + k as f32).sin(), a.sin() * r) }).collect();
+        g.mat(Mat::Cloth, shade([0.60, 0.48, 0.30], 0.92 + 0.04 * (k % 3) as f32));
+        g.sweep(&ngon(9, thick, 0.0), &ring, Vec3::Y, false, false);
+    }
+    let y = 0.163;
+    g.place(v3(-0.03, y, 0.06), Quat::from_rotation_y(0.32), |g| {
+        g.mat(Mat::Paper, [0.88, 0.82, 0.68]);
+        g.boxy(v3(-0.115, 0.0, -0.155), v3(0.115, 0.004, 0.155));
+        g.mat(Mat::Ash, [0.14, 0.11, 0.10]);
+        for k in 0..4 {
+            let (z, l) = (-0.115 + 0.050 * k as f32, [0.10f32, 0.08, 0.06, 0.14][k]);
+            g.quad(v3(-0.055, 0.0045, z + 0.004), v3(-0.055 + l, 0.0045, z + 0.004), v3(-0.055 + l, 0.0045, z - 0.004), v3(-0.055, 0.0045, z - 0.004));
+            // Three of them ticked.
+            if k < 3 {
+                g.quad(v3(-0.094, 0.0045, z), v3(-0.084, 0.0045, z + 0.012), v3(-0.080, 0.0045, z + 0.008), v3(-0.089, 0.0045, z - 0.004));
+                g.quad(v3(-0.086, 0.0045, z + 0.012), v3(-0.080, 0.0045, z + 0.012), v3(-0.064, 0.0045, z - 0.014), v3(-0.069, 0.0045, z - 0.016));
+            }
+        }
+    });
+    v3(-0.03, y, 0.06)
+}
+
+/// It has hold of something upright: head up, back towards +z, and a wing for
+/// each end of the year.
+pub fn cicada(g: &mut Geo) {
+    g.mat(Mat::Leather, [0.16, 0.12, 0.08]);
+    ball(g, v3(0.0, 0.0, 0.013), v3(0.016, 0.036, 0.013), 16);
+    ball(g, v3(0.0, 0.030, 0.014), v3(0.019, 0.012, 0.013), 14);
+    g.mat(Mat::Wax, [0.45, 0.10, 0.06]);
+    for s in [-1.0f32, 1.0] {
+        ball(g, v3(s * 0.017, 0.036, 0.017), Vec3::splat(0.0055), 10);
+    }
+    for (s, tint) in [(-1.0f32, [0.15, 0.29, 0.10]), (1.0, [0.42, 0.24, 0.10])] {
+        let (root, out, tip, inn) = (v3(s * 0.007, 0.026, 0.026), v3(s * 0.031, 0.002, 0.012), v3(s * 0.026, -0.066, 0.008), v3(s * 0.003, -0.040, 0.024));
+        for (d, back) in [(0.0f32, false), (-0.0008, true)] {
+            let q = [root, inn, tip, out].map(|p| p + Vec3::Z * d);
+            g.mat(Mat::Paper, tint);
+            if (s > 0.0) != back { g.quad(q[0], q[1], q[2], q[3]) } else { g.quad(q[3], q[2], q[1], q[0]) }
+        }
+        g.mat(Mat::Leather, shade(tint, 0.45));
+        for (a, c) in [(root, tip), (root, out), (out, tip), (root.lerp(out, 0.5), tip)] {
+            g.bar(a + Vec3::Z * 0.0008, c + Vec3::Z * 0.0008, 0.0011, 0.0006, 5);
+        }
+    }
+}
+
+/// On the clerk's table: a pile of handbills, all the same.
+pub fn handbills(b: &mut AreaBuilder, at: Vec3) {
+    let turn = |k: usize| 0.20 + 0.05 * (k as f32 * 2.1).sin();
+    b.solid("handbills", Support::Rests, |g| g.at(at, |g| {
+        for k in 0..9 {
+            g.mat(Mat::Paper, shade([0.86, 0.80, 0.62], 0.94 + 0.03 * (k % 3) as f32));
+            g.place(Vec3::Y * 0.0032 * k as f32, Quat::from_rotation_y(turn(k)), |g| g.boxy(v3(-0.080, 0.0, -0.115), v3(0.080, 0.0028, 0.115)));
+        }
+        g.place(Vec3::Y * 0.0289, Quat::from_rotation_y(turn(8)), |g| {
+            g.mat(Mat::Ash, [0.16, 0.10, 0.09]);
+            for k in 0..8 {
+                let (z, l) = (-0.022 + 0.015 * k as f32, [0.100f32, 0.112, 0.085, 0.118][k % 4]);
+                g.quad(v3(-0.060, 0.0, z + 0.002), v3(-0.060 + l, 0.0, z + 0.002), v3(-0.060 + l, 0.0, z - 0.002), v3(-0.060, 0.0, z - 0.002));
+            }
+        });
+    }));
+    let flat = Iso::new(at + Quat::from_rotation_y(turn(8)) * v3(0.0, 0.0292, -0.070), Quat::from_rotation_y(turn(8)) * Quat::from_rotation_x(-FRAC_PI_2));
+    b.a.signs.push(Sign { text: "ARE YOU AS GOOD\nAS YOU COULD BE?", pose: flat, w: 0.145, h: 0.046, size: 0.0145, ink: [0.16, 0.10, 0.09], sung: false });
+    b.interact(Interact::new("improve", "Read a handbill", Verb::Read("improve"), at + Vec3::Y * 0.03, 0.15, 2.4).dark());
+}
+
 /// In the porter's lost property: a ring on a saucer.
 pub fn ring_on_saucer(b: &mut AreaBuilder, at: Vec3) {
     b.solid("a ring on a saucer", Support::Rests, |g| g.at(at, |g| {
@@ -312,6 +385,85 @@ pub fn slip(b: &mut AreaBuilder, at: Vec3) {
         "A slip of green stone with the library's stamp on it, and no writing at all. One end has been polished by a great many foreheads.",
         "You try it. \"Nineteen days late,\" it says, somewhere behind your eyes. \"Fourpence.\"",
     ]), at + Vec3::Y * 0.02, 0.16, 2.3));
+}
+
+/// At the quiet end of the gallery: a jar of wine, and who it is for.
+pub fn wine(w: &mut World, b: &mut AreaBuilder, at: Vec3) {
+    b.solid("a jar of wine", Support::Rests, |g| g.at(at, |g| {
+        let green: Tint = [0.15, 0.27, 0.17];
+        g.mat(Mat::Marble, green);
+        g.lathe(&[v2(0.0, 0.0), v2(0.062, 0.0), v2(0.088, 0.045), v2(0.098, 0.105), v2(0.082, 0.165), v2(0.046, 0.200), v2(0.040, 0.222), v2(0.050, 0.236), v2(0.038, 0.236), v2(0.032, 0.215), v2(0.0, 0.205)], 32);
+        g.mat(Mat::Cloth, [0.55, 0.10, 0.07]);
+        g.lathe(&[v2(0.0415, 0.204), v2(0.0465, 0.207), v2(0.0465, 0.214), v2(0.0405, 0.217)], 24);
+        // A label, hung on the same string.
+        g.place(v3(0.0, 0.118, 0.0985), Quat::from_rotation_x(-0.10), |g| {
+            g.mat(Mat::Paper, [0.90, 0.84, 0.68]);
+            g.boxy(v3(-0.028, -0.032, 0.0), v3(0.028, 0.040, 0.0016));
+            g.mat(Mat::Ash, [0.14, 0.11, 0.10]);
+            for k in 0..4 {
+                let y = 0.024 - 0.013 * k as f32;
+                g.quad(v3(-0.019, y - 0.0016, 0.002), v3([0.018, 0.010, 0.016, 0.004][k], y - 0.0016, 0.002), v3([0.018, 0.010, 0.016, 0.004][k], y + 0.0016, 0.002), v3(-0.019, y + 0.0016, 0.002));
+            }
+        });
+    }));
+    let cup = at + v3(0.21, 0.0, 0.07);
+    b.solid("a cup with somebody in it", Support::Rests, |g| g.at(cup, |g| {
+        g.mat(Mat::Plaster, [0.84, 0.86, 0.84]);
+        g.lathe(&[v2(0.0, 0.0), v2(0.026, 0.0), v2(0.028, 0.006), v2(0.046, 0.022), v2(0.054, 0.046), v2(0.051, 0.046), v2(0.043, 0.025), v2(0.0, 0.012)], 28);
+        g.mat(Mat::Marble, [0.42, 0.44, 0.16]);
+        g.lathe(&[v2(0.0455, 0.0290), v2(0.0, 0.0290)], 24);
+        // Curled up on its side, with its chin on the edge.
+        for k in 0..8 {
+            let a = 0.6 + 0.62 * k as f32;
+            let r = [0.0105f32, 0.0125, 0.0135, 0.0140, 0.0135, 0.0125, 0.0110, 0.0085][k];
+            g.mat(Mat::Wax, [0.93, 0.90, 0.84]);
+            ball(g, v3(a.cos() * 0.024, 0.0325, a.sin() * 0.024), v3(r, r * 0.92, r), 14);
+        }
+        g.mat(Mat::Wax, [0.30, 0.20, 0.12]);
+        ball(g, v3(0.6f32.cos() * 0.031, 0.036, 0.6f32.sin() * 0.031 - 0.004), Vec3::splat(0.0036), 8);
+    }));
+    let mut top = 0.0;
+    let stub = at + v3(0.40, 0.0, -0.05);
+    b.solid("candle by the wine", Support::Rests, |g| g.at(stub, |g| {
+        g.mat(Mat::Gilt, props::BRASS);
+        g.lathe(&[v2(0.0, 0.0), v2(0.055, 0.0), v2(0.062, 0.012), v2(0.024, 0.014), v2(0.022, 0.05), v2(0.0, 0.05)], 18);
+        g.at(v3(0.0, 0.05, 0.0), |g| top = props::candle(g, 0.015, 0.09));
+    }));
+    w.wicks.push(WickDef { part: None, id: "wine-candle".into(), area: 0, pos: stub + Vec3::Y * (0.05 + top + 0.012), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
+    b.interact(Interact::new("wine", "Look at the jar", Verb::Listen(&[
+        "Green bamboo wine, a good year, and most of it gone. The label says NOT FOR DRINKING. FOR FOLLOWING.",
+        "There is a fat white grub in the cup, the colour of a pearl, and extremely drunk.",
+        "Somebody has poured a little on the floor and got down on hands and knees to see which crack it went for. You can still see the knees.",
+    ]), at + v3(0.10, 0.10, 0.04), 0.24, 2.6));
+}
+
+/// Across from the readers' board: what people here will give one another, and for what.
+/// `wall` is the middle of the board, facing the room.
+pub fn exchanges(b: &mut AreaBuilder, wall: Iso) {
+    let mut r = Rng::new(61);
+    b.solid("exchange board", Support::Fixed, |g| g.place(wall.p, wall.q, |g| {
+        g.mat(Mat::Panel, shade(OAK, 0.75));
+        g.bevel(v3(-0.50, -0.40, -0.03), v3(0.50, 0.46, 0.030), 0.012);
+        g.mat(Mat::Paper, [0.88, 0.82, 0.68]);
+        g.boxy(v3(-0.30, 0.325, 0.0), v3(0.30, 0.43, 0.034));
+        g.mat(Mat::Cloth, [0.17, 0.20, 0.13]);
+        g.boxy(v3(-0.46, -0.36, 0.0), v3(0.46, 0.30, 0.034));
+        for (k, (x, y, w, h)) in [(-0.29f32, 0.14f32, 0.12f32, 0.10f32), (0.02, 0.16, 0.13, 0.085), (0.31, 0.12, 0.11, 0.12), (-0.24, -0.17, 0.14, 0.12), (0.14, -0.15, 0.15, 0.13)].into_iter().enumerate() {
+            g.place(v3(x, y, 0.034 + 0.0006 * k as f32), Quat::from_rotation_z(r.s() * 0.09), |g| {
+                g.mat(Mat::Paper, shade([[0.90, 0.84, 0.68], [0.84, 0.78, 0.60], [0.88, 0.85, 0.76]][k % 3], r.range(0.94, 1.04)));
+                g.boxy(v3(-w, -h, 0.0), v3(w, h, 0.0025));
+                g.mat(Mat::Ash, [0.13, 0.11, 0.12]);
+                for i in 0..((h * 2.0 - 0.05) / 0.026) as usize {
+                    let (y, l) = (h - 0.045 - 0.026 * i as f32, r.range(0.9, 1.65) * w);
+                    g.quad(v3(-w * 0.8, y - 0.0028, 0.003), v3(l - w * 0.8, y - 0.0028, 0.003), v3(l - w * 0.8, y + 0.0028, 0.003), v3(-w * 0.8, y + 0.0028, 0.003));
+                }
+                g.mat(Mat::Gilt, props::BRASS);
+                ball(g, v3(0.0, h - 0.014, 0.005), Vec3::splat(0.007), 9);
+            });
+        }
+    }));
+    b.a.signs.push(Sign { text: "EXCHANGES", pose: Iso::new(wall.point(v3(0.0, 0.3775, 0.0350)), wall.q), w: 0.56, h: 0.09, size: 0.064, ink: [0.12, 0.09, 0.08], sung: false });
+    b.interact(Interact::new("exchanges", "Read the board", Verb::Read("exchanges"), wall.point(v3(0.0, 0.0, 0.06)), 0.48, 2.8));
 }
 
 /// In the laboratory: a three-legged pot, what came out of it, the pocket book
@@ -475,7 +627,7 @@ pub fn seclusion(b: &mut AreaBuilder, wall: Iso, o: Hole) {
     let card = Iso::new(wall.point(v3(o.x, slot - 0.122, 0.0465)), wall.q);
     b.a.signs.push(Sign { text: "IN SECLUSION\nBACK IN 300 YEARS", pose: card, w: 0.27, h: 0.13, size: 0.030, ink: [0.12, 0.09, 0.08], sung: false });
     b.solid("milk bottles", Support::Rests, |g| g.place(wall.p, wall.q, |g| {
-        for (x, z) in [(0.30f32, 0.074f32), (0.40, 0.070), (0.505, 0.076), (0.70, 0.072)] {
+        for (x, z) in [(0.30f32, 0.080f32), (0.40, 0.080), (0.505, 0.080), (0.70, 0.080)] {
             g.at(v3(o.x + x - 0.62, 0.62, z), |g| {
                 g.mat(Mat::Marble, [0.62, 0.70, 0.68]);
                 g.lathe(&[v2(0.0, 0.0), v2(0.036, 0.0), v2(0.039, 0.008), v2(0.039, 0.135), v2(0.020, 0.182), v2(0.019, 0.208), v2(0.024, 0.212), v2(0.024, 0.226), v2(0.0, 0.226)], 18);

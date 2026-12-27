@@ -87,12 +87,32 @@ pub struct Atlas {
     x: usize,
     y: usize,
     row: usize,
+    /// Blank pixels kept round each letter, and counted as part of it.
+    room: usize,
     map: HashMap<(Face, u16, char), Glyph>,
 }
 
 impl Atlas {
     pub fn new(n: usize) -> Atlas {
-        Atlas { n, px: vec![0; n * n], dirty: true, x: 1, y: 1, row: 0, map: HashMap::new() }
+        Atlas { n, px: vec![0; n * n], dirty: true, x: 1, y: 1, row: 0, room: 0, map: HashMap::new() }
+    }
+    /// One whose letters are to be seen from afar, through smaller copies of
+    /// the sheet (`shrunk`). The blank keeps each letter out of the next one.
+    pub fn roomy(n: usize) -> Atlas {
+        Atlas { room: 1 << (Self::SIZES - 1), ..Atlas::new(n) }
+    }
+    pub const SIZES: usize = 5;
+    /// The sheet, then copies each half as wide as the one before.
+    pub fn shrunk(&self) -> Vec<(usize, Vec<u8>)> {
+        let mut all = vec![(self.n, self.px.clone())];
+        for _ in 1..Self::SIZES {
+            let (n, px) = all.last().unwrap();
+            let half = n / 2;
+            let sum = |x: usize, y: usize| px[y * n + x] as u32 + px[y * n + x + 1] as u32;
+            let small = (0..half * half).map(|i| ((sum(i % half * 2, i / half * 2) + sum(i % half * 2, i / half * 2 + 1) + 2) / 4) as u8).collect();
+            all.push((half, small));
+        }
+        all
     }
     pub fn glyph(&mut self, fonts: &Fonts, f: Face, px: f32, c: char) -> Glyph {
         let q = (px * 4.0).round() as u16;
@@ -100,12 +120,14 @@ impl Atlas {
             return *g;
         }
         let (m, bits) = fonts.font(f).rasterize(c, q as f32 / 4.0);
-        if self.x + m.width + 1 >= self.n {
+        let room = if m.width > 0 { self.room } else { 0 };
+        let (w, h) = (m.width + 2 * room, m.height + 2 * room);
+        if self.x + w + 1 >= self.n {
             self.x = 1;
             self.y += self.row + 1;
             self.row = 0;
         }
-        if self.y + m.height + 1 >= self.n {
+        if self.y + h + 1 >= self.n {
             // Full: start again. Everything on screen is asked for every
             // frame, so it is all back by the next one.
             self.px.fill(0);
@@ -113,18 +135,18 @@ impl Atlas {
             (self.x, self.y, self.row) = (1, 1, 0);
         }
         for r in 0..m.height {
-            let at = (self.y + r) * self.n + self.x;
+            let at = (self.y + room + r) * self.n + self.x + room;
             self.px[at..at + m.width].copy_from_slice(&bits[r * m.width..(r + 1) * m.width]);
         }
         let k = 1.0 / self.n as f32;
         let g = Glyph {
-            uv: [self.x as f32 * k, self.y as f32 * k, (self.x + m.width) as f32 * k, (self.y + m.height) as f32 * k],
-            off: [m.xmin as f32, -(m.ymin as f32 + m.height as f32)],
-            size: [m.width as f32, m.height as f32],
+            uv: [self.x as f32 * k, self.y as f32 * k, (self.x + w) as f32 * k, (self.y + h) as f32 * k],
+            off: [m.xmin as f32 - room as f32, -(m.ymin as f32 + m.height as f32) - room as f32],
+            size: [w as f32, h as f32],
             advance: m.advance_width,
         };
-        self.x += m.width + 1;
-        self.row = self.row.max(m.height);
+        self.x += w + 1;
+        self.row = self.row.max(h);
         self.dirty = true;
         self.map.insert((f, q, c), g);
         g

@@ -14,7 +14,7 @@ use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Mat, Mesh, Vertex};
+use spire_sim::geo::{Geo, Mat, Mesh, Vertex};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -188,6 +188,7 @@ struct GpuScatter {
     mesh: usize,
     range: f32,
     far: Option<(usize, f32)>,
+    dense: bool,
 }
 
 struct GpuArea {
@@ -200,6 +201,9 @@ struct GpuArea {
     sung: Vec<(usize, Vec<SignV>)>,
     /// For each doorway, how much sun stands in it on this side: 0..1.
     gate_sun: Vec<f32>,
+    /// What stands in the doorways to keep the sun out where there is a roof
+    /// beyond. Only the sun ever meets it.
+    lids: Option<(Buffer, Buffer, u32)>,
 }
 
 /// A far slice of sun shadow, drawn once and kept until the traveller has
@@ -245,8 +249,13 @@ struct Targets {
 }
 
 struct Pipes {
+    shape: RenderPipeline,
+    shape_clip: RenderPipeline,
+    fern: RenderPipeline,
+    fern_clip: RenderPipeline,
+    fern_lit: RenderPipeline,
     opaque: RenderPipeline,
-    opaque_clip: RenderPipeline,
+    burning: RenderPipeline,
     leaf: RenderPipeline,
     leaf_clip: RenderPipeline,
     sky: RenderPipeline,
@@ -419,10 +428,24 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         color: BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
         alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
     });
-    let solid = |name: &str, fs: &str, cull| {
+    let solid = |name: &str, fs: &str, cull, compare| {
         world_pipe(d, &pl, samples, PipeSpec {
             name,
             vs: (&world, "vs"),
+            fs: Some((&world, fs)),
+            buffers: &vb,
+            cull,
+            write: compare != CompareFunction::Equal,
+            compare,
+            pass: keep,
+            blend: None,
+            color: true,
+        })
+    };
+    let deep = |name: &str, fs: &str, cull| {
+        world_pipe(d, &pl, samples, PipeSpec {
+            name,
+            vs: (&world, "vs_deep"),
             fs: Some((&world, fs)),
             buffers: &vb,
             cull,
@@ -430,7 +453,7 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             compare: CompareFunction::GreaterEqual,
             pass: keep,
             blend: None,
-            color: true,
+            color: false,
         })
     };
     let gate = |name: &str, vs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
@@ -478,10 +501,15 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         })
     };
     Pipes {
-        opaque: solid("opaque", "fs", Some(wgpu::Face::Back)),
-        opaque_clip: solid("opaque beyond", "fs_clip", Some(wgpu::Face::Back)),
-        leaf: solid("leaf", "fs", None),
-        leaf_clip: solid("leaf beyond", "fs_clip", None),
+        shape: deep("shapes", "fs_deep", Some(wgpu::Face::Back)),
+        shape_clip: deep("shapes beyond", "fs_deep_clip", Some(wgpu::Face::Back)),
+        fern: deep("ferns", "fs_deep", None),
+        fern_clip: deep("ferns beyond", "fs_deep_clip", None),
+        opaque: solid("opaque", "fs", Some(wgpu::Face::Back), CompareFunction::Equal),
+        fern_lit: solid("ferns lit", "fs", None, CompareFunction::Equal),
+        burning: solid("burning", "fs_clip", Some(wgpu::Face::Back), CompareFunction::GreaterEqual),
+        leaf: solid("leaf", "fs", None, CompareFunction::GreaterEqual),
+        leaf_clip: solid("leaf beyond", "fs_clip", None, CompareFunction::GreaterEqual),
         sky: world_pipe(d, &pl, samples, PipeSpec {
             name: "sky",
             vs: (&sky, "vs_sky"),
@@ -843,7 +871,7 @@ impl Renderer {
         self.lamps = [None; POINT_SHADOWS];
         let mut bytes = 0u64;
         let fonts = Fonts::new();
-        let mut atlas = Atlas::new(2048);
+        let mut atlas = Atlas::roomy(2048);
         let mut areas = vec![];
         for a in &w.areas {
             // Group triangles into blocks of space so whole blocks can be skipped.
@@ -894,7 +922,7 @@ impl Renderer {
                         all.extend(v);
                     }
                     bytes += (all.len() * size_of::<Inst>()) as u64;
-                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far }
+                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far, dense: s.dense }
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
@@ -938,6 +966,17 @@ impl Renderer {
                     lit as f32 / 25.0
                 })
                 .collect();
+            let mut g = Geo::default();
+            for p in a.portals.iter().filter(|p| p.lid) {
+                // Set back, so that no bias lets a line of light in along the
+                // edge, and wide enough that nothing slants in round it.
+                let x = p.w * 0.5 + 0.6;
+                g.place(p.pose.p, p.pose.q, |g| g.boxy(Vec3::new(-x, -0.6, -0.6), Vec3::new(x, p.h + 0.6, -0.12)));
+            }
+            let lids = (!g.mesh.idx.is_empty()).then(|| {
+                let vb = self.gpu.buffer("lids", BufferUsages::VERTEX, bytemuck::cast_slice(&g.mesh.verts));
+                (vb, self.gpu.buffer("lids", BufferUsages::INDEX, bytemuck::cast_slice(&g.mesh.idx)), g.mesh.idx.len() as u32)
+            });
             bytes += (a.mesh.verts.len() * size_of::<Vertex>() + idx.len() * 4) as u64;
             areas.push(GpuArea {
                 vb: self.gpu.buffer("area", BufferUsages::VERTEX, bytemuck::cast_slice(&a.mesh.verts)),
@@ -947,12 +986,13 @@ impl Renderer {
                 signs: (!sv.is_empty()).then(|| (self.gpu.buffer("signs", BufferUsages::VERTEX, bytemuck::cast_slice(&sv)), sv.len() as u32)),
                 sung,
                 gate_sun,
+                lids,
             });
         }
         let t = self.gpu.device.create_texture(&TextureDescriptor {
             label: Some("inscriptions"),
             size: Extent3d { width: atlas.n as u32, height: atlas.n as u32, depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            mip_level_count: Atlas::SIZES as u32,
             sample_count: 1,
             dimension: TextureDimension::D2,
             format: TextureFormat::R8Unorm,
@@ -960,7 +1000,9 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        write_r8(&self.gpu.queue, &t, atlas.n as u32, &atlas.px);
+        for (i, (n, px)) in atlas.shrunk().iter().enumerate() {
+            write_r8(&self.gpu.queue, &t, i as u32, *n as u32, px);
+        }
         let meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
         self.world = Some(GpuWorld { areas, meshes, glyphs: t.create_view(&Default::default()), bytes });
         self.bind = None;
@@ -1199,8 +1241,14 @@ impl Renderer {
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
                 let deep = -p.normal() * if close { 0.32 } else { 0.0 };
-                let c = p.outline();
+                let mut c = p.outline();
                 let n = c.len();
+                // A shade too big, tucked in behind the stone all round, or
+                // what is behind this place shows along the edge as a hair of sky.
+                let mid = c.iter().copied().sum::<Vec3>() / n as f32;
+                for v in &mut c {
+                    *v += (*v - mid).normalize_or_zero() * 0.008;
+                }
                 let first = gate_verts.len() as u32;
                 for off in [Vec3::ZERO, deep] {
                     for k in 1..n - 1 {
@@ -1593,6 +1641,7 @@ impl Renderer {
                 slots.push(u);
             }
         }
+        let sun_jobs = shadow_jobs.len();
         for (ci, li) in pages.iter().enumerate() {
             let Some(l) = li.filter(|_| redraw[ci]).map(|i| &f.lights[i]) else { continue };
             for (fi, (d, up)) in [
@@ -1630,7 +1679,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for (slot, view, area, planes) in &shadow_jobs {
+        for (ji, (slot, view, area, planes)) in shadow_jobs.iter().enumerate() {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -1668,6 +1717,11 @@ impl Renderer {
             if let Some((a, b)) = run {
                 p.draw_indexed(a..b, 0, 0..1);
                 st.shadow_draws += 1;
+            }
+            if let Some((vb, ib, n)) = ga.lids.as_ref().filter(|_| ji < sun_jobs) {
+                p.set_vertex_buffer(0, vb.slice(..));
+                p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
+                p.draw_indexed(0..*n, 0, 0..1);
             }
             for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
                 let gm = &gw.meshes[*mesh];
@@ -1816,7 +1870,7 @@ impl Renderer {
 
     fn ui_pass(&mut self, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, clear: bool) {
         if self.ui.atlas.dirty {
-            write_r8(&self.gpu.queue, &self.ui_tex, self.ui.atlas.n as u32, &self.ui.atlas.px);
+            write_r8(&self.gpu.queue, &self.ui_tex, 0, self.ui.atlas.n as u32, &self.ui.atlas.px);
             self.ui.atlas.dirty = false;
         }
         let n = self.ui.verts.len().min(65536 / 6 * 6);
@@ -1898,30 +1952,12 @@ impl Draw<'_> {
         p.set_scissor_rect(v.scissor[0], v.scissor[1], v.scissor[2], v.scissor[3]);
         p.set_stencil_reference(v.level);
         p.set_bind_group(0, self.bind, &[slot]);
-        p.set_pipeline(if beyond { &pipes.opaque_clip } else { &pipes.opaque });
         p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
-        let mut with_holes = beyond;
-        for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
-            let gm = &self.gw.meshes[*mesh];
-            if *ar == v.area && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
-                // Only the pipeline that can leave holes will do for cloth on fire.
-                let holes = beyond || burn.is_some();
-                if holes != with_holes {
-                    with_holes = holes;
-                    p.set_pipeline(if holes { &pipes.opaque_clip } else { &pipes.opaque });
-                }
-                p.set_vertex_buffer(0, gm.vb.slice(..));
-                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
-                p.draw_indexed(0..gm.count, 0, k as u32 + 1..k as u32 + 2);
-                st.draws += 1;
-                st.tris += gm.count as u64 / 3;
-            }
-        }
-        if with_holes != beyond {
-            p.set_pipeline(&pipes.opaque);
-        }
-        p.set_vertex_buffer(0, ga.vb.slice(..));
-        p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
+        // Whether all of a box is on the far side of the doorway.
+        let past = |lo: Vec3, hi: Vec3| {
+            let n = v.clip.truncate();
+            n.dot(Vec3::select(n.cmpge(Vec3::ZERO), lo, hi)) + v.clip.w > 0.0
+        };
         let mut order: Vec<(f32, &Chunk)> = ga
             .chunks
             .iter()
@@ -1929,14 +1965,24 @@ impl Draw<'_> {
             .map(|c| (if c.far { 1e9 } else { 0.0 } + v.cam.p.clamp(c.lo, c.hi).distance(v.cam.p), c))
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, c) in order {
-            p.draw_indexed(c.first..c.first + c.count, 0, 0..1);
-            st.draws += 1;
-            st.tris += c.count as u64 / 3;
-        }
-        if !ga.scatter.is_empty() {
-            p.set_pipeline(if beyond { &pipes.leaf_clip } else { &pipes.leaf });
-            for s in &ga.scatter {
+        let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool| {
+            for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
+                let gm = &self.gw.meshes[*mesh];
+                if *ar == v.area && burn.is_some() == on_fire && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
+                    p.set_vertex_buffer(0, gm.vb.slice(..));
+                    p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                    p.draw_indexed(0..gm.count, 0, k as u32 + 1..k as u32 + 2);
+                    st.draws += 1;
+                    st.tris += gm.count as u64 / 3;
+                }
+            }
+        };
+        let leaves = |p: &mut RenderPass<'_>, st: &mut Stats, dense: bool, whole: &RenderPipeline, parted: &RenderPipeline| {
+            let mut cut = beyond;
+            p.set_pipeline(if beyond { parted } else { whole });
+            for s in ga.scatter.iter().filter(|s| s.dense == dense) {
+                let mut cells: Vec<_> = s.cells.iter().map(|c| (v.cam.p.clamp(c.2, c.3).distance(v.cam.p), c)).filter(|(d, c)| *d < s.range && sees(&v.planes, c.2, c.3)).collect();
+                cells.sort_by(|a, b| a.0.total_cmp(&b.0));
                 p.set_vertex_buffer(1, s.inst.slice(..));
                 for near in [true, false] {
                     let (mesh, from) = match (near, s.far) {
@@ -1948,9 +1994,12 @@ impl Draw<'_> {
                     let gm = &self.gw.meshes[mesh];
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
-                    for (first, n, lo, hi) in &s.cells {
-                        let d = v.cam.p.clamp(*lo, *hi).distance(v.cam.p);
-                        if d >= from && d < to && sees(&v.planes, *lo, *hi) {
+                    for (d, (first, n, lo, hi)) in &cells {
+                        if *d >= from && *d < to {
+                            if beyond && cut == past(*lo, *hi) {
+                                cut = !cut;
+                                p.set_pipeline(if cut { parted } else { whole });
+                            }
                             let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
                             p.draw_indexed(0..gm.count, 0, *first..*first + n);
                             st.draws += 1;
@@ -1959,7 +2008,35 @@ impl Draw<'_> {
                     }
                 }
             }
+            p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
+        };
+        // Lighting a surface is dear and most of them are behind another, so
+        // the shapes go down first and then only what shows is lit.
+        for lit in [false, true] {
+            let mut cut = beyond && !lit;
+            p.set_pipeline(if lit { &pipes.opaque } else if cut { &pipes.shape_clip } else { &pipes.shape });
+            things(p, st, false);
+            p.set_vertex_buffer(0, ga.vb.slice(..));
+            p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
+            for (_, c) in &order {
+                // Only what stands in the doorway itself needs cutting off at it.
+                if beyond && !lit && cut == past(c.lo, c.hi) {
+                    cut = !cut;
+                    p.set_pipeline(if cut { &pipes.shape_clip } else { &pipes.shape });
+                }
+                p.draw_indexed(c.first..c.first + c.count, 0, 0..1);
+                st.draws += 1;
+                st.tris += c.count as u64 / 3;
+            }
+            if lit {
+                leaves(p, st, true, &pipes.fern_lit, &pipes.fern_lit);
+            } else {
+                leaves(p, st, true, &pipes.fern, &pipes.fern_clip);
+            }
         }
+        p.set_pipeline(&pipes.burning);
+        things(p, st, true);
+        leaves(p, st, false, &pipes.leaf, &pipes.leaf_clip);
         p.set_pipeline(&pipes.sky);
         p.draw(0..3, 0..1);
         st.draws += 1;
@@ -2041,9 +2118,9 @@ pub fn layout_sign(s: &Sign, fonts: &Fonts, mut put: impl FnMut(char, f32, f32, 
     (widest, total)
 }
 
-fn write_r8(q: &Queue, t: &Texture, n: u32, px: &[u8]) {
+fn write_r8(q: &Queue, t: &Texture, mip_level: u32, n: u32, px: &[u8]) {
     q.write_texture(
-        t.as_image_copy(),
+        TexelCopyTextureInfo { mip_level, ..t.as_image_copy() },
         px,
         TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n), rows_per_image: Some(n) },
         Extent3d { width: n, height: n, depth_or_array_layers: 1 },

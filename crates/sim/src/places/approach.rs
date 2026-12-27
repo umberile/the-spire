@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{cliff, front, nods, props, tower};
+use super::{cliff, emblem, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -205,7 +205,7 @@ pub fn build() -> World {
         mist_base: 3.0,
         air: 3400.0,
         air_pow: 1.45,
-        shafts: 0.0011,
+        shafts: 0.0007,
         shaft_range: 120.0,
         exposure: 1.45,
         shadow_range: 260.0,
@@ -987,11 +987,11 @@ fn camps(s: &mut Site, w: &mut World) {
         g.mat(Mat::Wood, [0.36, 0.27, 0.20]);
         g.bar(v3(0.0, 0.0, 0.0), v3(0.0, 4.7, 0.0), 0.05, 0.04, 8);
         g.bar(v3(-0.75, 4.35, 0.03), v3(0.75, 4.35, 0.03), 0.03, 0.03, 7);
-        g.mat(Mat::Cloth, [0.17, 0.20, 0.30]);
+        g.mat(Mat::Cloth, [0.085, 0.095, 0.150]);
         g.boxy(v3(-0.68, 2.0, 0.055), v3(0.68, 4.35, 0.075));
         g.mat(Mat::Cloth, [0.52, 0.42, 0.20]);
         g.boxy(v3(-0.68, 2.0, 0.050), v3(0.68, 2.10, 0.085));
-        g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.55)), |g| figures::emblem(g, [0.80, 0.76, 0.66])));
+        g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.70)), |g| emblem::emblem(g, 0.005)));
     });
     let _ = ban;
     let tb = s.stand("candle table", -14.4, 119.6, PI, 0.5, 0.05, |g| {
@@ -1230,6 +1230,13 @@ fn asides(s: &mut Site) {
         }
     });
     s.taken.push((plot.x, plot.z, 3.6));
+    // One who has been here before, and knows it.
+    let at = named(s, "grave-twice", "DIED AGED 500\nTHEN AGED 15\nREGRETS NOTHING", &[
+        "Died aged five hundred, then aged fifteen. Regrets nothing. The ground in front has never been dug.",
+        "A cicada has hold of the top of the stone, months out of its season. One wing is green and the other is brown.",
+        "You have read this stone before. You are quite certain of it, and that it went worse last time.",
+    ], (-9.8, 283.0), 0.5, 1.0);
+    s.b.ghost("cicada", Support::Fixed, |g| g.place(at.point(v3(0.25, 1.36, 0.085)), at.q * Quat::from_rotation_z(0.35), |g| g.with(Affine3A::from_scale(Vec3::splat(1.35)), nods::cicada)));
     let at = named(s, "grave-bolt", "MAGDA ORRIN\nSTRUCK BY LIGHTNING\n8 TIMES AND ALWAYS\nFELT BETTER FOR IT", &["Magda Orrin. Struck by lightning eight times, and always felt better for it.", "The stone is split from the top down, and the edges of the split have run like wax. Nine, then."], (-11.6, 299.0), 0.5, 1.0);
     s.b.solid("split in the stone", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Ash, [0.035, 0.03, 0.03]);
@@ -1294,6 +1301,14 @@ fn asides(s: &mut Site) {
     let mut lid = Iso::ID;
     s.b.solid("somebody's box", Support::Rests, |g| g.place(p, q, |g| lid = nods::box_of_nothing(g)));
     s.read("fallen-note", "Read the inside of the lid", p + q * lid.p, 0.30, 2.6, false);
+    // Not everybody has to fall.
+    let p = put(s, 1.0, 0.55, 0.25);
+    let mut list = Vec3::ZERO;
+    s.b.solid("coil of rope", Support::Rests, |g| g.place(p, q, |g| list = nods::rope(g)));
+    s.say("rope", "Look at the rope", p + q * list, 0.26, 2.6, &[
+        "Forty fathoms of good rope, coiled and dry. Somebody knew exactly how long to cut it.",
+        "There is a list on top, in a small neat hand. Manual, sword, pill, all ticked. The next line is a date eleven years off, and the name of a village.",
+    ]);
     // The tree that breaks the fall, and what it has kept.
     let (tu, tz) = (u + 1.0, z + 6.3);
     let (trunk, crown) = figures::dead_tree(77, 9.5);
@@ -1523,7 +1538,7 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
         }
     }
     for (i, inst) in all.into_iter().enumerate() {
-        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)) });
+        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)), dense: false });
     }
 
     let mut m = figures::pebble();
@@ -1546,5 +1561,5 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
         let k = 0.05 + if i < 3200 { 0.16 } else { 0.42 } * r.f().powi(3);
         inst.push([v3(x, land.at(x, z) + k * 0.12, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.5, r.s() * 0.5, r.range(0.6, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None });
+    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None, dense: false });
 }

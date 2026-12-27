@@ -1,9 +1,9 @@
-//! Milestone 2: the Vestibule. A tall sunlit nave with the Provost chained up
+//! Milestone 2: the Vestibule. A tall sunlit nave with an angel chained up
 //! in the middle of it, the ring where flame is learned, and the Warm Gate.
 //! Behind one of the hangings, the room where lost things are kept.
 
 use super::gothic::{self, facing, shade, Bay, Tint, Weave};
-use super::{colossus, figures, props};
+use super::{angel, figures, props};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::Rng;
@@ -27,6 +27,8 @@ const HIGH: f32 = 14.0;
 /// The doorway in from the porter's hall, and the way out at the far end.
 pub const IN: Hole = Hole { x: 0.0, w: 4.4, sill: 0.0, spring: 5.2, rise: 1.55 };
 pub const GATE: Hole = Hole { x: 0.0, w: 5.0, sill: 0.0, spring: 5.4, rise: 1.35 };
+/// The height of the three suns over the gate.
+const SUNS: f32 = 10.20;
 const SNUG: Hole = Hole { x: 0.0, w: 1.7, sill: 0.0, spring: 2.15, rise: 0.5 };
 
 const STONE: Tint = [0.93, 0.87, 0.78];
@@ -177,7 +179,7 @@ fn nave(w: &mut World) -> AreaBuilder {
         mist_density: 0.0035,
         mist_height: 60.0,
         exposure: 2.5,
-        shafts: 0.013,
+        shafts: 0.0044,
         shaft_range: 42.0,
         shadow_range: 46.0,
         wind: 0.10,
@@ -440,6 +442,8 @@ fn nave(w: &mut World) -> AreaBuilder {
     b.a.panes = panes.into_iter().map(|p| p.0).collect();
 
     statue(&mut b);
+    shutters(&mut b);
+    corona(&mut b);
     lesson(&mut b);
     furniture(&mut b);
 
@@ -498,7 +502,7 @@ fn nave(w: &mut World) -> AreaBuilder {
     cord(w, &mut b);
     for (i, (id, flag)) in [("warm-near", "warm:near"), ("warm-high", "warm:high"), ("warm-dark", "warm:dark")].into_iter().enumerate() {
         w.rules.push(Rule { flag, when: vec![When::Lit(id)], text: "", keeps: false });
-        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, 9.98, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85 });
+        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, SUNS, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85 });
     }
     w.rules.push(Rule {
         flag: "warm-gate",
@@ -526,7 +530,7 @@ const PZ: f32 = 3.80;
 fn statue(b: &mut AreaBuilder) {
     let at = v3(0.0, 0.0, -18.2);
     b.solid("statue plinth", Support::Rests, |g| g.at(at, |g| {
-        // Long enough for the train of his cloak and the foot he has got down.
+        // Long enough for its robe behind and the foot it has got down in front.
         let slab = |g: &mut Geo, e: f32, y0: f32, y1: f32, b: f32| g.bevel(v3(-2.85 - e, y0, -3.95 - e), v3(2.85 + e, y1, PZ + e), b);
         g.mat(Mat::Marble, [0.30, 0.27, 0.28]);
         slab(g, 0.24, 0.0, 0.20, 0.04);
@@ -544,52 +548,135 @@ fn statue(b: &mut AreaBuilder) {
         g.mat(Mat::Gilt, shade(props::BRASS, 0.8));
         g.bevel(v3(-0.62, 0.645, PZ - 0.12), v3(0.62, 0.95, PZ - 0.075), 0.012);
     }));
-    b.a.signs.push(Sign { text: "THE PROVOST, FROM THE LIFE", pose: Iso::new(at + v3(0.0, 0.797, PZ - 0.073), Quat::IDENTITY), w: 1.16, h: 0.2, size: 0.078, ink: [0.10, 0.07, 0.05], sung: false });
+    b.a.signs.push(Sign { text: "AN ANGEL, FROM THE LIFE", pose: Iso::new(at + v3(0.0, 0.797, PZ - 0.073), Quat::IDENTITY), w: 1.16, h: 0.2, size: 0.078, ink: [0.10, 0.07, 0.05], sung: false });
     b.interact(Interact::new("statue", "Read the card", Verb::Read("statue"), at + v3(0.0, 0.80, PZ - 0.07), 0.5, 3.0));
     let up = at + Vec3::Y * (PLINTH - 0.04);
-    let body = colossus::provost(0.0115);
+    let body = angel::angel(0.0115);
     b.solid("chained statue", Support::Rests, |g| g.at(up, |g| {
         g.with(Affine3A::from_scale(Vec3::splat(SX)), |g| {
             g.add(&body);
         });
     }));
-    // Irons on the wrists and neck, and chains away to the piers.
+    // Irons on whatever could be got at, and chains away to the piers and floor.
     b.solid("statue's chains", Support::Fixed, |g| {
         let iron = [0.30, 0.27, 0.25];
-        for s in [-1.0f32, 1.0] {
-            let wrist = up + v3(WR.x * s, WR.y, WR.z) * SX;
-            let along = v3(0.72 * s, 0.70, -0.05).normalize();
+        // A cuff of radius `r` round a limb, and where a chain leaves it for `to`.
+        let cuff = |g: &mut Geo, (at, along): (Vec3, Vec3), r: f32| {
             g.mat(Mat::Iron, iron);
-            g.place(wrist, Quat::from_rotation_arc(Vec3::Y, along), |g| g.lathe(&[v2(0.21, -0.17), v2(0.31, -0.18), v2(0.34, -0.10), v2(0.31, -0.04), v2(0.31, 0.04), v2(0.34, 0.10), v2(0.31, 0.18), v2(0.21, 0.17)], 24));
-            for (z, y) in [(4.2f32, 9.1f32), (-2.8, 8.7)] {
-                let ring = v3(s * (HX - T - 0.12), y, at.z + z);
-                let from = wrist + (ring - wrist).normalize() * 0.30;
-                g.mat(Mat::Iron, iron);
-                gothic::chain(g, from, ring, 0.35, 0.44);
-                // An iron plate bolted to the wall, with a staple.
-                let p = facing(v3(s * (HX - T), y, at.z + z), v3(-s, 0.0, 0.0));
-                g.place(p.p, p.q, |g| {
-                    g.bevel(v3(-0.75, -0.24, -0.02), v3(0.75, 0.24, 0.40), 0.03);
-                    for (x, yy) in [(-0.64f32, -0.15f32), (0.64, -0.15), (-0.64, 0.15), (0.64, 0.15)] {
-                        g.at(v3(x, yy, 0.40), |g| g.with(Affine3A::from_scale(v3(0.05, 0.05, 0.03)), |g| figures::ball(g, 8)));
-                    }
-                });
+            g.place(up + at * SX, Quat::from_rotation_arc(Vec3::Y, along.normalize()), |g| {
+                g.lathe(&[v2(r * 0.74, -0.17), v2(r, -0.18), v2(r + 0.03, -0.10), v2(r, -0.04), v2(r, 0.04), v2(r + 0.03, 0.10), v2(r, 0.18), v2(r * 0.74, 0.17)], 28);
+                for k in 0..6 {
+                    let a = TAU * k as f32 / 6.0;
+                    g.at(v3(a.cos() * r, 0.0, a.sin() * r), |g| g.with(Affine3A::from_scale(Vec3::splat(0.032)), |g| figures::ball(g, 8)));
+                }
+            });
+        };
+        let leave = |(at, along): (Vec3, Vec3), r: f32, to: Vec3| {
+            let (c, n) = (up + at * SX, along.normalize());
+            let d = to - c;
+            c + (d - n * d.dot(n)).normalize() * (r - 0.02)
+        };
+        cuff(g, angel::WRIST, 0.235);
+        cuff(g, angel::HAND, 0.225);
+        cuff(g, angel::WING, 0.400);
+        cuff(g, angel::LAME, 0.360);
+        // An iron plate bolted to each pier, with a staple.
+        for (s, z, y) in [(-1.0f32, 4.2f32, 9.1f32), (-1.0, -2.8, 8.7), (1.0, 4.2, 9.1)] {
+            let ring = v3(s * (HX - T - 0.12), y, at.z + z);
+            let (c, r) = if s > 0.0 { (angel::WING, 0.400) } else { (angel::WRIST, 0.235) };
+            gothic::chain(g, leave(c, r, ring), ring, 0.35, 0.44);
+            if z < 0.0 {
+                gothic::chain(g, leave(angel::LAME, 0.360, ring), ring, 0.30, 0.36);
             }
+            g.mat(Mat::Iron, iron);
+            let p = facing(v3(s * (HX - T), y, at.z + z), v3(-s, 0.0, 0.0));
+            g.place(p.p, p.q, |g| {
+                g.bevel(v3(-0.75, -0.24, -0.02), v3(0.75, 0.24, 0.40), 0.03);
+                for (x, yy) in [(-0.64f32, -0.15f32), (0.64, -0.15), (-0.64, 0.15), (0.64, 0.15)] {
+                    g.at(v3(x, yy, 0.40), |g| g.with(Affine3A::from_scale(v3(0.05, 0.05, 0.03)), |g| figures::ball(g, 8)));
+                }
+            });
         }
-        // The collar, and two short chains to the plinth.
-        let neck = up + colossus::NECK * SX;
+        // The collar, with one short chain to keep the head down, and another
+        // from the free hand to the plinth.
+        let neck = up + angel::NECK * SX;
         g.mat(Mat::Iron, iron);
-        g.place(neck, Quat::from_rotation_x(0.35), |g| g.lathe(&[v2(0.72, -0.16), v2(0.98, -0.18), v2(1.04, -0.08), v2(0.98, 0.0), v2(1.04, 0.08), v2(0.98, 0.18), v2(0.72, 0.16)], 32));
-        for s in [-1.0f32, 1.0] {
-            let to = v3(at.x + s * 2.35, PLINTH, at.z + 2.9);
-            let from = neck + v3(s * 0.55, -0.42, 0.75);
-            gothic::chain(g, from, to + Vec3::Y * 0.10, 0.2, 0.36);
+        g.place(neck, Quat::from_rotation_x(0.42), |g| g.lathe(&[v2(0.36, -0.15), v2(0.52, -0.17), v2(0.57, -0.08), v2(0.52, 0.0), v2(0.57, 0.08), v2(0.52, 0.17), v2(0.36, 0.15)], 36));
+        let floor = |x: f32, z: f32| v3(at.x + x, PLINTH, at.z + z);
+        let (low, side) = (floor(-0.72, 3.38), floor(2.45, 2.55));
+        for (from, to) in [(neck + v3(-0.06, -0.24, 0.50), low), (leave(angel::HAND, 0.225, side), side)] {
+            gothic::chain(g, from, to + Vec3::Y * 0.10, 0.12, 0.30);
             g.mat(Mat::Iron, iron);
             g.at(to, |g| g.lathe(&[v2(0.0, -0.02), v2(0.20, 0.0), v2(0.20, 0.05), v2(0.10, 0.09), v2(0.07, 0.16), v2(0.0, 0.17)], 14));
         }
     });
 }
-const WR: Vec3 = colossus::WRIST;
+
+/// A ring of candles on a long chain, between the door and the statue: the
+/// light its face is seen by.
+fn corona(b: &mut AreaBuilder) {
+    let at = v3(0.0, 8.5, -BAY);
+    const R: f32 = 1.25;
+    let iron = [0.20, 0.17, 0.15];
+    b.solid("ring of candles", Support::Hangs, |g| g.at(at, |g| {
+        g.mat(Mat::Iron, iron);
+        g.lathe(&[v2(R - 0.02, -0.09), v2(R + 0.03, -0.10), v2(R + 0.045, -0.06), v2(R + 0.03, 0.0), v2(R + 0.045, 0.06), v2(R + 0.03, 0.10), v2(R - 0.02, 0.09), v2(R - 0.02, -0.09)], 48);
+        for i in 0..12 {
+            let a = TAU * i as f32 / 12.0;
+            let d = v3(a.sin(), 0.0, a.cos());
+            g.mat(Mat::Iron, iron);
+            // A point like the crown's between each two candles, and a cup under each.
+            let e = a + TAU / 24.0;
+            g.at(v3(e.sin(), 0.0, e.cos()) * (R + 0.02) + Vec3::Y * 0.08, |g| g.lathe(&[v2(0.0, 0.0), v2(0.035, 0.0), v2(0.022, 0.05), v2(0.045, 0.09), v2(0.010, 0.17), v2(0.0, 0.24)], 8));
+            g.at(d * (R + 0.02) + Vec3::Y * 0.08, |g| {
+                g.lathe(&[v2(0.0, 0.0), v2(0.03, 0.0), v2(0.03, 0.03), v2(0.10, 0.05), v2(0.105, 0.075), v2(0.0, 0.065)], 14);
+                let h = 0.20 + 0.05 * ((i * 7) % 5) as f32;
+                g.at(Vec3::Y * 0.06, |g| { props::candle(g, 0.036, h); });
+                g.mat(Mat::Glow, [1.0, 0.66, 0.26]);
+                g.at(Vec3::Y * (0.06 + h + 0.055), |g| g.with(Affine3A::from_scale(v3(0.020, 0.052, 0.020)), |g| figures::ball(g, 10)));
+            });
+        }
+        // Four chains to a ring, and one up to the vault.
+        g.mat(Mat::Iron, iron);
+        for i in 0..4 {
+            let a = TAU * (i as f32 + 0.5) / 4.0;
+            gothic::chain(g, v3(a.sin() * R, 0.09, a.cos() * R), v3(a.sin() * 0.07, 1.62, a.cos() * 0.07), 0.0, 0.13);
+        }
+        g.at(Vec3::Y * 1.60, |g| g.lathe(&[v2(0.0, 0.0), v2(0.10, 0.02), v2(0.12, 0.06), v2(0.05, 0.12), v2(0.0, 0.14)], 14));
+        gothic::chain(g, v3(0.0, 1.70, 0.0), v3(0.0, HIGH + 6.05 - at.y, 0.0), 0.0, 0.19);
+    }));
+    b.a.lights.push(Light { pos: at - Vec3::Y * 1.2, color: v3(1.0, 0.70, 0.38) * 6.0, radius: 22.0, shadow: false, flicker: 0.10 });
+}
+
+/// The high window that would otherwise shine on the angel's face, shuttered
+/// to the spring of its arch at the sculptor's asking.
+fn shutters(b: &mut AreaBuilder) {
+    let at = facing(v3(HX - T + 0.10, 12.70, -BAY * 1.5), v3(-1.0, 0.0, 0.0));
+    b.solid("window shutters", Support::Fixed, |g| g.place(at.p, at.q, |g| {
+        for s in [-1.0f32, 1.0] {
+            for k in 0..6 {
+                let (x0, x1) = (0.001 + 0.281 * k as f32, 0.280 + 0.281 * k as f32);
+                let tone = 0.80 + 0.05 * ((k * 5 + 2 * (s > 0.0) as usize) % 4) as f32;
+                g.mat(Mat::Wood, [0.33 * tone, 0.24 * tone, 0.17 * tone]);
+                g.bevel(v3((s * x0).min(s * x1), 0.02, -0.03), v3((s * x0).max(s * x1), 3.12 - 0.012 * (k % 3) as f32, 0.02), 0.008);
+            }
+            g.mat(Mat::Wood, [0.27, 0.19, 0.13]);
+            for y in [0.36f32, 1.52, 2.68] {
+                g.bevel(v3((s * 0.05).min(s * 1.66), y, 0.018), v3((s * 0.05).max(s * 1.66), y + 0.17, 0.055), 0.01);
+                g.mat(Mat::Iron, [0.30, 0.27, 0.25]);
+                g.bevel(v3((s * 0.95).min(s * 1.68), y + 0.055, 0.054), v3((s * 0.95).max(s * 1.68), y + 0.115, 0.066), 0.004);
+                g.mat(Mat::Wood, [0.27, 0.19, 0.13]);
+            }
+        }
+        // The bar across, padlocked.
+        g.mat(Mat::Iron, [0.30, 0.27, 0.25]);
+        g.bevel(v3(-1.60, 1.02, 0.056), v3(1.60, 1.12, 0.090), 0.008);
+        for x in [-0.62f32, 0.62] {
+            g.bevel(v3(x - 0.05, 0.96, 0.016), v3(x + 0.05, 1.18, 0.105), 0.01);
+        }
+        g.bevel(v3(-0.10, 0.80, 0.066), v3(0.10, 1.05, 0.135), 0.02);
+    }));
+}
 
 /// Where the ring is let into the floor, in the light.
 pub const RING: Vec3 = Vec3::new(3.75, 0.0, -11.7);
@@ -620,10 +707,13 @@ fn furniture(b: &mut AreaBuilder) {
             g.at(v3(0.0, 1.75, 0.0), |g| { props::candle(g, 0.045, 0.10); });
         }));
     }
-    // The gate's three cold suns, on a dark panel over the arch.
-    b.solid("three cold suns", Support::Fixed, |g| g.at(v3(0.0, 9.98, -LONG), |g| {
+    // The gate's three cold suns, on a dark panel over the arch, and what is
+    // written about them.
+    b.solid("three cold suns", Support::Fixed, |g| g.at(v3(0.0, SUNS, -LONG), |g| {
         g.mat(Mat::Marble, [0.13, 0.125, 0.135]);
-        g.bevel(v3(-2.75, -0.50, -0.02), v3(2.75, 0.50, 0.09), 0.02);
+        g.bevel(v3(-2.75, -0.48, -0.02), v3(2.75, 0.86, 0.09), 0.02);
+        g.mat(Mat::Gilt, shade(props::BRASS, 0.95));
+        g.bevel(v3(-2.58, 0.46, 0.07), v3(2.58, 0.80, 0.115), 0.012);
         for k in 0..3 {
             g.place(v3((k as f32 - 1.0) * 1.7, 0.0, 0.09), Quat::from_rotation_x(FRAC_PI_2), |g| {
                 g.mat(Mat::Gilt, shade(props::BRASS, 0.8));
@@ -635,7 +725,7 @@ fn furniture(b: &mut AreaBuilder) {
             }
         }
     }));
-    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, 9.17, -LONG + 0.004), Quat::IDENTITY), w: 4.2, h: 0.42, size: 0.30, ink: [0.30, 0.24, 0.18], sung: false });
+    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], sung: false });
     b.interact(Interact::new("warm-gate", "Put a hand on the gate", Verb::Listen(&[
         "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, all of them out.",
         "Three suns, and somewhere in the hall three things that would burn.",
@@ -866,6 +956,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
             g.lathe(&[v2(0.0, 0.0), v2(0.055, 0.0), v2(0.055, 0.010), v2(0.045, 0.045), v2(0.012, 0.060), v2(0.012, 0.075), v2(0.0, 0.078)], 18);
         });
     });
+    super::nods::handbills(&mut b, table + v3(-0.50, 0.78, 0.20));
     super::nods::ring_on_saucer(&mut b, table + v3(0.46, 0.78, 0.17));
     let fire = v3(1.7, 0.0, -long + 1.55);
     let mut top = 0.0;
@@ -893,6 +984,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     b.a.triggers.push(Trigger { id: "lost-property", center: v3(0.0, 1.5, -1.5), half: v3(4.4, 2.0, 1.2), text: "Dark, and close, and full of coats. A light of your own would be a help here.", checkpoint: true });
     b.a.spawn = Iso::yaw(v3(0.0, 0.0, -1.4), 0.0);
     b.a.floor = -5.0;
+    b.a.second = Some(1.7);
     b
 }
 
