@@ -99,6 +99,7 @@ fn the_great_bell_is_heard_from_its_first_stroke() {
     // Between the strokes, and through the doors, everybody is talking.
     let level = |from: f32, to: f32| average(&out[at + (from * sec as f32) as usize..at + (to * sec as f32) as usize]);
     println!("between the second and third strokes {:.1} dB, between the fifth and sixth {:.1}", level(8.0, 9.0), level(21.9, 22.9));
+    assert!(level(21.9, 22.9) > level(8.0, 9.0) + 5.0, "the city has nothing to say to it");
     let jump = out[at..].windows(3).fold(0.0f32, |a, w| a.max((w[2] - w[0]).abs()));
     println!("before {quiet:.0} dB; first tenth of a second {soon:.1}; strokes {strokes:.1?}; loudest {:.1}, furthest between samples {jump:.3}", db(&out[at..]));
     assert_eq!(quiet, -180.0, "something was heard before the bell");

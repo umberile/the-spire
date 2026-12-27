@@ -94,7 +94,7 @@ impl Sim {
             // From the next window along.
             i = (i + 1) % near.len();
         }
-        self.heard(near[i]);
+        self.heard(near[i], 1.0);
     }
 
     /// Everybody at once, dying away as they remember their manners.
@@ -104,7 +104,7 @@ impl Sim {
         for k in (0..REMARKS).filter(|k| since - DT < when(*k) && when(*k) <= since) {
             let near = self.within(|l| matches!(l, Life::Talk(_)));
             if !near.is_empty() {
-                self.heard(near[(round(k as f64 + 1.0, 0.618_033_988_7) * near.len() as f32) as usize % near.len()]);
+                self.heard(near[(round(k as f64 + 1.0, 0.618_033_988_7) * near.len() as f32) as usize % near.len()], 3.0 - 2.0 * since / ALL_AT_ONCE);
             }
         }
     }
@@ -115,7 +115,7 @@ impl Sim {
         self.world.haunts.iter().filter(|h| kind(h.life) && self.off(h.area, h.pos).is_some_and(|l| l < far(h))).copied().collect()
     }
 
-    fn heard(&mut self, h: Haunt) {
-        self.events.push(Event::Stir { area: h.area, pos: h.pos, life: h.life });
+    fn heard(&mut self, h: Haunt, loud: f32) {
+        self.events.push(Event::Stir { area: h.area, pos: h.pos, life: h.life, loud });
     }
 }

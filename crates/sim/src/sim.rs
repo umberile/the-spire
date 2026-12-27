@@ -71,8 +71,8 @@ pub enum Event {
     /// Lies down, and is somewhere else on waking.
     Lay,
     Woke,
-    /// Somebody else's business, heard in passing.
-    Stir { area: usize, pos: Vec3, life: crate::harbour::Life },
+    /// Somebody else's business, heard in passing. An ordinary voice is 1.
+    Stir { area: usize, pos: Vec3, life: crate::harbour::Life, loud: f32 },
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]

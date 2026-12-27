@@ -83,7 +83,7 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
             let near = if sim.world.areas[*area].env.under.is_some() { 14.0 } else { 5.0 };
             (if *noise == Noise::Wood { Cue::Hinge } else { return None }, hear(sim, *area, *pos, near))
         }
-        Event::Stir { area, pos, life } => {
+        Event::Stir { area, pos, life, loud: raised } => {
             let (c, near, loud) = match life {
                 Life::Talk(0) => (Cue::Talk(Throat::Man), 14.0, 0.75),
                 Life::Talk(1) => (Cue::Talk(Throat::Woman), 14.0, 0.65),
@@ -92,8 +92,9 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
                 Life::Rigging => (Cue::Rigging, 16.0, 0.40),
                 Life::Bell(hz) => (Cue::Bell(*hz), 40.0, 0.34),
             };
-            let mut a = hear(sim, *area, *pos, near);
-            a.gain *= loud;
+            // Raising a voice makes it carry more than it makes it loud.
+            let mut a = hear(sim, *area, *pos, near * raised);
+            a.gain *= loud * raised.sqrt();
             // There is glass in the way, or a good deal of air.
             a.dull = (a.dull + 0.22).min(1.0);
             (c, a)
