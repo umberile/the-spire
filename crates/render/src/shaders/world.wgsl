@@ -64,8 +64,15 @@ struct Deep {
 }
 @fragment fn fs_deep() {}
 /// Through a doorway, nothing on this side of it belongs to the view.
+// Whether this belongs to the near side of the doorway it is seen through. The
+// question is asked once for a whole pixel, so the ones the sill runs through
+// must count as beyond it, or the sky under the far floor shows as bright dots.
+fn this_side(p: vec3f) -> bool {
+    let d = dot(vec4f(p, 1.0), V.clip);
+    return d < -fwidth(d);
+}
 @fragment fn fs_deep_clip(i: Deep) {
-    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
+    if (this_side(i.pos)) { discard; }
 }
 
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
@@ -501,7 +508,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
 }
 /// For what has holes: grass and leaves through a doorway, and cloth on fire.
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
+    if (this_side(i.pos)) { discard; }
     var e = 1e9;
     if (i.burn.w > 0.0) {
         // Cloth burns away from where it caught, black and then gone.

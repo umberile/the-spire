@@ -76,6 +76,10 @@ impl Vertex {
     pub fn n(&self) -> Vec3 {
         Vec3::new(self.normal[0] as f32, self.normal[1] as f32, self.normal[2] as f32) / 32767.0
     }
+    /// How far the wind moves it.
+    pub fn sway(&self) -> f32 {
+        self.normal[3] as f32 / 32767.0
+    }
 }
 
 /// Set in a vertex's material when its texture is laid on from three sides

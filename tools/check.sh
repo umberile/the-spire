@@ -1,6 +1,7 @@
 #!/bin/bash
-# Run every test, all the test programs side by side. Says only what went wrong,
-# and how long each took.
+# Run every test, the test programs side by side. Says only what went wrong.
+# Most of them build the whole tower, a gigabyte each, so no more than five run
+# at once: with four cores that is no slower, and it cannot run out of memory.
 cd "$(dirname "$0")/.." || exit 1
 cargo test --workspace --no-run --message-format=json 2>/dev/null | python3 -c '
 import json, sys
@@ -10,13 +11,15 @@ for l in sys.stdin:
     if m.get("profile", {}).get("test") and m.get("executable"):
         print(m["executable"], m["manifest_path"].rsplit("/", 1)[0])' > target/tests.txt
 [ -s target/tests.txt ] || { cargo test --workspace --no-run; exit 1; }
-logs=$(mktemp -d); pids=()
+logs=$(mktemp -d)
+# The longest first, so that nothing long is left till last.
+order() { grep -E '/(places|spire|whole)-' target/tests.txt; grep -vE '/(places|spire|whole)-' target/tests.txt; }
 while read -r exe dir; do
+    while [ "$(jobs -rp | wc -l)" -ge 5 ]; do wait -n; done
     name=$(basename "$exe")
     (cd "$dir" && CARGO_MANIFEST_DIR=$dir "$exe" "$@" > "$logs/$name" 2>&1; echo $? > "$logs/$name.code") &
-    pids+=($!)
-done < target/tests.txt
-wait "${pids[@]}"
+done < <(order)
+wait
 bad=0; ran=0
 for c in "$logs"/*.code; do
     f=${c%.code}

@@ -343,6 +343,62 @@ mod tests {
             (8, [0.0, 30.0, -12.0], TWO), (9, [0.0, 230.0, -12.0], TWO), (10, [0.0, 328.0, -12.0], TWO), (10, [0.0, 341.64, -8.0], TWO),
         ]);
     }
+    /// Shadows are kept from one picture to the next. After walking, turning and
+    /// moving things about they must be what they would be drawn from nothing.
+    fn keeps_up(area: usize, eyes: f32, from: Vec3, to: Vec3, at: Vec3, crates: impl Fn(&spire_sim::sim::Sim, f32, usize) -> Vec3) {
+        let world = std::sync::Arc::new(spire_sim::places::by_name("lab").unwrap());
+        let mut r = renderer(Quality::level(2)).unwrap();
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for _ in 0..90 {
+            sim.tick(&Default::default());
+        }
+        let (w, h) = (640, 360);
+        // `k` goes from 0 to 1 on the way there, and to 2 while standing still.
+        let look = |sim: &mut spire_sim::sim::Sim, k: f32, r: &mut Renderer| {
+            for i in 0..3 {
+                (sim.bodies[i].area, sim.bodies[i].pos) = (area, crates(sim, k, i));
+                sim.prev_bodies[i] = sim.bodies[i];
+            }
+            sim.shine();
+            let mut f = Frame::of(sim, 1.0, 1.2, Vec3::ZERO, glam::Vec2::ZERO);
+            // Begins with its back to them, and ends face to face.
+            let (k, d) = (k.min(1.0), at - to);
+            let q = Quat::from_rotation_y((-d.x).atan2(-d.z) + (1.0 - k) * 2.6) * Quat::from_rotation_x((d.y / d.with_y(0.0).length()).atan());
+            f.cam = Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 };
+            f.exposure = eyes;
+            r.snapshot(w, h, Some(&f))
+        };
+        for i in 0..=36 {
+            look(&mut sim, i as f32 / 24.0 + (i as f32 / 24.0 - 1.0).max(0.0), &mut r);
+        }
+        // What is late may take a few pictures to catch up.
+        let kept = (0..8).map(|_| look(&mut sim, 2.0, &mut r)).last().unwrap();
+        assert_eq!(r.stats.shadow_tris, 0, "shadows are still being drawn with nothing moving");
+        r.set_world(&world);
+        let fresh = (0..3).map(|_| look(&mut sim, 2.0, &mut r)).last().unwrap();
+        if let Some(d) = std::env::var_os("SPIRE_KEEP") {
+            for (n, px) in [("kept", &kept), ("fresh", &fresh)] {
+                save_png(&Path::new(&d).join(format!("{area}-{}-{n}.png", to.z)), w, h, px).unwrap();
+            }
+        }
+        let far = kept.chunks_exact(4).zip(fresh.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 30)).count();
+        assert!(far * 4000 < (w * h) as usize, "{far} dots of {} differ from shadows drawn afresh", w * h);
+    }
+    #[test]
+    fn shadows_keep_up_with_the_traveller() {
+        // In the yard, in the sun, crates being shoved about.
+        let (from, to) = (Vec3::new(3.0, 1.64, -5.0), Vec3::new(-1.0, 1.64, 1.5));
+        keeps_up(1, 0.8, from, to, Vec3::new(-1.0, 0.35, -0.8), |_, k, i| Vec3::new(-2.0 + i as f32 + 0.8 * (2.0 - k), 0.35, -0.6 - 0.5 * (i % 2) as f32));
+        // The same yard with nothing in it that moves, so that only the walk tells.
+        keeps_up(1, 0.8, from, Vec3::new(-1.6, 1.64, -3.2), Vec3::new(-2.6, 0.4, -5.0), |_, _, i| Vec3::new(300.0 + i as f32, -90.0, 0.0));
+        // Indoors, carried round a candle.
+        let candle = spire_sim::places::by_name("lab").unwrap().bodies.iter().find(|b| b.id == "candle").unwrap().pose.p;
+        keeps_up(0, 3.0, Vec3::new(0.0, 1.64, 2.0), Vec3::new(0.0, 1.64, 1.0), candle, |sim, k, i| {
+            let c = sim.world.bodies.iter().position(|b| b.id == "candle").unwrap();
+            sim.bodies[c].pos + Quat::from_rotation_y(k + i as f32 * 2.1) * Vec3::new(0.0, 0.1, 0.9)
+        });
+    }
     #[test]
     fn low_quality_draws_cleanly() {
         look_over("approach", 0, (640, 360), &[(0, [0.0, 1.64, 480.0], &[(0.0, 5.0)]), (0, [-15.0, 1.64, 130.0], &[(60.0, -3.0), (-40.0, 0.0)]), (0, [0.0, 1.64, 12.0], &[(0.0, 10.0), (180.0, 0.0)])]);
