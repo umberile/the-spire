@@ -24,7 +24,8 @@ A scripted player must finish each area with the real controls. Setting flags pr
 - **Who Vael is:** someone who has seen and conquered every world, and kept things from them. A villain still, and never solemn about it.
 - **Easter eggs come from fantasy fiction all over the world,** not only cultivation novels. The user's example is Guts's sword from *Berserk*, forgotten in one of his storerooms. Recognisable to whoever knows it and an odd object to whoever doesn't: no names, no quoted lines, no copied emblems.
 - **More to read.** Books to take down and open with a page or two worth reading, loose letters, notes in margins. The user named a private study as the place for it, and the brief puts his in the Provost's House. Until then every new floor gets a few. Same writing as before: short, specific, dry, in somebody's own voice, and never an answer to what the brief leaves open.
-- **A liminal floor is wanted.** See `docs/FLOOR_IDEAS.md`.
+- **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met.
+- **A liminal floor is wanted,** and approved: the Baths, in `docs/FLOOR_IDEAS.md`.
 
 ## Commands
 - Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).

@@ -1,7 +1,7 @@
 # Floors beyond the brief
 
 The brief's own floors come first: the seven cities, the Provost's House, the Unlit Stair
-and the Other Spire. The two approved floors below are built after those are finished, not
+and the Other Spire. The three approved floors below are built after those are finished, not
 before. The user wants to see every place named on the key board in the Lodging, one way or
 another: the Exchange, the Greenwood, the Quarter, the Glasshouse, Bells, Salt and the one
 marked with a question mark. Those are the brief's seven cities, so none of them is to be
@@ -50,14 +50,9 @@ years ago, by you, badly.
 **Needs.** Parts and objects that take their state from where they are. The Lodging's
 corridor already changes with each lap, which is most of the way there.
 
-# Wanted, not yet settled
+## The Baths
 
-## A liminal floor
-
-The user "definitely" wants one, somewhere in the tower, and eeriness is allowed there. What
-it is hasn't been chosen. The proposal below is waiting for a yes or a no.
-
-**Proposal: the Baths.**
+The liminal floor the user asked for. Eeriness is allowed here.
 
 **Look.** Public swimming baths, after hours, with no way to tell which hours. White tile,
 warm water to the ankle, lamps that hum. Every room is clean and lit and in order. Someone
@@ -93,6 +88,6 @@ to solve). Don't build these or offer them again in other clothes.
 
 # New ideas
 
-None yet. What the approved two have in common: one plain rule that can be watched at work
+None yet. What the approved three have in common: one plain rule that can be watched at work
 once and then used, a joke at Vael's expense or a picture nobody has seen before, and very
 little to be told in words. New ones are offered here, and nothing is built until it is picked.
