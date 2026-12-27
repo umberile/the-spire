@@ -1,0 +1,129 @@
+//! What a fast screen shows between two ticks of the simulation, and that
+//! nothing on it jumps.
+use glam::*;
+use spire_render::scene::{Frame, Fx};
+use spire_sim::level::{Iso, Motion};
+use spire_sim::player::{Input, Player};
+use spire_sim::sim::{Ember, Sim};
+use spire_sim::{bot::Bot, places};
+use std::sync::Arc;
+
+fn frame(s: &Sim, t: f32) -> Frame<'_> {
+    Frame::of(s, t, 1.0, Vec3::ZERO, Vec2::ZERO)
+}
+
+/// At 144 pictures a second everything that moves goes on by even steps, and
+/// does not stand still in some of them and hop in the others.
+#[test]
+fn everything_moves_evenly_on_a_fast_screen() {
+    let w = Arc::new(places::by_name("porch").unwrap());
+    let mut s = Sim::new(w.clone());
+    // Until an Auditor is well under way.
+    let far = |s: &Sim, was: Vec3| s.watchers[0].pos.distance(was);
+    for _ in 0..3000 {
+        let was = s.watchers[0].pos;
+        s.tick(&Input::default());
+        if far(&s, was) > 0.008 {
+            break;
+        }
+    }
+    s.swings[0].vel = 2.0;
+    s.embers.push(Ember { area: 0, pos: vec3(0.0, 2.0, 20.0), vel: vec3(0.0, 3.0, 4.0), life: 3.0 });
+    for _ in 0..3 {
+        s.tick(&Input::default());
+    }
+    let mut left = 0.0f32;
+    let mut was: Option<[Vec3; 3]> = None;
+    let mut steps: [Vec<f32>; 3] = Default::default();
+    for _ in 0..30 {
+        left += 60.0 / 144.0;
+        while left >= 1.0 {
+            left -= 1.0;
+            s.tick(&Input::default());
+        }
+        let f = frame(&s, left);
+        let auditor = f.things.iter().find(|t| t.mesh == w.auditors[0].body).unwrap().iso.p.with_y(0.0);
+        let bell = f.things.iter().find(|t| t.mesh == w.nodes[0].mesh).unwrap().iso.point(Vec3::NEG_Y);
+        let ember = f.fx.iter().find(|x| matches!(x.2, Fx::Ember { .. })).unwrap().1;
+        let now = [auditor, bell, ember];
+        if let Some(was) = was {
+            (0..3).for_each(|i| steps[i].push(now[i].distance(was[i])));
+        }
+        was = Some(now);
+    }
+    for (what, v) in ["the Auditor", "the bell", "the ember"].iter().zip(&steps) {
+        // Its pace may change, but not from one picture to the next.
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        let jolt = v.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0, f32::max);
+        println!("{what}: {mean:.4} m a picture, changing by {jolt:.4} at most");
+        assert!(mean > 1e-4, "{what} never moved");
+        assert!(jolt < mean * 0.6, "{what} goes by fits and starts: {v:?}");
+    }
+}
+
+/// Behind the counter one can walk round behind the tide clerk. Her head
+/// follows as far as a neck goes and then turns back to the work, slowly.
+#[test]
+fn the_clerks_head_never_whips_round() {
+    let w = Arc::new(places::by_name("porch").unwrap());
+    let her = &w.people[0];
+    let c = her.pose.p;
+    let mut b = Bot::new(Sim::new(w.clone()));
+    b.sim.player = Player::new(0, Iso::yaw(vec3(3.0, c.y, 4.5), 0.0));
+    b.sim.prev = b.sim.player;
+    b.wait(0.5);
+    let gaze = |s: &Sim| {
+        let f = frame(s, 1.0);
+        let d = her.pose.inv().q * (f.things.iter().find(|t| t.mesh == her.head).unwrap().iso.q * Vec3::Z);
+        d.x.atan2(d.z).to_degrees()
+    };
+    // In front of her she still looks up at whoever is there.
+    let front = c + her.pose.q * vec3(0.9, 0.0, 1.2);
+    let mut before = Sim::new(w.clone());
+    before.player = Player::new(0, Iso::yaw(front, 0.0));
+    before.prev = before.player;
+    assert!(gaze(&before) > 15.0, "she does not look at somebody at the counter: {:.0} degrees", gaze(&before));
+
+    b.path(&[vec3(3.3, c.y, 4.48), vec3(5.2, c.y, 4.48), vec3(6.4, c.y, 4.95), vec3(6.55, c.y, 5.2)]).expect("the way in behind the counter");
+    let (mut last, mut worst, mut round) = (gaze(&b.sim), 0.0f32, vec![]);
+    for n in 0..200 {
+        let to = vec3(6.55, c.y, if n < 60 { 6.6 } else { 5.0 }) - b.sim.player.pos;
+        let v = if to.with_y(0.0).length() < 0.1 { Vec3::ZERO } else { to.with_y(0.0).normalize() };
+        let ahead = b.sim.player.heading();
+        b.tick(Input { mv: vec2(v.dot(ahead.cross(Vec3::Y)), v.dot(ahead)), ..Default::default() });
+        let now = gaze(&b.sim);
+        worst = worst.max((now - last).abs());
+        last = now;
+        let at = her.pose.inv().point(b.sim.player.pos);
+        round.push(at.x.atan2(at.z).to_degrees());
+    }
+    assert!(round.iter().any(|a| *a > 150.0) && round.iter().any(|a| *a < -150.0), "nobody went round behind her");
+    println!("her head turns by {worst:.1} degrees in a tick at most");
+    assert!(worst < 8.0, "her head jumps {worst:.0} degrees in one tick");
+}
+
+/// The light of a hanging on fire comes and goes with its flames, by no step
+/// that would show on the wall.
+#[test]
+fn a_burning_cloth_does_not_go_out_like_a_lamp() {
+    let w = Arc::new(places::by_name("vestibule").unwrap());
+    let mut s = Sim::new(w.clone());
+    let mut seen = 0;
+    for k in (0..w.parts.len()).filter(|k| matches!(w.parts[*k].motion, Motion::Burn { .. })) {
+        let (mut last, mut most) = (0.0f32, 0.0f32);
+        for n in 0..=400 {
+            s.put_part(k, n as f32 / 400.0);
+            s.parts[k].at = vec2(0.1, -1.0);
+            let f = frame(&s, 1.0);
+            let now: f32 = f.lights.iter().filter(|l| l.radius == 15.0 && l.steady == Vec3::ZERO).map(|l| l.color.x).sum();
+            assert!((now - last).abs() < 0.9, "{}: the light jumps from {last:.2} to {now:.2} with {:.0}% burnt", w.parts[k].id, n as f32 / 4.0);
+            most = most.max(now);
+            last = now;
+        }
+        assert!(most > 3.0 && last < 0.01, "{}: {most:.1} at the brightest and {last:.2} at the end", w.parts[k].id);
+        s.put_part(k, 0.0);
+        s.parts[k].lit = false;
+        seen += 1;
+    }
+    assert!(seen > 0, "nothing here burns");
+}
