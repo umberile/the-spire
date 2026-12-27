@@ -1078,7 +1078,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         let q = Quat::from_rotation_z(-a);
         b.a.signs.push(Sign { text: n, pose: Iso::new(face + q * v3(0.0, r * 0.775, 0.0415), q), w: 0.80, h: 0.40, size: 0.34, ink: [0.10, 0.08, 0.07], ..Default::default() });
     }
-    b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["The clock says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
+    b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["All of it, from up here, and the clock at the far end. It says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
     // Reading by the far window of the gallery.
     let settle = v3(-8.3, GY, -LONG + 0.34);
     b.solid("gallery settle", Support::Rests, |g| g.at(settle, |g| props::settle(g, 1.9)));

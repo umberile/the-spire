@@ -727,7 +727,7 @@ fn furniture(b: &mut AreaBuilder) {
     }));
     b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], ..Default::default() });
     b.interact(Interact::new("warm-gate", "Put a hand on the gate", Verb::Listen(&[
-        "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, all of them out.",
+        "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, and it is waiting for all of them.",
         "Three suns, and somewhere in the hall three things that would burn.",
     ]), v3(0.0, 1.5, -LONG - 0.62), 0.9, 2.8).until("warm-gate"));
     for (id, k) in [("tapestry-2", 1usize), ("tapestry-4", 3), ("tapestry-5", 4)] {

@@ -93,6 +93,9 @@ pub const CLEAR: u32 = 0x400;
 pub const OVERHEAD: u32 = 0x800;
 /// Added to a vertex's material: part of something that swims, nose along +x.
 pub const SWIM: u32 = 0x1000;
+/// Added to a vertex's material: blown glass, with the tint of what is in it.
+/// One sees into it, though not what stands behind.
+pub const BLOWN: u32 = 0x2000;
 
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
@@ -190,6 +193,22 @@ pub struct Geo {
     /// Large flat faces are split until no edge is longer than this.
     pub split: f32,
     pub uv_scale: f32,
+    /// Set while one long piece of timber is being made: see `timber`.
+    lay: Option<Lay>,
+}
+
+/// How the grain lies on a post, a rail or a plank.
+#[derive(Clone, Copy)]
+struct Lay {
+    /// Which of x, y and z is along it.
+    along: usize,
+    mid: Vec3,
+    /// Across it, for each of the three: how much the picture is squeezed, and
+    /// moved over, to come out at whole boards.
+    squeeze: Vec3,
+    over: Vec3,
+    /// Where in the picture of the wood this piece was cut.
+    cut: Vec2,
 }
 
 impl Default for Geo {
@@ -209,6 +228,7 @@ impl Geo {
             sway: 0.0,
             split: 1e9,
             uv_scale: 1.0,
+            lay: None,
         }
     }
 
@@ -283,15 +303,66 @@ impl Geo {
         }
     }
 
+    /// The pictures of wood are boards lying along u, one above another. How
+    /// wide one is, if this is wood.
+    fn board(&self) -> Option<f32> {
+        match self.mat {
+            Mat::Wood => Some(0.2 / self.uv_scale),
+            Mat::Panel => Some(0.3 / self.uv_scale),
+            _ => None,
+        }
+    }
+
+    /// Which board of the picture a piece is cut from, and how far along. It
+    /// goes by where the piece is, so that no two neighbours are alike.
+    fn cut(&self, board: f32, at: Vec3) -> Vec2 {
+        let p = self.xf.transform_point3(at);
+        let h = (p.x * 12.9898 + p.y * 4.1414 + p.z * 78.233).sin() * 437.585;
+        let f = h - h.floor();
+        v2(f * 7.0 * board, ((f * 60.0).floor() + 0.5) * board)
+    }
+
+    /// For a box of wood much longer than it is wide: one timber, with the
+    /// grain along it and no joint across it. Anything broader is boarding, and
+    /// lies as `planar_uv` has it.
+    fn timber(&self, l: Vec3, h: Vec3) -> Option<Lay> {
+        let board = self.board()?;
+        let e = h - l;
+        let along = (0..3).max_by(|&a, &b| e[a].total_cmp(&e[b])).unwrap();
+        let wide = e[(along + 1) % 3].max(e[(along + 2) % 3]);
+        if wide > 3.0 * board || wide * 2.0 > e[along] {
+            return None;
+        }
+        let mid = (l + h) * 0.5;
+        let whole = |w: f32| (w / board * 0.7).round().max(1.0);
+        Some(Lay {
+            along,
+            mid,
+            squeeze: Vec3::from_array(e.to_array().map(|w| (whole(w) * board * 0.93 / w.max(1e-4)).min(1.0))),
+            over: Vec3::from_array(e.to_array().map(|w| if whole(w) as i32 % 2 == 0 { board * 0.5 } else { 0.0 })),
+            cut: self.cut(board, mid),
+        })
+    }
+
+    fn flat_uv(&self, p: Vec3, n: Vec3) -> Vec2 {
+        let Some(lay) = self.lay else { return Self::planar_uv(p, n) };
+        let a = n.abs();
+        let out = if a.y >= a.x && a.y >= a.z { 1 } else if a.x >= a.z { 0 } else { 2 };
+        // The sawn ends have no side of their own that is long.
+        let (u, v) = if out == lay.along { ((out + 1) % 3, (out + 2) % 3) } else { (lay.along, 3 - out - lay.along) };
+        let q = p - lay.mid;
+        v2(q[u], q[v] * lay.squeeze[v] + lay.over[v]) + lay.cut
+    }
+
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3) {
         let n = (b - a).cross(c - a);
         if n.length_squared() < 1e-12 {
             return;
         }
         let n = n.normalize();
-        let i = self.vert(a, n, Self::planar_uv(a, n));
-        let j = self.vert(b, n, Self::planar_uv(b, n));
-        let k = self.vert(c, n, Self::planar_uv(c, n));
+        let i = self.vert(a, n, self.flat_uv(a, n));
+        let j = self.vert(b, n, self.flat_uv(b, n));
+        let k = self.vert(c, n, self.flat_uv(c, n));
         self.index3(i, j, k);
     }
 
@@ -310,7 +381,7 @@ impl Geo {
             for i in 0..=nu {
                 let u = i as f32 / nu as f32;
                 let p = a.lerp(b, u).lerp(d.lerp(c, u), v);
-                self.vert(p, n, Self::planar_uv(p, n));
+                self.vert(p, n, self.flat_uv(p, n));
             }
         }
         let w = nu as u32 + 1;
@@ -376,6 +447,7 @@ impl Geo {
         let p = |x: bool, y: bool, z: bool| {
             v3(if x { h.x } else { l.x }, if y { h.y } else { l.y }, if z { h.z } else { l.z })
         };
+        self.lay = self.timber(l, h);
         let (o, i) = (false, true);
         self.quad(p(o, o, i), p(i, o, i), p(i, i, i), p(o, i, i));
         self.quad(p(i, o, o), p(o, o, o), p(o, i, o), p(i, i, o));
@@ -383,6 +455,7 @@ impl Geo {
         self.quad(p(o, o, o), p(o, o, i), p(o, i, i), p(o, i, o));
         self.quad(p(o, i, i), p(i, i, i), p(i, i, o), p(o, i, o));
         self.quad(p(o, o, o), p(i, o, o), p(i, o, i), p(o, o, i));
+        self.lay = None;
     }
 
     /// A box standing on y = base.y, centred on x and z.
@@ -398,6 +471,7 @@ impl Geo {
         let b = b.min(e.min_element() * 0.8);
         let i = e - Vec3::splat(b);
         let ax = [Vec3::X, Vec3::Y, Vec3::Z];
+        self.lay = self.timber(l, h);
         for a in 0..3 {
             let (u, v) = (ax[(a + 1) % 3], ax[(a + 2) % 3]);
             for s in [-1.0f32, 1.0] {
@@ -438,6 +512,7 @@ impl Geo {
                 }
             }
         }
+        self.lay = None;
     }
     pub fn bevel_block(&mut self, base: Vec3, w: f32, h: f32, d: f32, b: f32) {
         self.bevel(base - v3(w * 0.5, 0.0, d * 0.5), base + v3(w * 0.5, h, d * 0.5), b);
@@ -450,6 +525,17 @@ impl Geo {
     }
 
     pub fn lathe_arc(&mut self, profile: &[Vec2], seg: usize, a0: f32, a1: f32) {
+        // Wood is turned with the grain along it. A pole is one stick: the same
+        // board goes half way round it and back, so that nothing meets anywhere.
+        // Only something as thick as a barrel shows joints, and those are staves.
+        // A hoop, far wider than it is high, is bent and has its grain round it.
+        let (low, high) = profile.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        let hoop = high - low < profile.iter().map(|p| p.x).fold(0.0, f32::max) * (a1 - a0).abs() * 0.15;
+        let grain = self.board().map(|board| {
+            let round = profile.iter().map(|p| p.x).fold(0.0, f32::max) * (a1 - a0).abs();
+            let cut = self.cut(board, Vec3::ZERO);
+            (move |t: f32| if round < board * 5.0 { ((2.0 * t - 1.0).abs() - 0.5) * (round * 0.5).min(board * 0.92) } else { round * t }, cut)
+        });
         let mut len = 0.0;
         for (k, w) in profile.windows(2).enumerate() {
             let (p, q) = (w[0], w[1]);
@@ -465,11 +551,19 @@ impl Geo {
             let r = p.x.max(q.x).max(0.05);
             let base = self.mesh.verts.len() as u32;
             for i in 0..=seg {
-                let a = a0 + (a1 - a0) * i as f32 / seg as f32;
+                let t = i as f32 / seg as f32;
+                let a = a0 + (a1 - a0) * t;
                 let (s, c) = a.sin_cos();
                 let u = a * r;
-                self.vert(v3(c * p.x, p.y, s * p.x), v3(c * n0.x, n0.y, s * n0.x), v2(u, -len));
-                self.vert(v3(c * q.x, q.y, s * q.x), v3(c * n1.x, n1.y, s * n1.x), v2(u, -len - d.length()));
+                let (up, uq) = match &grain {
+                    Some((_, cut)) if hoop && d.y.abs() > d.x.abs() => (v2(u, (low + high) * 0.5 - p.y) + *cut, v2(u, (low + high) * 0.5 - q.y) + *cut),
+                    Some((round, cut)) if d.y.abs() > d.x.abs() => (v2(-len, round(t)) + *cut, v2(-len - d.length(), round(t)) + *cut),
+                    // A lid, or the end of a pole: sawn straight across.
+                    Some((_, cut)) => (v2(c, s) * p.x + *cut, v2(c, s) * q.x + *cut),
+                    None => (v2(u, -len), v2(u, -len - d.length())),
+                };
+                self.vert(v3(c * p.x, p.y, s * p.x), v3(c * n0.x, n0.y, s * n0.x), up);
+                self.vert(v3(c * q.x, q.y, s * q.x), v3(c * n1.x, n1.y, s * n1.x), uq);
             }
             for i in 0..seg as u32 {
                 let b = base + i * 2;

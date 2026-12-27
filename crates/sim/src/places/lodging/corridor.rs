@@ -387,7 +387,7 @@ pub fn build() -> World {
 
     // ---- What is different ----
     w.rounds.push(Round { id: "seventh-floor", area: 0, ends: [(v3(4.0, 1.0, BACK * 0.5), v3(5.5, 3.0, 12.5)), (v3(FAR, 1.0, GAP), v3(1.8, 3.0, 3.6))], flags: &WAYS });
-    w.rules.push(Rule { flag: "round:1", when: vec![When::Flag(WAYS[1])], text: "Two turns to the right, both of them square, and here is your own door again.", keeps: true });
+    w.rules.push(Rule { flag: "round:1", when: vec![When::Flag(WAYS[1])], text: "Two turns, both the same way and both of them square, and here is your own door again.", keeps: true });
     w.rules.push(Rule { flag: "round:2", when: vec![When::Flag(WAYS[3])], text: "The same two turns. You have been counting lamps: ten lit, and a place for one more.", keeps: true });
 
     // The picture opposite your door.
