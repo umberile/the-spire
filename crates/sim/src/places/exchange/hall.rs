@@ -210,7 +210,7 @@ fn floor(w: &mut World, b: &mut AreaBuilder, area: usize) {
         b.solid(&format!("standard lamp {k}"), Support::Rests, |g| g.at(v3(x, 0.0, z), |g| {
             g.mat(Mat::Gilt, shade(BRASS, 0.7));
             g.lathe(&[v2(0.0, 0.0), v2(0.19, 0.0), v2(0.18, 0.04), v2(0.05, 0.10), v2(0.028, 0.18), v2(0.024, 1.70), v2(0.05, 1.76), v2(0.052, 1.86), v2(0.02, 1.94), v2(0.0, 1.944)], 18);
-        }));
+        })).shadowless = true;
         const ID: [&str; 4] = ["hall-lamp-0", "hall-lamp-1", "hall-lamp-2", "hall-lamp-3"];
         w.wicks.push(WickDef { part: None, id: ID[k].into(), area, pos: at, body: None, fuel: Fuel::Lamp, lit: true, shadow: k >= 2, mesh: None });
     }
@@ -275,7 +275,7 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.sweep(&ngon(8, 0.014, 0.0), &p, Vec3::X, false, true);
         g.place(v3(0.0, l.y - 0.06, VAULT), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(0.0, 0.0), v2(0.075, 0.0), v2(0.06, 0.025), v2(0.0, 0.03)], 16));
         g.at(l, |g| g.lathe(&[v2(0.0, -0.08), v2(0.030, -0.075), v2(0.042, -0.04), v2(0.030, -0.012), v2(0.0, -0.005)], 14));
-    });
+    }).shadowless = true;
     w.wicks.push(WickDef { part: None, id: "vault-door-lamp".into(), area, pos: l, body: None, fuel: Fuel::Lamp, lit: true, shadow: false, mesh: None });
     // One bolt to a bell.
     b.solid("bolt keeps", Support::Fixed, |g| {
@@ -375,7 +375,7 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 g.bar(v3(s * 0.044, -0.06, 0.0), v3(s * 0.058, 0.205, 0.0), 0.0035, 0.0035, 5);
             }
         });
-    });
+    }).shadowless = true;
     w.wicks.push(WickDef { part: None, id: "vault-lamp".into(), area, pos: lamp, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
     w.rules.push(Rule { flag: "charter-read", when: vec![When::Read("charter")], text: "", keeps: true });
     w.rules.push(Rule { flag: VOICE, when: vec![When::Since("charter-read", 2.2)], text: "Three times in a day. You did that, coming in. And now nobody at all is ringing the great bell, and it is ringing.", keeps: true });

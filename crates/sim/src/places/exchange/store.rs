@@ -286,7 +286,7 @@ fn lamp(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, at: V
                 g.bar(v3(s * 0.044, -0.06, 0.0), v3(s * 0.058, 0.205, 0.0), 0.0035, 0.0035, 5);
             }
         });
-    });
+    }).shadowless = true;
     w.wicks.push(WickDef { part: None, id: id.into(), area, pos: at, body: None, fuel: Fuel::Lamp, lit: true, shadow, mesh: None });
 }
 

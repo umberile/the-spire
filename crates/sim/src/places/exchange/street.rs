@@ -519,9 +519,9 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
                 g.bar(v3(s * 0.044, -0.06, 0.0), v3(s * 0.058, 0.205, 0.0), 0.0035, 0.0035, 5);
             }
         });
-    });
+    }).shadowless = true;
     w.wicks.push(WickDef { part: None, id: "office-lamp".into(), area: 0, pos: lamp, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
-    b.a.zones.push(Zone { name: "tide office", center: v3((x0 + x1) * 0.5, y + 1.3, (z0 + z1) * 0.5), half: v3((x1 - x0) * 0.5, 1.35, (z1 - z0) * 0.5), yaw: 0.0, sky: 0.30, echo: 0.05, fill: Vec3::ZERO, soft: 0.6, hush: 0.0 });
+    b.a.zones.push(Zone { name: "tide office", center: v3((x0 + x1) * 0.5, y + 1.3, (z0 + z1) * 0.5), half: v3((x1 - x0) * 0.5, 1.35, (z1 - z0) * 0.5), yaw: 0.0, sky: 0.30, echo: 0.05, fill: v3(0.075, 0.062, 0.045), soft: 0.6, hush: 0.0 });
     // What anybody coming in by sea was given to read.
     let post = v3(2.55, QUAY - 0.012, 7.55);
     b.solid("harbour notice post", Support::Rests, |g| {
@@ -1250,7 +1250,7 @@ fn exchange(w: &mut World, b: &mut AreaBuilder) {
             g.mat(Mat::Glow, [0.17, 0.105, 0.042]);
             g.with(Affine3A::from_scale(v3(0.15, 0.24, 0.15)), |g| ball(g, 12));
         });
-    }));
+    })).shadowless = true;
     b.a.lights.push(Light { pos: at.point(v3(0.0, HALL_UP + 5.4, 1.4)), color: v3(1.0, 0.68, 0.32) * 1.0, radius: 8.0, shadow: false, flicker: 0.0 });
 }
 

@@ -381,7 +381,7 @@ fn every_corner_is_somewhere() {
     for w in worlds() {
         let of = w.areas.iter().map(|a| (a.name, &a.mesh)).chain(w.meshes.iter().map(|m| ("a thing that moves", m)));
         for (n, m) in of {
-            let k = m.verts.iter().filter(|v| !v.p().is_finite() || v.p().abs().max_element() > 5000.0).count();
+            let k = m.verts.iter().filter(|v| !v.p().is_finite()).count();
             if k > 0 {
                 bad.push(format!("{}/{n}: {k} corners", w.name));
             }

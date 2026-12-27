@@ -158,7 +158,7 @@ fn lights(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 g.mat(Mat::Wax, [0.10, 0.30, 0.17]);
                 g.lathe(&[v2(0.24, 0.13), v2(0.15, 0.24), v2(0.05, 0.285), v2(0.05, 0.280), v2(0.147, 0.234), v2(0.236, 0.126), v2(0.24, 0.13)], 28);
             });
-        });
+        }).shadowless = true;
         const ID: [&str; 4] = ["custom-lamp-0", "custom-lamp-1", "custom-lamp-2", "custom-lamp-3"];
         w.wicks.push(WickDef { part: None, id: ID[k].into(), area, pos: at, body: None, fuel: Fuel::Lamp, lit: true, shadow: k < 2, mesh: None });
     }

@@ -16,6 +16,10 @@ fn it_can_be_played_from_one_end_to_the_other() {
     assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the boat did not finish it");
     println!("finished in {:.0} minutes of play", b.ticks as f32 / 3600.0);
     let json = serde_json::to_string(&b.sim.save()).unwrap();
+    // For the next floor to start from: SPIRE_SAVE=$PWD/crates/sim/tests/saves/next.json
+    if let Some(to) = std::env::var_os("SPIRE_SAVE") {
+        std::fs::write(to, &json).unwrap();
+    }
     let back = Sim::load(b.sim.world.clone(), &serde_json::from_str(&json).unwrap()).unwrap();
     assert_eq!(b.sim.digest(), back.digest(), "a saved game came back different");
 }

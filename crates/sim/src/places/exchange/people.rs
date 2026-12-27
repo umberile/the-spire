@@ -233,7 +233,7 @@ pub fn clerk_body() -> Mesh {
     let mut g = Geo::default();
     g.uv_scale = 0.5;
     g.mat(Mat::Leather, OILSKIN);
-    sculpt_into(&mut g, v3(-0.42, 0.24, -0.40), v3(0.42, 1.46, 0.50), 0.0135, &f);
+    sculpt_into(&mut g, v3(-0.42, 0.24, -0.40), v3(0.42, 1.46, 0.50), 0.0095, &f);
     for v in &mut g.mesh.verts {
         // Salt, where it dried.
         let (p, n) = (v.p(), v.n());
@@ -350,14 +350,15 @@ pub fn clerk_head() -> Mesh {
     g.uv_scale = 0.5;
     g.mat(Mat::Leather, OILSKIN.map(|c| c * 0.92));
     let hat = |p: Vec3| {
-        let q = Quat::from_rotation_x(-0.10).inverse() * (p - v3(0.0, 0.218, -0.010));
-        let crown = smax(ellipsoid(q, Vec3::ZERO, v3(0.094, 0.100, 0.112)).abs() - 0.0035, -q.y, 0.004);
+        let q = Quat::from_rotation_x(-0.17).inverse() * (p - v3(0.0, 0.228, -0.012));
+        let crown = smax(ellipsoid(q, Vec3::ZERO, v3(0.094, 0.100, 0.112)).abs() - 0.0060, -q.y, 0.004);
         let r = v2(q.x, q.z * 0.86).length();
-        let wide = mix(0.150, 0.205, smooth(0.05, -0.10, q.z));
-        let brim = ((q.y + 0.42 * (r - 0.088).max(0.0) + 0.012 * (q.x * 34.0).sin() * smooth(0.10, 0.16, r)).abs() - 0.0035).max(r - wide).max(0.086 - r);
+        let wide = mix(0.142, 0.205, smooth(0.05, -0.10, q.z));
+        let brim = ((q.y + 0.42 * (r - 0.088).max(0.0) + 0.012 * (q.x * 34.0).sin() * smooth(0.10, 0.16, r)).abs() - 0.0060);
+        let brim = smax(brim, r - wide, 0.012).max(0.086 - r);
         smin(crown, brim, 0.012)
     };
-    sculpt_into(&mut g, v3(-0.23, 0.09, -0.26), v3(0.23, 0.36, 0.19), 0.0072, &hat);
+    sculpt_into(&mut g, v3(-0.23, 0.09, -0.26), v3(0.23, 0.38, 0.19), 0.0058, &hat);
     // The scarf, up to the nose.
     g.mat(Mat::Cloth, WOOL);
     let scarf = |p: Vec3| {
@@ -372,7 +373,7 @@ pub fn clerk_head() -> Mesh {
         // The end of it, tucked down the front.
         d.min(boxd(Quat::from_rotation_z(0.18) * (p - v3(-0.045, -0.070, 0.118)), Vec3::ZERO, v3(0.036, 0.085, 0.010), 0.008))
     };
-    sculpt_into(&mut g, v3(-0.15, -0.18, -0.14), v3(0.15, 0.13, 0.16), 0.0066, &scarf);
+    sculpt_into(&mut g, v3(-0.15, -0.18, -0.14), v3(0.15, 0.13, 0.16), 0.0050, &scarf);
     g.mesh
 }
 
