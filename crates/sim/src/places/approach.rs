@@ -641,7 +641,8 @@ fn sun(g: &mut Geo, c: Vec2, half: f32, r: &mut Rng) {
         flag(g, DOOR_Y, 0.003, &p);
     }
     ring(g, 1.02, root, 12, Mat::Carved, &mut |_| light(r));
-    g.mat(Mat::Bronze, [0.42, 0.33, 0.20]);
+    // Yellow stone, not metal: metal only shows the dark sky from here.
+    g.mat(Mat::Carved, [0.66, 0.47, 0.22]);
     let p: Vec<Vec2> = (0..28).map(|i| on(TAU * i as f32 / 28.0, 1.02)).collect();
     flag(g, DOOR_Y, 0.004, &p);
 }

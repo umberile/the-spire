@@ -156,9 +156,13 @@ fn part(cell: f32, y0: f32, y1: f32, faced: bool) -> Mesh {
         // A mantle over the shoulders, its hem standing clear of the robe.
         let hem = 5.75 + 0.10 * (a * 5.0).cos();
         let fall = smooth(8.0, 6.0, p.y);
-        let trim = 0.035 * smooth(0.04, 0.0, (p.y - hem - 0.22).abs() - 0.07);
-        let cape = robe(p, hem, 8.15, v2(1.94, 1.38), v2(0.72, 0.62)) - (pleats(a, p.y, 19.0, 3.3) * 0.13 - 0.03) * fall - trim;
+        let (deep, edge) = if lined > 0.1 { (0.05, 0.0) } else { (0.13, 0.035) };
+        let trim = edge * smooth(0.04, 0.0, (p.y - hem - 0.22).abs() - 0.07);
+        let cape = robe(p, hem, 8.15, v2(1.94, 1.38), v2(0.72, 0.62)) - (pleats(a, p.y, 19.0, 3.3) * deep - 0.03) * fall - trim;
         d = smin(d, cape, lined);
+        if lined > 0.1 {
+            d = smin(d, robe(p, hem - 1.1, hem + 0.5, v2(1.45, 1.05), v2(1.96, 1.40)), 0.25);
+        }
         // Cowl and hood, drawn up to a point.
         d = smin(d, ellipsoid(p, v3(0.0, 7.72, 0.16), v3(1.12, 0.40, 1.02)), 0.22);
         let q = tip * (p - v3(0.0, 8.45, 0.05));
