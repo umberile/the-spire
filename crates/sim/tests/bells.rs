@@ -108,6 +108,24 @@ fn backwards() {
     round([3, 2, 1]);
 }
 
+/// Setting out at any other time finds all of the Auditors somewhere else, and
+/// it can still be done.
+#[test]
+fn whenever_you_set_out() {
+    std::thread::scope(|s| {
+        for late in [4.0f32, 11.0, 19.0, 26.0, 37.0, 52.0] {
+            s.spawn(move || {
+                let mut b = at("exchange-porch", v3(0.0, 0.0, 0.8));
+                b.wait(late);
+                if let Err(e) = exchange::play(&mut b) {
+                    panic!("{late} s late: {e}\nafter {:?}", &b.seen[b.seen.len().saturating_sub(8)..]);
+                }
+                assert!(!b.seen.iter().any(|e| matches!(e, Event::Led)), "{late} s late: seen out");
+            });
+        }
+    });
+}
+
 /// All round the cage, by hand and by Manus, pulled and shoved, the bell stays
 /// where it is until the cage has gone up; and somebody who tries is told why.
 #[test]

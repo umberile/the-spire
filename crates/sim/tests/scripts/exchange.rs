@@ -80,17 +80,22 @@ pub fn linger(b: &mut Bot, secs: f32) -> Result<(), String> {
 }
 
 /// Out of the market, until whoever goes round it is well away from a place,
-/// and then back in to there.
+/// and then back in to there. The place to wait is out of sight of the one who
+/// goes round the ship, and of the one further up: a note at either of those
+/// puts this one's nose in its ledger too, and it never goes anywhere.
 fn in_when_clear(b: &mut Bot, to: Vec3) -> Result<(), String> {
-    let out = v3(-0.6, 0.0, 63.0);
+    let out = v3(-0.6, 0.0, 66.5);
     if b.sim.player.pos.distance(out) > 1.5 && b.sim.player.pos.x > 8.0 {
-        go(b, &[v3(11.0, 0.0, 61.0), out])?;
+        go(b, &[v3(11.0, 0.0, 61.0), v3(5.0, 0.0, 61.0)])?;
+    }
+    if b.sim.player.pos.distance(out) > 1.5 {
+        go(b, &[out])?;
     }
     let i = b.sim.world.auditors.iter().position(|a| a.id == "market").unwrap();
     for _ in 0..90 {
         let w = &b.sim.watchers[i];
         if w.pos.distance(to) > 7.5 && w.pos.z > 66.0 && w.pos.x > 14.0 {
-            return go(b, &[v3(11.0, 0.0, 61.0), to]);
+            return go(b, &[v3(5.0, 0.0, 61.0), v3(11.0, 0.0, 61.0), to]);
         }
         linger(b, 0.5)?;
     }

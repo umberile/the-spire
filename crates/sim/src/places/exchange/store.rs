@@ -263,7 +263,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.interact(Interact::new("cage-try", "Reach through the bars", Verb::Listen(&[
         "Your arm goes in, and the bell does not come out. Somebody measured both.",
         "There is no door in it anywhere. It is a cage that goes up, and there is a rod from the top of it to something on the floor above.",
-    ]), CAGE + Vec3::Y * 0.62, 0.66, 2.3).until("cage-up"));
+    ]), CAGE + v3(0.5, 0.66, 0.5), 0.9, 2.5).until("cage-up"));
     let node = w.nodes.iter().position(|n| n.name == "tide bell").unwrap();
     w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.4, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it." });
     b.solid("cage tag stand", Support::Rests, |g| {
