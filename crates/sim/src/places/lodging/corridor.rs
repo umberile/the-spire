@@ -368,7 +368,7 @@ pub fn build() -> World {
         "A brass plate and a stopped pipe. There was a lamp here. The paper is brighter round it, where the smoke never got.",
         "You put your hand flat on the paper. There is a draught coming through it, and a smell of starch.",
     ]), spot, 0.30, 2.6).until("papered-door"));
-    w.tuned.push(Tuned { id: "papered-door", area: 0, pos: spot, note: 392.0, flag: "papered-door", toggles: false, when: "", deaf: "", within: 4.2, faint: "Something behind the wallpaper answers, faintly, and waits for you to come nearer." });
+    w.tuned.push(Tuned { id: "papered-door", area: 0, pos: spot, note: 392.0, flag: "papered-door", toggles: false, when: "", deaf: "", within: 4.2, faint: "Something behind the wallpaper answers, faintly, and waits for you to come nearer.", astride: None });
     w.echoes.push(Echo { id: "staff-door", area: 0, pos: spot, lines: &["\"...and mind you shut it after you.\"", "\"They never see it. They look for a handle.\"", "\"I've had the lamp away from here. If anybody comes looking, that's where they'll look.\""] });
     w.rules.push(Rule { flag: "found:service", when: vec![When::Flag("papered-door")], text: "The wall gives a click like a tongue, and a piece of it comes towards you.", keeps: true });
 

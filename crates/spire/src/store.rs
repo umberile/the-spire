@@ -183,7 +183,15 @@ impl Store {
     }
 
     pub fn settings(&self) -> Found<Settings> {
-        self.read("settings.json", |s| from_json::<Settings>(s).map(Settings::tidy))
+        self.read("settings.json", |s| {
+            let mut set = from_json::<Settings>(s)?;
+            // Before there was a main screen to start on, the first in the list was
+            // written down without anybody having chosen it. Those files have no `full`.
+            if set.monitor == Some(0) && !s.contains("\"full\"") {
+                set.monitor = None;
+            }
+            Ok(set.tidy())
+        })
     }
     pub fn keep_settings(&self, s: &Settings) -> Result<(), String> {
         self.write("settings.json", &serde_json::to_string_pretty(s).unwrap(), false)
@@ -288,6 +296,12 @@ mod tests {
         std::fs::write(s.dir.join("settings.json"), r#"{"plates": 0.3, "display": "Fullscreen"}"#).unwrap();
         let Found::Good(g) = s.settings() else { panic!() };
         assert_eq!((g.plates, g.full), (PALEST, Display::Fullscreen));
+        // The first screen, in a file from before it could be left to the computer.
+        for (text, screen) in [(r#"{"monitor": 0}"#, None), (r#"{"monitor": 1}"#, Some(1)), (r#"{"monitor": 0, "full": "Borderless"}"#, Some(0))] {
+            std::fs::write(s.dir.join("settings.json"), text).unwrap();
+            let Found::Good(g) = s.settings() else { panic!() };
+            assert_eq!(g.monitor, screen, "{text}");
+        }
         std::fs::write(s.dir.join("settings.json"), "fov = 90").unwrap();
         assert!(matches!(s.settings(), Found::Damaged { .. }));
         let mine = Settings { mouse: 1.7, invert: true, ..Default::default() };

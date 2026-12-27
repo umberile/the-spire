@@ -681,7 +681,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3((s * 0.31).min(s * 0.37), -0.05, -0.022), v3((s * 0.31).max(s * 0.37), 0.05, 0.022), 0.006);
     }
     part(w, "shutter", 0, Iso::new(base + v3(0.0, 1.35, -0.74), Quat::IDENTITY), g.mesh, Motion::Slide(v3(0.0, -0.70, 0.0)), Drive::Flag("shutter"), 0.9, Noise::Iron);
-    w.tuned.push(Tuned { id: "shutter", area: 0, pos: base + v3(0.0, 1.35, -0.74), note: 311.0, flag: "shutter", toggles: true, when: "", deaf: "", within: 7.0, faint: "Over by the great lamp a piece of iron answers, faintly. It would have to hear you from nearer than this." });
+    w.tuned.push(Tuned { id: "shutter", area: 0, pos: base + v3(0.0, 1.35, -0.74), note: 311.0, flag: "shutter", toggles: true, when: "", deaf: "", within: 7.0, faint: "Over by the great lamp a piece of iron answers, faintly. It would have to hear you from nearer than this.", astride: None });
     b.interact(Interact::new("shutter", "Look at the shutter", Verb::Listen(&["An iron plate in front of the lens, and no handle on it. When you tap it, it gives back a clear small note, and shivers."]), base + v3(0.0, 1.35, -0.77), 0.30, 2.4));
     let note = facing(base + v3(-0.248, 0.47, -0.21), v3(-1.0, 0.0, 0.0));
     b.solid("lamp note", Support::Fixed, |g| g.place(note.p, note.q, |g| {

@@ -536,11 +536,9 @@ impl<'a> Frame<'a> {
                         Art::Ignis => glow(size * (0.85 + 0.15 * wobble(age * 1.6, p.x + p.z)), c * (0.5 + 5.0 * (wobble(age * 1.4, p.x - p.z) - 0.9)).clamp(0.2, 1.4)),
                         Art::Manus => glow(size, c),
                         Art::Vox => {
-                            glow(size * 0.7, c);
-                            for part in [0.0, 0.5] {
-                                let out = (age * 0.8 + part).fract();
-                                glow(size * (0.7 + out * 1.7), c * (1.0 - out) * 0.45);
-                            }
+                            // It swells and sinks, as a note held for a long time does.
+                            let swell = 0.5 + 0.5 * (age * std::f32::consts::TAU / 1.2).sin();
+                            glow(size * (0.65 + 0.65 * swell), c * (1.15 - 0.35 * swell));
                         }
                         Art::Gravitas => {
                             glow(size * 0.7, c);

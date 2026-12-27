@@ -239,3 +239,83 @@ fn the_third_bell_is_not_to_be_had_from_the_floor() {
     println!("the nearest a singer gets without the ceiling: {near:.2} m, and it hears from {:.2}", slats.within);
     assert!(near > slats.within, "{near}");
 }
+
+/// The papered door and the voice behind it hear the same note. The door has its
+/// say, and then whoever is behind it is heard from the first word.
+#[test]
+fn the_papered_door_and_its_voice_take_turns() {
+    let w = Arc::new(places::by_name("corridor").unwrap());
+    let voice = w.echoes.iter().find(|e| e.id == "staff-door").unwrap();
+    let mut b = at(&w, voice.area, Vec3::ZERO);
+    for back in [1.2f32, 2.6] {
+        b = at(&w, voice.area, Vec3::ZERO);
+        // Out from the wall, on the floor.
+        let door = w.parts.iter().find(|p| p.id == "papered-door").unwrap().pose;
+        b.sim.player = Player::new(voice.area, Iso::yaw((voice.pos + door.q * Vec3::Z * back).with_y(0.02), 0.0));
+        b.sim.prev = b.sim.player;
+        note(&mut b);
+        let l = lines(&mut b, 30.0);
+        legible(&l);
+        assert!(l.iter().any(|x| x.0 == voice.lines[0]), "its first words were never seen: {l:?}");
+    }
+    assert!(b.flag("papered-door"));
+}
+
+/// Everybody who sits in a ring has time to finish the thought they are given.
+#[test]
+fn thoughts_can_be_read() {
+    for place in ["vestibule", "laboratory", "library", "chapel"] {
+        let w = Arc::new(places::by_name(place).unwrap());
+        for c in &w.circles {
+            let mut b = Bot::new(Sim::new(w.clone()));
+            b.sim.player = Player::new(c.area, Iso::yaw(c.pos, 0.0));
+            b.sim.prev = b.sim.player;
+            b.sim.journal.push(c.text.into());
+            b.sim.rapt = Some((w.circles.iter().position(|o| o.id == c.id).unwrap(), 0.0));
+            let mut met: Vec<(&str, f32)> = vec![];
+            for _ in 0..60 * 60 {
+                b.seen.clear();
+                b.wait(1.0 / 60.0);
+                assert!(b.sim.offer().is_none(), "offered something in the middle of a thought");
+                for e in &b.seen {
+                    if let Event::Think(t) = e {
+                        met.push((t, 0.0));
+                    }
+                }
+                if b.sim.rapt.is_none() {
+                    break;
+                }
+                met.last_mut().unwrap().1 += 1.0 / 60.0;
+            }
+            assert!(b.sim.knows(c.art), "{place}: nothing was learned");
+            assert_eq!(met.len(), c.thoughts.len(), "{place}");
+            for (t, up) in &met {
+                assert!(*up >= 3.3 && *up > works::reading(t) * 0.75, "{place}: \"{t}\" was up for {up:.2} s");
+            }
+        }
+    }
+}
+
+/// Between the car's gate and the railing's, a note is not taken as an order:
+/// the car would leave without whoever sang it, and the drop is a long one.
+#[test]
+fn the_car_does_not_leave_from_under_anybody() {
+    let w = Arc::new(places::by_name("chamber").unwrap());
+    for z in [1.5f32, 1.75, 2.0, 2.25, 2.5, 2.9] {
+        let mut b = at(&w, 0, v3(0.0, 0.0, -4.0));
+        b.sim.flags.insert("engine".into());
+        b.sim.flags.insert("ascend".into());
+        b.wait(chamber::RIDE + 8.0);
+        b.sim.player = Player::new(4, Iso::yaw(chamber::C + v3(0.0, chamber::TOP + chamber::DECK, z), 0.0));
+        b.sim.prev = b.sim.player;
+        b.wait(0.5);
+        b.seen.clear();
+        note(&mut b);
+        let l = lines(&mut b, 12.0);
+        let y = b.sim.player.pos.y;
+        if z < 2.5 {
+            assert!(b.flag("ascend") && l.len() == 1 && l[0].0.starts_with("The horn waits"), "{z}: {l:?}");
+        }
+        assert!((y - chamber::TOP).abs() < 0.3, "{z}: let down to {y}");
+    }
+}

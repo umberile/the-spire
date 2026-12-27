@@ -15,7 +15,8 @@ fn no_two_papers_share_a_title() {
     assert!(seen.is_empty(), "papers that cannot be told apart in the journal: {seen:?}");
 }
 
-/// The clerk gives two directions and they are all the player has to go on.
+/// The clerk's directions are all the player has to go on, and she gives them in
+/// whatever order the bells were rung.
 #[test]
 fn the_clerk_knows_her_left_from_her_right() {
     let w = places::by_name("porch").unwrap();
@@ -23,14 +24,21 @@ fn the_clerk_knows_her_left_from_her_right() {
     let at = |board: &str| street.signs.iter().find(|s| s.text.starts_with(board)).unwrap_or_else(|| panic!("no board says {board}")).pose.p;
     let (harbour, hall) = (at("TIDES"), at("THE EXCHANGE"));
     let up = (hall - harbour).with_y(0.0);
-    let said = |lines: &[&str], what: &str| lines.iter().find(|l| l.contains(what)).unwrap_or_else(|| panic!("she never mentions {what}")).to_string();
-    for (board, lines, what) in [("BONDED STORE", words::CLERK_TWO, "His store"), ("CUSTOM HOUSE", words::CLERK_THREE, "Custom House")] {
-        // Up the street is towards the hall; a wall's board faces across it.
-        let on_right = up.cross(glam::Vec3::Y).dot(at(board) - (harbour + hall) * 0.5) > 0.0;
-        let line = said(lines, what);
-        let (side, other) = if on_right { ("on your right", "on your left") } else { ("on your left", "on your right") };
-        assert!(line.contains(side) && !line.contains(other), "{what} is {side} going up, and she writes {line}");
+    // Up the street is towards the hall; a wall's board faces across it.
+    let on_right = |p: glam::Vec3| up.cross(glam::Vec3::Y).dot(p - (harbour + hall) * 0.5) > 0.0;
+    let places = [("store", at("BONDED STORE")), ("Custom House", at("CUSTOM HOUSE")), ("market's", places::exchange::street::MARKET)];
+    let all = [words::CLERK_ONE, words::CLERK_TWO, words::CLERK_THREE, words::CLERK_OURS_FIRST, words::CLERK_CUSTOM_FIRST, words::CLERK_OURS_LEFT, words::CLERK_MARKET_LEFT];
+    let mut given = std::collections::BTreeSet::new();
+    for line in all.into_iter().flatten() {
+        assert!(!line.contains("left side") && !line.contains("right side"), "whose? {line}");
+        let sides: Vec<bool> = [("on your right going up", true), ("on your left going up", false)].into_iter().filter(|s| line.contains(s.0)).map(|s| s.1).collect();
+        let Some(side) = sides.first() else { continue };
+        let meant: Vec<_> = places.iter().filter(|p| line.contains(p.0)).collect();
+        assert!(sides.len() == 1 && meant.len() == 1, "one place and one side to a line: {line}");
+        assert_eq!(*side, on_right(meant[0].1), "{line}");
+        given.insert(meant[0].0);
     }
+    assert_eq!(given.len(), 3, "she only ever says where to find {given:?}");
 }
 
 /// Pell counts the letters in his name so that a forgery can be told by them.

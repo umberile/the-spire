@@ -641,7 +641,7 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
                         }
                     }
                     for e in [-1.0f32, 1.0] {
-                        let q = [v3(e * c, h, -a), v3(e * c, h, a), v3(0.0, t, 0.0)];
+                        let q = [v3(e * c, h, -a), v3(e * c, h, a), v3(e * c, t, 0.0)];
                         if e < 0.0 { g.tri(q[0], q[1], q[2]) } else { g.tri(q[1], q[0], q[2]) }
                     }
                     g.mat(Mat::Slate, [0.34, 0.38, 0.40]);
@@ -934,7 +934,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let open = Iso::new(pose.p, pose.q * Quat::from_rotation_z(-1.35));
         part(w, if s > 0.0 { "louvre" } else { "louvre-2" }, 0, open, g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.35 }, Drive::Flag("louvre-shut"), 1.4, Noise::Iron);
     }
-    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0, faint: "Up in the roof of the market something answers, faintly." });
+    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0, faint: "Up in the roof of the market something answers, faintly.", astride: None });
     w.rules.push(Rule { flag: "net-dry", when: vec![When::Since("louvre-shut", 3.5), When::Flag("louvre-shut")], text: "Up in the lantern a flap has shut on the water. The net stops dripping, and begins to look like string.", keeps: false });
     w.damp.push(Damp { part: "net", dry: "net-dry", text: "It hisses, or would. The net is soaked through, and more is coming down on it all the time." });
     // The bell, under its net.
@@ -1017,7 +1017,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     sign(b, "louvre notice", note, 0.52, 0.40, 0.044, "PORTERS\nThe roof flap is\nworked by calling\nup to it. Any note.\nIt sticks.");
     let slab = v3(11.0, floor + 0.841, 75.30);
     b.solid("porter's book", Support::Rests, |g| g.place(slab, Quat::from_rotation_y(PI + 0.1), |g| props::open_book(g, 0.38, [0.12, 0.10, 0.07], 13)));
-    b.interact(Interact::new("market-book", "Read the porter's book", Verb::Read("market-book"), slab + Vec3::Y * 0.04, 0.22, 2.3));
+    b.interact(Interact::new("market-book", "Read the porters' book", Verb::Read("market-book"), slab + Vec3::Y * 0.04, 0.22, 2.3));
     b.a.zones.push(Zone { name: "fishmarket", center: v3(15.0, floor + 2.6, 67.0), half: v3(6.6, 3.0, 9.6), yaw: 0.0, sky: 0.80, echo: 0.4, fill: Vec3::ZERO, soft: 1.6, hush: 0.0 });
     b.opening("through the market", &[v3(6.0, floor, 61.0), v3(11.0, floor, 61.0), v3(18.0, floor, 64.0)]);
 }

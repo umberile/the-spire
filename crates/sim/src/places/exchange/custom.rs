@@ -603,7 +603,7 @@ fn long_room(w: &mut World, b: &mut AreaBuilder, area: usize, (body, head, dark)
         g.at(ledger, props::lectern);
     });
     let at = Vec3::new(ledger.x, 1.12, ledger.z);
-    b.interact(Interact::new("moon-ledger", "Read the weights and measures", Verb::Read("moon-ledger"), at, 0.30, 2.3));
+    b.interact(Interact::new("moon-ledger", "Read the moon ledger", Verb::Read("moon-ledger"), at, 0.30, 2.3));
     let on = |x: f32, z: f32, rest: f32| (v3(x, 0.0, z), rest);
     let leash = (v3(PART + 0.7, 0.0, BACK + 0.6), v3(X - 0.6, 0.0, FRONT - 0.6));
     for (id, round, keen) in [
@@ -644,7 +644,7 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
         part(w, ID[k], area, Iso::new(v3(WELL.x, TOP + 0.10 + 0.014 * (k % 2) as f32, z), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::X, angle: 1.45 }, Drive::Flag("slats-open"), 1.1, if k == 2 { Noise::Wood } else { Noise::None });
     }
     // From up there, and not from the floor: a jump right under them comes to 3.9.
-    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 3.5, faint: "Something shut answers from the ceiling, faintly. It would have to hear you from nearer than this." });
+    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 3.5, faint: "Something shut answers from the ceiling, faintly. It would have to hear you from nearer than this.", astride: None });
     b.interact(Interact::new("third-bell", "Ring the bell", Verb::Ring { node, note: 659.25 }, at - Vec3::Y * 0.50, 0.90, 3.0).after("slats-open").until("bell-3"));
     b.opening_up("over the lobby", Vec3::NEG_Y, &[v3(-9.2, TOP, -4.4), v3(-7.2, TOP, -5.3)]);
 }

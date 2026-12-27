@@ -85,6 +85,32 @@ fn nor_from_the_top_of_all_the_crates() {
     }
 }
 
+/// Nor by way of the lamp that hangs over them. From wherever the crates put
+/// somebody, no jump ends on it.
+#[test]
+fn nor_by_way_of_the_lamp() {
+    let w = Arc::new(places::by_name("laboratory").unwrap());
+    let lamp = w.wicks.iter().filter(|k| k.id.starts_with("lab-sconce")).map(|k| k.pos).find(|p| p.x > 9.0 && (p.z + 6.6).abs() < 0.4).expect("the lamp has gone");
+    for (pile, top) in [(vec![], v3(8.66, 1.1, -5.45)), (vec![v3(9.2, 0.262, -6.3), v3(9.2, 0.784, -6.3), v3(9.2, 1.306, -6.3)], v3(9.2, 1.6, -6.3))] {
+        for z in [-7.0f32, -6.6, -6.3] {
+            assert_eq!(try_it(&w, &pile, top, v3(12.0, 0.0, z)), None);
+            for hop in (0..40).step_by(4) {
+                let mut b = stand(&w, top);
+                for (k, at) in pile.iter().enumerate() {
+                    let i = b.body(["lab-crate-1", "lab-crate-2", "lab-crate-3"][k]);
+                    (b.sim.bodies[i].pos, b.sim.bodies[i].rot) = (*at, Quat::IDENTITY);
+                }
+                let e = b.sim.player.eye();
+                b.look_at(v3(lamp.x, e.y, z)).unwrap();
+                for t in 0..110 {
+                    b.tick(Input { mv: Vec2::Y, sprint: true, jump: t >= hop, ..Default::default() });
+                    assert!(!b.sim.player.grounded || b.sim.player.pos.y < 2.2, "up on the lamp from {top}, jumping at {hop}: {}", b.place());
+                }
+            }
+        }
+    }
+}
+
 /// Somebody who got over while it could still be done, and saved there, is not
 /// shut in: the door at the top is open and the corner stair goes down.
 #[test]

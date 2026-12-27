@@ -284,7 +284,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     g.mat(Mat::Gilt, BRASS);
     g.place(v3(0.018, -0.25, 0.0), Quat::from_rotation_z(-FRAC_PI_2), |g| g.lathe(&[v2(0.10, 0.0), v2(0.11, 0.012), v2(0.085, 0.020), v2(0.05, 0.006), v2(0.0, 0.004)], 22));
     part(w, "tin-lid", area, Iso::new(BOX + v3(0.121, 0.255, 0.0), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.9 }, Drive::Flag("tin-open"), 1.4, Noise::Iron);
-    w.tuned.push(Tuned { id: "tin", area, pos: BOX, note: 392.0, flag: "tin-open", toggles: true, when: "", deaf: "", within: 7.0, faint: "Somewhere in the store something made of tin answers, faintly." });
+    w.tuned.push(Tuned { id: "tin", area, pos: BOX, note: 392.0, flag: "tin-open", toggles: true, when: "", deaf: "", within: 7.0, faint: "Somewhere in the store something made of tin answers, faintly.", astride: None });
     w.rules.push(Rule { flag: "weight-lit", when: vec![When::Lit("weight-cord")], text: "", keeps: true });
     w.rules.push(Rule { flag: "cage-up", when: vec![When::Since("weight-lit", 1.4)], text: "The cord parts. Something very heavy goes down inside the wall without a sound, and the cage goes up.", keeps: true });
     let mesh = w.meshes.len();

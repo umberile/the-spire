@@ -147,6 +147,11 @@ pub struct Game {
     pub toasts: Vec<Line>,
     pub card: Option<Line>,
     pub hint: Option<Line>,
+    /// The discipline that hint is about, until it has been up long enough to read.
+    reminding: Option<Art>,
+    /// The size of text Settings was laid out at when its arrow was last clicked: the
+    /// page keeps still under the pointer until the pointer moves.
+    pub steady: Option<(f32, Vec2)>,
     pub fade: f32,
     /// How wide the traveller's eyes are open; none until there is something to see.
     eyes: Option<f32>,
@@ -266,6 +271,8 @@ impl Game {
             toasts: vec![],
             card: None,
             hint: None,
+            reminding: None,
+            steady: None,
             fade: 1.0,
             eyes: None,
             overlay: false,
@@ -392,7 +399,7 @@ impl Game {
                 self.playing = true;
                 self.pages.clear();
                 self.lines.clear();
-                self.hint = None;
+                (self.hint, self.reminding) = (None, None);
                 self.ending = None;
                 self.fade = 1.0;
                 (self.acc, self.look, self.bob, self.dip) = (0.0, Vec2::ZERO, 0.0, [0.0; 3]);
@@ -417,9 +424,13 @@ impl Game {
     }
 
     fn remind(&mut self, a: Art) {
-        if let (Some(s), false) = (&self.sim, self.told[a as usize]) {
+        let Some(s) = &self.sim else { return };
+        if !self.told[a as usize] {
             self.hint = Some(Line::new(&self.lettered(&lesson(a, s)), 9.0));
-            self.told[a as usize] = true;
+            self.reminding = Some(a);
+        } else if self.reminding.take().is_some() {
+            // What is up is about the one gone past on the way here.
+            self.hint = None;
         }
     }
 
@@ -884,7 +895,9 @@ impl Game {
                 self.leant = 0.0;
                 if let Some((i, side)) = self.under() {
                     self.sel = i;
+                    let was = self.set.text;
                     self.choose(i, side);
+                    self.keep_still(was);
                 }
             }
             _ => {}
@@ -974,6 +987,7 @@ impl Game {
 
     pub fn point(&mut self, x: f32, y: f32) {
         self.mouse = Vec2::new(x, y);
+        self.steady = self.steady.filter(|s| s.1.distance(self.mouse) < 6.0);
         if let Some((i, _)) = self.under() {
             self.sel = i;
         }
@@ -1043,6 +1057,13 @@ impl Game {
         self.pass(dt, hand);
     }
 
+    /// Larger text makes a larger page, and the arrow would move from under the pointer.
+    fn keep_still(&mut self, was: f32) {
+        if self.set.text != was && self.steady.is_none() {
+            self.steady = Some((was, self.mouse));
+        }
+    }
+
     /// A button held on an arrow goes on pressing it, as a key does.
     fn lean(&mut self, dt: f32) {
         const EVERY: f32 = 0.07;
@@ -1054,7 +1075,9 @@ impl Game {
             // Only what slides; the others would only spin.
             if side != 0 && matches!(i, 4..=6 | 8..=10) {
                 self.leant -= EVERY;
+                let was = self.set.text;
                 self.change(i, side, false);
+                self.keep_still(was);
             }
         }
     }
@@ -1086,6 +1109,13 @@ impl Game {
             for o in [&mut self.card, &mut self.hint] {
                 if o.as_mut().is_some_and(|l| !step(l)) {
                     *o = None;
+                }
+            }
+            // Gone past with Q, it was not read, and will be there the next time.
+            if let (Some(a), Some(h)) = (self.reminding, &self.hint) {
+                if h.age > 3.0 {
+                    self.told[a as usize] = true;
+                    self.reminding = None;
                 }
             }
             if let Some(e) = &mut self.ending {
@@ -1198,6 +1228,7 @@ impl Game {
         if let Some(t) = teach {
             self.taught += 1;
             self.hint = Some(Line::new(&self.lettered(t), 7.0));
+            self.reminding = None;
         }
     }
 
@@ -1219,7 +1250,9 @@ impl Game {
             // The same setting quiets both.
             let dip = (self.dip[0] + (self.dip[1] - self.dip[0]) * t) * (self.set.bob * 2.5).min(1.5);
             let bob = bob + s.player.look_rot().inverse() * s.player.up() * dip;
-            f = Frame::of(s, t, self.fov(), bob, self.look);
+            // Whoever is asleep, or being led by the arm, is not looking about.
+            let look = if s.asleep.is_some() || s.led.is_some() { Vec2::ZERO } else { self.look };
+            f = Frame::of(s, t, self.fov(), bob, look);
         } else {
             // The title looks up the valley, breathing a little.
             f = Frame::of(s, t, self.view, Vec3::ZERO, Vec2::ZERO);

@@ -523,6 +523,16 @@ pub struct Tuned {
     /// What is said when somebody sings from further off than that. Nothing, if
     /// empty: it gives its note, and that is all.
     pub faint: &'static str,
+    /// Nobody may be standing here when it does as it is told, and what is said
+    /// if they are: a doorway that is about to leave without them.
+    pub astride: Option<((Vec3, Vec3), &'static str)>,
+}
+
+impl Tuned {
+    /// Somebody singing from here is in the way of what they are asking for.
+    pub fn in_the_way(&self, eye: Vec3) -> Option<&'static str> {
+        self.astride.filter(|((lo, hi), _)| eye.cmpge(*lo).all() && eye.cmple(*hi).all()).map(|a| a.1)
+    }
 }
 
 /// Old speech left in a place. A voice wakes it.

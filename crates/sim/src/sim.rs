@@ -189,6 +189,10 @@ pub struct Sim {
     firm: Player,
     /// Seconds on the ground so far; below nothing, seconds off it.
     footing: f32,
+    /// Put back a moment ago, with the key that took them there still down.
+    halted: f32,
+    /// Seconds since anybody was told that they had been.
+    shown_back: f32,
     /// Put back, and not touched ground since.
     returned: bool,
     /// Where the traveller has been hanging in the air, and for how long.
@@ -242,6 +246,9 @@ pub struct Saved {
     /// the numbers change from one version to the next.
     #[serde(default)]
     pub firm: Option<(String, Player)>,
+    /// The same, on a floor and not up a wall or on a roof.
+    #[serde(default)]
+    pub inside: Option<(String, Player)>,
 }
 
 /// A bell that only answers the hand that rings it.
@@ -322,6 +329,8 @@ impl Sim {
             second: Second::default(),
             firm: player,
             footing: 0.0,
+            halted: 0.0,
+            shown_back: 1e3,
             returned: false,
             caught: (player.pos, 0.0),
             astray: vec![0.0; world.cradles.len()],
@@ -679,8 +688,15 @@ impl Sim {
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
         let still = Input::default();
         let inp = if self.asleep.is_some() || self.led.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
+        // Whoever has just been put back is not marched straight off again by the key
+        // they are still holding. They can look about them meanwhile.
+        self.halted = if inp.mv == glam::Vec2::ZERO { 0.0 } else { (self.halted - DT).max(0.0) };
+        self.shown_back += DT;
+        let stay = Input { mv: glam::Vec2::ZERO, jump: false, ..*inp };
+        let inp = if self.halted > 0.0 { &stay } else { inp };
         let w = self.world.clone();
         self.time += DT as f64;
+        let told = self.events.len();
         self.prev = self.player;
         self.prev_bodies.copy_from_slice(&self.bodies);
         self.prev_swings.clone_from(&self.swings);
@@ -988,8 +1004,10 @@ impl Sim {
             }
         }
 
-        self.focus = self.find_focus();
-        if inp.use_ && !self.last.use_ {
+        // Nothing is offered to somebody who is asleep, or away in their thoughts.
+        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none();
+        self.focus = if up { self.find_focus() } else { None };
+        if inp.use_ && !self.last.use_ && up {
             self.act();
         }
         // Which discipline, and how far off a held thing hangs.
@@ -1016,7 +1034,6 @@ impl Sim {
             Some(Art::Gravitas) => self.sight().map_or(works::Aim::Nothing, |s| works::Aim::Rose(s.0)),
             _ => works::Aim::Nothing,
         };
-        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none();
         let cast = inp.cast && !self.last.cast && up;
         let other = inp.throw && !self.last.throw && up;
         if other && self.held.is_some() {
@@ -1061,6 +1078,9 @@ impl Sim {
             self.events.push(Event::Cast);
         }
         self.last = *inp;
+        // Whatever has just been said wants reading, and voices wait their turn.
+        let said = self.events[told.min(self.events.len())..].iter().filter_map(|e| if let Event::Say(t) = e { Some(works::reading(t)) } else { None });
+        self.reading = said.fold(self.reading, f32::max);
     }
 
     pub fn save(&self) -> Saved {
@@ -1085,6 +1105,7 @@ impl Sim {
             chosen: self.chosen,
             watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
             firm: Some((w.areas[self.firm.area].name.into(), self.firm)),
+            inside: Some((w.areas[self.inside.area].name.into(), self.inside)),
         }
     }
 
@@ -1113,6 +1134,10 @@ impl Sim {
             .flatten()
             .find(|p| Sim::can_go_on(&world, p))
             .unwrap_or(Player::new(area, world.areas[area].spawn));
+        sim.inside = s.inside.as_ref().and_then(|(n, p)| Some(Player { area: world.area_named(n)?, ..*p })).unwrap_or(sim.firm);
+        if !Sim::can_go_on(&world, &sim.inside) || sim.inside.up().y < 0.999 {
+            sim.inside = Player::new(area, world.areas[area].spawn);
+        }
         sim.caught = (sim.player.pos, 0.0);
         for (id, (an, b)) in &s.bodies {
             let (Some(i), Some(a)) = (world.bodies.iter().position(|d| d.id == id), world.area_named(an)) else {
@@ -1250,10 +1275,15 @@ impl Sim {
         }
         let a = &w.areas[p.area];
         let back = self.inside.area == p.area && !beyond(&self.inside) && self.inside.pos.y > a.floor.max(a.deep);
-        self.player = if back { self.inside } else { Player::new(p.area, a.spawn) };
+        let to = if back { self.inside } else { Player::new(p.area, a.spawn) };
+        // Their feet are put back. Where they are looking is their own affair.
+        self.player = if to.frame == p.frame { Player { yaw: p.yaw, pitch: p.pitch, ..to } } else { to };
         self.prev = self.player;
         self.footing = 0.0;
-        self.say(a.turned);
+        self.halted = 0.8;
+        if std::mem::take(&mut self.shown_back) > 6.0 {
+            self.say(a.turned);
+        }
     }
 
     /// What the use key would do now, in words, and where to put the words

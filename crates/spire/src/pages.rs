@@ -106,7 +106,10 @@ pub fn draw(g: &mut Game, ui: &mut Ui) {
 fn once(g: &mut Game, ui: &mut Ui) {
     let (w, h) = (g.size.0 as f32, g.size.1 as f32);
     let unit = (h / 1080.0).min(w / 1500.0).max(0.5);
-    let mut p = Pen { ui, w, h, s: unit * g.set.text, dark: g.set.plates, busy: vec![] };
+    if !matches!(g.pages.last(), Some(Page::Settings)) {
+        g.steady = None;
+    }
+    let mut p = Pen { ui, w, h, s: unit * g.steady.map_or(g.set.text, |s| s.0), dark: g.set.plates, busy: vec![] };
     g.hot.clear();
     // A plate is there to darken a picture. Over black it would be the lightest thing.
     if !matches!(g.pages.last(), None | Some(Page::Loading)) {
@@ -243,7 +246,18 @@ fn disciplines(g: &Game, s: &Sim, p: &mut Pen) {
 fn subtitle(p: &mut Pen, s: &str, old: bool, a: f32, up: f32) {
     let px = 31.0 * p.s;
     let face = if old { Face::Italic } else { Face::Regular };
-    let lines = p.wrap(face, px, s, (p.w * 0.62).max(px * 12.0).min(p.w * 0.9));
+    let most = (p.w * 0.62).max(px * 12.0).min(p.w * 0.9);
+    let mut lines = p.wrap(face, px, s, most);
+    // Two lines are about as long as each other: one word alone reads as an afterthought.
+    let mut wide = most;
+    while lines.len() == 2 && p.width(face, px, &lines[1]) < p.width(face, px, &lines[0]) * 0.7 {
+        wide -= px * 0.5;
+        let l = p.wrap(face, px, s, wide);
+        if l.len() != 2 {
+            break;
+        }
+        lines = l;
+    }
     p.block(&lines, face, px, p.w * 0.5, p.h * 0.93 - up, true, if old { OLD } else { WORDS }, a);
 }
 
@@ -283,11 +297,13 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let mut keys: Vec<(String, String)> = vec![];
     // Lines before the ones about disciplines, which stand a little apart.
     let mut plain = usize::MAX;
+    // Said on one line each, unless that makes everything small.
+    let (asked, mut each) = (p.s, false);
     if matches!(page, Page::Controls) {
         keys.extend(CONTROLS.iter().map(|(k, what)| (g.lettered(k), what.to_string())));
         plain = keys.len();
         for a in Art::ALL.into_iter().filter(|a| g.sim.as_ref().is_some_and(|s| s.knows(*a))) {
-            keys.push((a.name().into(), how(a).iter().map(|(b, what)| format!("{b}: {what}")).collect::<Vec<_>>().join(".  ")));
+            keys.push((a.name().into(), how(a).iter().map(|(b, what)| format!("{b}: {what}")).collect::<Vec<_>>().join(APART)));
         }
     }
     let apart = |i: usize| if i == plain { 0.5 } else { 0.0 };
@@ -331,6 +347,15 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
             break;
         }
         p.s *= 0.95;
+        if !each && plain < keys.len() && p.s < asked * 0.85 {
+            each = true;
+            p.s = asked;
+            for (name, uses) in keys.split_off(plain) {
+                for (n, one) in uses.split(APART).enumerate() {
+                    keys.push((if n == 0 { name.clone() } else { String::new() }, one.into()));
+                }
+            }
+        }
     }
     let lh = px * 1.42;
     let x = if first { (p.w * 0.07).min(p.w - pw - 4.0).max(2.0) } else { (p.w - pw) * 0.5 };
@@ -408,6 +433,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
         }
     }
 }
+const APART: &str = ".  ";
 const UNREADY: &str = "The valley is still being put up.";
 
 type Lines = [(Face, String)];
@@ -416,7 +442,7 @@ type Lines = [(Face, String)];
 /// between paragraphs if that does not leave it a good deal shorter, and never
 /// strands one line of a paragraph, or a scrap of the whole, on the other side.
 fn cut(lines: &Lines, per: usize, most: usize) -> Vec<&Lines> {
-    const FEW: usize = 4;
+    const FEW: usize = 5;
     let mut leaves = vec![];
     let mut rest = lines;
     if rest.len() <= most {

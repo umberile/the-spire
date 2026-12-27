@@ -844,8 +844,12 @@ impl Sim {
         let far = |at: Vec3| at.distance(from);
         let near: Vec<(usize, &Tuned)> = w.tuned.iter().enumerate().filter(|(_, t)| t.area == area && far(t.pos) < EARSHOT && self.listens(t)).collect();
         let awake = |t: &Tuned| t.when.is_empty() || self.flags.contains(t.when);
-        if near.iter().any(|(_, t)| awake(t) && far(t.pos) <= t.within) {
+        let mine = |t: &Tuned| awake(t) && far(t.pos) <= t.within;
+        if near.iter().any(|(_, t)| mine(t) && t.in_the_way(from).is_none()) {
             return None;
+        }
+        if let Some(x) = near.iter().filter(|(_, t)| mine(t)).find_map(|(i, t)| Some((*i, t.in_the_way(from)?))) {
+            return Some(x);
         }
         let nearest = |asleep: bool| {
             near.iter()
@@ -880,7 +884,7 @@ impl Sim {
                 if let Some((_, text)) = q.word.filter(|x| x.0 == i) {
                     self.events.push(Event::Say(text));
                 }
-                if (!t.when.is_empty() && !self.flags.contains(t.when)) || q.pos.distance(t.pos) > t.within {
+                if (!t.when.is_empty() && !self.flags.contains(t.when)) || q.pos.distance(t.pos) > t.within || t.in_the_way(q.pos).is_some() {
                     continue;
                 }
                 if self.flags.contains(t.flag) {
@@ -903,7 +907,8 @@ impl Sim {
                 // even if it is further off.
                 let old = |i: usize| self.flags.contains(&format!("heard:{}", w.echoes[i].id));
                 if passes(e.area, e.pos) && self.speaking.is_none_or(|s| s.0 != i && old(s.0) && !old(i)) && !(old(i) && self.unheard(q.area, q.pos)) {
-                    self.speaking = Some((i, 0, 0.0));
+                    // Not in the same breath: what the note has done may have something to say first.
+                    self.speaking = Some((i, 0, 0.1));
                 }
             }
             for (i, n) in w.nodes.iter().enumerate() {
@@ -960,12 +965,14 @@ impl Sim {
         let Some((i, t)) = self.rapt else { return };
         let w = self.world.clone();
         let c = &w.circles[i];
-        let each = 3.4;
-        let n = t / each;
         let to = t + DT;
-        if t == 0.0 || n.floor() != (to / each).floor() {
-            let k = (to / each) as usize;
-            if let Some(line) = c.thoughts.get(k) {
+        // Which thought it is by then. Each stays as long as it takes to read.
+        let at = |t: f32| {
+            let mut left = t;
+            c.thoughts.iter().take_while(|l| { left -= pondering(l); left >= 0.0 }).count()
+        };
+        if t == 0.0 || at(t) != at(to) {
+            if let Some(line) = c.thoughts.get(at(to)) {
                 self.events.push(Event::Think(line));
             } else {
                 self.rapt = None;
@@ -988,6 +995,11 @@ impl Sim {
 /// How long a line spoken at the foot of the screen stays there.
 pub fn reading(text: &str) -> f32 {
     2.2 + text.len() as f32 * 0.058
+}
+
+/// How long a thought stays with somebody who is sitting still for it.
+pub fn pondering(text: &str) -> f32 {
+    (1.8 + text.len() as f32 * 0.048).max(3.4)
 }
 
 /// Seconds that sung writing stays to be read.

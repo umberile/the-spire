@@ -678,6 +678,9 @@ fn cars(w: &mut World) {
             // Anywhere in front of its own gate, shut or not.
             within: 4.2,
             faint: "The horn in the car answers, faintly. It is used to being spoken into.",
+            // Past its own gate and not yet past the railing's: the car would go
+            // from under them, and the floor is a long way off.
+            astride: Some(((C + v3(-1.2, y, 1.45), C + v3(1.2, y + 2.2, SH + 0.35)), "The horn waits for you to make up your mind. In, or out.")),
         });
     }
 }

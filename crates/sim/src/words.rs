@@ -876,23 +876,23 @@ pub const CLERK_THREE: &[&str] = &[
 ];
 /// The same, for whoever went about it in some other order.
 pub const CLERK_OURS_FIRST: &[&str] = &[
-    "She has both hands flat on the counter. She writes: \"That was OURS. Under my own window. Don't tell me it wasn't.\"",
-    "She writes: \"Two more. The market's has a net on it, right side, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She has both hands flat on the counter. She writes: \"That was OURS. Right in front of me. Don't tell me it wasn't.\"",
+    "She writes: \"Two more. The market's has a net on it, on your left going up, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
     "She writes: \"The other's in the Custom House, his face over the door. They sit and count. I have never once seen one of them look at a ceiling.\"",
 ];
 pub const CLERK_CUSTOM_FIRST: &[&str] = &[
     "She writes: \"That was the Custom House.\" She looks at it, and adds: \"You were meant to leave that one till last. It's the hard one.\"",
-    "She writes: \"The market's has a net on it, right side, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
-    "She writes: \"Ours is in his store, the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it. Bring it back to the frame and it will know what to do.\"",
+    "She writes: \"The market's has a net on it, on your left going up, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"Ours is in his store, the brick one, on your right going up. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it. Bring it back to the frame and it will know what to do.\"",
 ];
 pub const CLERK_OURS_LEFT: &[&str] = &[
     "She writes: \"Two!\" and underlines it, and goes over the line again.",
-    "She writes: \"That leaves ours. His store is the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"That leaves ours. His store is the brick one, on your right going up. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
     "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
 ];
 pub const CLERK_MARKET_LEFT: &[&str] = &[
     "She writes: \"Two!\" and underlines it, and goes over the line again.",
-    "She writes: \"That leaves the market's, right side, under the big roof. It has a net on it, and they keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"That leaves the market's, on your left going up, under the big roof. It has a net on it, and they keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
 ];
 pub const CLERK_HUNG: &[&str] = &[
     "She points past your shoulder with the chalk. She writes: \"I had to sign for that. Go and lean on it.\"",
