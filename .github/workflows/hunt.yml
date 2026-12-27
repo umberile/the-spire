@@ -1,0 +1,42 @@
+# TEMPORARY. On some of GitHub's Windows machines the first picture drawn in software takes
+# 50 to 80 seconds longer than the next ones. This finds out what the driver does meanwhile.
+name: Hunt
+on:
+  push:
+    branches: ["claude/gracious-gates-qbk2g8"]
+permissions:
+  contents: read
+concurrency:
+  group: hunt
+  cancel-in-progress: true
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_INCREMENTAL: "0"
+  SPIRE_DRIVER: "1.0.23"
+  DRIVER_SHA256: 700769c2beeea43561f0a0e4337532fbd712be37db8a005ab72f17823f34f3f5
+jobs:
+  hunt:
+    name: First picture ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b, c, d, e, f, g, h, i, j]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p spire
+      - name: Newer software driver
+        shell: bash
+        run: |
+          curl -sSfL --retry 4 -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
+          echo "$DRIVER_SHA256 *driver.zip" | sha256sum -c
+          python -m zipfile -e driver.zip driver
+      - name: Look
+        shell: pwsh
+        run: tools/slow_first.ps1 -Exe target\release\spire.exe
