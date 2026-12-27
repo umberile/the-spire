@@ -80,7 +80,7 @@ fn font(g: &mut Geo) {
     flat(0.56, 0.44, 1.00, g);
     eight(0.44, 0.36, 1.00, 0.80, g);
     // Water, which has stayed where it was put.
-    g.mat(Mat::Iron, [0.10, 0.14, 0.17]);
+    g.mat(Mat::Gilt, [0.20, 0.27, 0.31]);
     let c = ngon(8, 0.425, PI / 8.0);
     for i in 0..8 {
         let j = (i + 1) % 8;
@@ -134,8 +134,8 @@ pub fn build() -> World {
                 for i in 0..n {
                     let (u, v) = (p[first + i], p[first + i + 1]);
                     let q = |v: Vec3, e: f32| v3(v.x, v.y, z + e);
-                    g.tri(q(corner, 0.15), q(u, 0.15), q(v, 0.15));
-                    g.tri(q(corner, -0.15), q(v, -0.15), q(u, -0.15));
+                    g.tri(q(corner, 0.15), q(v, 0.15), q(u, 0.15));
+                    g.tri(q(corner, -0.15), q(u, -0.15), q(v, -0.15));
                 }
             }
         }

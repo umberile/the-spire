@@ -483,6 +483,84 @@ I've taken the one off the wall by the staff door. If you do come, that's how yo
 Don't come, though.
 
 ~Pell. Two Rs and two Ls. If it's only got one, it isn't me."),
+    d("exchange-gate", "Through the gate", Kind::Letter,
+"A street, with sand for paving. The houses have steps in their gables and hoists over the lofts, and weed hanging from the sills. A ship lies across the way where she settled. Somebody has hung lamps so that nobody walks into her.
+
+The sea is overhead. The light comes down through it and wanders about on the walls, and there are fish going round the masts.
+
+A shutter has come loose on the third floor of the nearest house. You watch it swing out, and swing in, and hit the stone.
+
+It takes you a moment to notice that you did not hear it.
+
+You try the gate. It is chained. It does not rattle, either."),
+    d("directory", "The Lodging: directory", Kind::Letter,
+"UNDER YOUR FEET, the Well. Please do not.
+
+EAST WALL, the chapel.
+
+IN THE MIDDLE, dinner. Seven covers.
+
+WEST WALL, the lounge. Papers, armchairs, and something to lean on.
+
+NORTH WALL, dancing. The great stair goes up from there.
+
+SOUTH WALL, closed for papering.
+
+UNDER THE ROOF, doors to the cities.
+
+Guests arriving at a wall are asked to treat it as a floor, and it will do the same by them.
+
+~If you have not been shown how, see the chapel."),
+    d("guest-ledger", "The register", Kind::Ledger,
+"Ruled for guest, room, and remarks. There is no column for leaving.
+
+One gentleman, who has taken forty rooms and signed for each in a different hand. They nod to one another at breakfast. We are not to say that we have noticed.
+
+A scholar with a number of snakes. Asked for a very large bath, and then for privacy, and then for a thermometer.
+
+A gentleman with a cicada pinned in his hat. Says he stopped here five hundred years ago and will take the good spoon again. He was right about the spoon.
+
+Miss Corrow, of Harrowmere. Wanted a window with a sky in it. We have moved her up. She was very quiet about it.
+
+Mr Marrable. Staff side.
+
+712. Your name, today's date, and your own handwriting, down to the way you cross the sevens. The ink is dry.
+
+You turn back a page. 712. You turn back ten.
+
+~They always look. Do leave the pen where they can reach it. C.V."),
+    d("dinner", "On the table", Kind::Letter,
+"Six cards in one brown hand, and a menu leaning on the candlestick.
+
+SOUP. It is hot.
+
+FISH, from the Exchange. Anselm Quay has written the order down and passed it along, and would like it known that this is not rudeness.
+
+GREENS, for Merel Aske. To be picked tomorrow.
+
+Osric Fenn is to have the chair with the strap.
+
+Ilse Varro is not to be put with her back to the candles. Nor is anybody to remark on it.
+
+Tobiah Crane asks that no one strike a glass. He has only just got them off.
+
+SALT, by way of Sabine Holt, who has passed it. Who has passed it.
+
+SEVENTH COVER. Keep hot."),
+    d("primer-gravitas", "A Primer of Gravitas", Kind::Letter,
+"Stand in the ring and look up at the font. Take your time. It isn't going to fall on you.
+
+Down is a habit. It is a good one and you should keep it for every day.
+
+The slates are for other days. They were cut from under the hill and they have never quite agreed with it. Look at one and lean, as you would on a gate, and it will be your floor. You will drop to it. Mind what is in between.
+
+Only the slates. Panelling will not have you, and carpet will only let you down.
+
+When you have had enough, let go. The old down has been holding your coat. This is also what to do if you become frightened, or are over the Well.
+
+Vergers are reminded that the pews are screwed to the walls and the congregation is not.
+
+~I had the whole nave swing for Easter, with the choir still in it. Nobody was hurt who had been listening. C.V."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

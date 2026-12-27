@@ -228,7 +228,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let body = match page {
         Page::Ask { text, .. } => text.as_str(),
         Page::Journal if rows.len() == 1 => "Nothing yet. What you read is kept here.",
-        Page::End => "The room is still being made up. What is behind the door has not been built yet, and neither has the rest of the tower.",
+        Page::End => "The gate is chained, and so far the street behind it is only something to look at. The Drowned Exchange has not been built yet, and neither has the rest of the tower.",
         _ => "",
     };
     let first = matches!(page, Page::Title);

@@ -59,13 +59,16 @@ fn house(g: &mut Geo, r: &mut Rng, w: f32, d: f32, h: f32) {
     g.mat(Mat::Wood, [0.30, 0.24, 0.18]);
     g.boxy(v3(-0.09, h + 2.2, 0.0), v3(0.09, h + 2.4, 1.3));
     // Weed, as far up as the tide used to come.
-    g.mat(Mat::Grass, [0.18, 0.26, 0.16]);
-    for _ in 0..26 {
+    g.mat(Mat::Cloth, [0.045, 0.075, 0.040]);
+    for _ in 0..34 {
         let (a, y) = (r.range(-x, x), r.range(0.0, 1.0));
-        let l = r.range(0.4, 1.8);
-        let q = r.range(0.08, 0.25);
+        let l = r.range(0.7, 2.6);
+        let q = r.range(0.05, 0.13);
         let y = 0.6 + (h - 1.0) * y;
-        g.quad(v3(a - q, y - l, 0.05), v3(a + q * 0.5, y - l * 0.8, 0.05), v3(a + q, y, 0.03), v3(a - q, y, 0.03));
+        // Three strands from one root.
+        for (k, e) in [(-1.0f32, 0.7f32), (0.1, 1.0), (1.1, 0.8)] {
+            g.tri(v3(a + k * q * 2.0, y - l * e, 0.10), v3(a + (k + 0.7) * q, y, 0.012), v3(a + (k - 0.7) * q, y, 0.012));
+        }
     }
 }
 
@@ -75,6 +78,7 @@ fn ship(g: &mut Geo) {
     let n = 26;
     g.mat(Mat::Wood, [0.34, 0.27, 0.20]);
     let half = |t: f32| 2.9 * (1.0 - (2.0 * t - 1.0).abs().powf(2.6)).max(0.0).powf(0.62);
+    for side in [1.0f32, -1.0] {
     g.sheet(n, 20, |i, j| {
         let (t, v) = (i as f32 / n as f32, j as f32 / 20.0 * 2.0 - 1.0);
         let f = |t: f32, v: f32| {
@@ -84,8 +88,9 @@ fn ship(g: &mut Geo) {
             v3((t - 0.5) * 2.0 * l, 3.4 + sheer - (3.4 + sheer) * a.cos().max(-0.25), w * a.sin().signum() * a.sin().abs().powf(0.75))
         };
         let n = (f(t, v + 0.02) - f(t, v - 0.02)).cross(f((t + 0.01).min(1.0), v) - f((t - 0.01).max(0.0), v));
-        (f(t, v), n.normalize_or(Vec3::NEG_Y), v2(t * 12.0, v * 4.0))
+        (f(t, v), n.normalize_or(Vec3::NEG_Y) * side, v2(t * 12.0, v * 4.0))
     });
+    }
     g.sheet(n, 4, |i, j| {
         let (t, v) = (i as f32 / n as f32, j as f32 / 4.0 * 2.0 - 1.0);
         let sheer = 1.0 * (2.0 * t - 1.0).powi(2);
@@ -175,12 +180,13 @@ pub fn build() -> World {
     b.door("exchange-leaf");
     b.solid("puddles", Support::Rests, |g| {
         let mut r = Rng::new(4);
-        g.mat(Mat::Iron, [0.10, 0.14, 0.15]);
+        g.mat(Mat::Gilt, [0.14, 0.19, 0.20]);
         for (x, z, q) in [(0.3f32, 1.2f32, 0.42f32), (-0.8, 2.5, 0.55), (0.9, 3.2, 0.38), (0.0, 3.7, 0.30)] {
             g.at(v3(x, 0.002, z), |g| {
-                let p: Vec<Vec3> = (0..18).map(|k| { let a = TAU * k as f32 / 18.0; let l = q * r.range(0.75, 1.1); v3(a.cos() * l, 0.0, a.sin() * l * 0.7) }).collect();
-                for k in 0..18 {
-                    g.tri(Vec3::ZERO, p[(k + 1) % 18], p[k]);
+                let (u, h) = (r.f() * TAU, r.range(0.10, 0.18));
+                let p: Vec<Vec3> = (0..32).map(|k| { let a = TAU * k as f32 / 32.0; let l = q * (1.0 + h * (3.0 * a + u).sin() + h * 0.7 * (2.0 * a - u).cos()); v3(a.cos() * l, 0.0, a.sin() * l * 0.7) }).collect();
+                for k in 0..32 {
+                    g.tri(Vec3::ZERO, p[(k + 1) % 32], p[k]);
                 }
             });
         }
@@ -213,7 +219,7 @@ pub fn build() -> World {
         let h = |x: f32, z: f32| BED - 0.05 + 0.22 * (x * 0.31 + (z * 0.2).sin()).sin() * (z * 0.23).cos() + (x.abs() - 7.0).max(0.0) * 0.02;
         g.mat(Mat::Earth, [0.62, 0.62, 0.52]);
         g.sheet(n, n, |i, j| {
-            let (x, z) = ((i as f32 - n as f32 * 0.5) * s, (n - j) as f32 * s + 1.0);
+            let (x, z) = ((i as f32 - n as f32 * 0.5) * s, (n - j) as f32 * s - 6.0);
             let e = 0.5;
             let nn = v3(h(x - e, z) - h(x + e, z), 2.0 * e, h(x, z - e) - h(x, z + e)).normalize();
             (v3(x, h(x, z), z), nn, v2(x * 0.5, z * 0.5))
@@ -246,15 +252,15 @@ pub fn build() -> World {
             g.boxy(v3(-9.4, 9.4, -2.4), v3(9.4, 10.8, 0.5));
             g.tri(v3(9.4, 10.8, -2.4), v3(-9.4, 10.8, -2.4), v3(0.0, 14.8, -2.4));
             g.mat(Mat::Slate, [0.40, 0.44, 0.46]);
-            g.taper(&[v2(-3.4, 0.6), v2(3.4, 0.6), v2(3.4, 7.4), v2(-3.4, 7.4)], 25.0, 33.0, 0.02, glam::Vec2::ZERO);
+            g.taper(&[v2(-3.4, -7.4), v2(3.4, -7.4), v2(3.4, -0.6), v2(-3.4, -0.6)], 25.0, 33.0, 0.02, glam::Vec2::ZERO);
             g.place(v3(0.0, 21.0, 0.96), Quat::from_rotation_y(PI), |g| g.with(Affine3A::from_scale(Vec3::splat(9.0)), |g| stopped_clock(g, 0.22)));
         });
     });
     b.solid("ship in the street", Support::Rests, |g| {
-        g.place(v3(-0.6, BED + 0.9, 38.0), Quat::from_rotation_y(1.16) * Quat::from_rotation_x(0.42), ship);
+        g.place(v3(-0.6, BED - 0.15, 38.0), Quat::from_rotation_y(1.16) * Quat::from_rotation_x(0.42), ship);
         // Smaller boats, which came down more gently.
         for (x, z, a, t) in [(4.4f32, 18.0f32, 0.4f32, 0.5f32), (-4.6, 58.0, 2.0, -0.4), (3.8, 72.0, 1.2, 0.35)] {
-            g.place(v3(x, BED + 0.05, z), Quat::from_rotation_y(a) * Quat::from_rotation_x(t), |g| g.with(Affine3A::from_scale(Vec3::splat(0.26)), |g| {
+            g.place(v3(x, BED - 0.32, z), Quat::from_rotation_y(a) * Quat::from_rotation_x(t), |g| g.with(Affine3A::from_scale(Vec3::splat(0.26)), |g| {
                 g.mat(Mat::Wood, [0.30, 0.34, 0.32]);
                 g.sheet(16, 12, |i, j| {
                     let (t, v) = (i as f32 / 16.0, j as f32 / 12.0 * 2.0 - 1.0);
@@ -263,7 +269,7 @@ pub fn build() -> World {
                     let p = v3((t - 0.5) * 18.0, 3.2 - 3.2 * a.cos(), w * a.sin());
                     (p, v3(0.0, -a.cos(), a.sin()), v2(t * 10.0, v * 3.0))
                 });
-                g.boxy(v3(-8.0, 2.4, -2.0), v3(8.0, 2.6, 2.0));
+                g.boxy(v3(-8.0, 1.9, -2.3), v3(8.0, 2.1, 2.3));
             }));
         }
         // Lamp-posts, and the anchors people tied up to.
@@ -272,23 +278,36 @@ pub fn build() -> World {
             g.mat(Mat::Iron, [0.25, 0.30, 0.28]);
             g.bar(v3(x, BED - 0.3, z), v3(x, BED + 4.2, z), 0.09, 0.05, 8);
             g.mat(Mat::Glow, [0.95, 0.66, 0.28]);
-            g.at(v3(x, BED + 4.45, z), |g| g.with(Affine3A::from_scale(v3(0.16, 0.24, 0.16)), |g| figures::ball(g, 9)));
+            g.at(v3(x, BED + 4.40, z), |g| g.with(Affine3A::from_scale(v3(0.16, 0.24, 0.16)), |g| figures::ball(g, 9)));
         }
     });
     let sea = b.ghost("the sea", Support::Floats, |g| {
         // Its underside, with the light coming through.
-        let (n, s) = (110, 3.0);
-        let f = |x: f32, z: f32| (x * 0.31 + (z * 0.17).sin() * 1.7).sin() * 0.5 + (z * 0.43 - (x * 0.23).cos() * 1.9).sin() * 0.35 + ((x + z) * 0.71).sin() * 0.22;
-        for i in 0..n {
-            for j in 0..n {
-                let p = |i: usize, j: usize| { let (x, z) = ((i as f32 - n as f32 * 0.5) * s, j as f32 * s - 60.0); v3(x, SEA + 0.8 * f(x, z), z) };
-                let c = p(i, j);
-                // Bright lines where the ripples gather it.
-                let k = (1.0 - (f(c.x * 1.9 + 3.0, c.z * 1.9)).abs() * 2.2).max(0.0).powi(3);
-                let t = 0.16 + 0.75 * k;
-                g.mat(Mat::Glow, [0.62 * t, 0.86 * t, 0.86 * t]);
-                g.quad(p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1));
+        let (n, s) = (190usize, 1.6f32);
+        let at = |i: usize, j: usize| ((i as f32 - n as f32 * 0.5) * s, j as f32 * s - 90.0);
+        // Ripples: a few swells crossing, each bent by the last.
+        let f = |x: f32, z: f32| {
+            let (mut u, mut v, mut sum) = (x * 0.16, z * 0.16, 0.0);
+            for k in 0..4 {
+                let c = k as f32;
+                sum += (u + (v * 0.8 + c).sin() * 1.3).sin() * (v * 1.1 - (u * 0.7 - c).cos() * 1.2).cos() / (1.0 + c * 0.6);
+                (u, v) = (u * 1.31 + v * 0.92 + 1.7, v * 1.31 - u * 0.92 + 0.6);
             }
+            sum
+        };
+        g.mat(Mat::Glow, [1.0; 3]);
+        let first = g.mesh.verts.len();
+        g.sheet(n, n, |i, j| {
+            let (x, z) = at(i, j);
+            (v3(x, SEA + 0.7 * f(x, z), z), Vec3::NEG_Y, v2(x, z))
+        });
+        for v in &mut g.mesh.verts[first..] {
+            let p = Vec3::from(v.pos);
+            // Bright where they gather the light, and dull towards the edges.
+            let k = (1.0 - f(p.x, p.z).abs() * 1.9).max(0.0).powi(2);
+            let t = (0.055 + 0.34 * k) * (1.0 - (v2(p.x, p.z - 40.0).length() / 170.0).min(0.85));
+            let c = [0.56 * t, 0.86 * t, 0.90 * t].map(|c| (c.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8);
+            v.color = [c[0], c[1], c[2], v.color[3]];
         }
     });
     sea.shadowless = true;

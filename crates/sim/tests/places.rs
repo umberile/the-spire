@@ -188,18 +188,18 @@ fn no_way_to_see_the_void() {
     let mut bad: BTreeMap<String, usize> = BTreeMap::new();
     for w in worlds() {
         for (ai, a) in w.areas.iter().enumerate() {
-            let mut eyes: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.clone()).collect();
-            eyes.push(a.spawn.p);
-            eyes.extend(a.interacts.iter().map(|i| i.pos - Vec3::Y * 1.2));
+            let mut eyes: Vec<(Vec3, Vec3)> = a.openings.iter().flat_map(|o| o.path.iter().map(|p| (*p, o.up))).collect();
+            eyes.push((a.spawn.p, Vec3::Y));
+            eyes.extend(a.interacts.iter().map(|i| (i.pos - Vec3::Y * 1.2, Vec3::Y)));
             let mut r = Rng::new(3);
-            for e in eyes {
+            for (e, up) in eyes {
                 // The far side of a doorway belongs to the other place.
-                if a.portals.iter().any(|p| p.local(e).z < 0.05 && p.local(e).z > -3.0 && p.inside(p.local(e).with_y(1.0), 0.0)) {
+                if a.portals.iter().any(|p| p.local(e).z < 0.05 && p.local(e).z > -3.0 && p.inside(p.local(e + up).with_y(1.0), 0.0)) {
                     continue;
                 }
-                let Some((d, _)) = a.bvh.ray(e + Vec3::Y * 1.3, Vec3::NEG_Y, 6.0, true) else { continue };
-                let eye = e + Vec3::Y * (1.3 - d + 1.64);
-                if d < 0.02 || a.bvh.ray(e + Vec3::Y * (1.3 - d + 0.1), Vec3::Y, 1.6, true).is_some() {
+                let Some((d, _)) = a.bvh.ray(e + up * 1.3, -up, 6.0, true) else { continue };
+                let eye = e + up * (1.3 - d + 1.64);
+                if d < 0.02 || a.bvh.ray(e + up * (1.3 - d + 0.1), up, 1.6, true).is_some() {
                     continue;
                 }
                 for _ in 0..500 {
@@ -214,8 +214,10 @@ fn no_way_to_see_the_void() {
                         None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
                         // Down is a sea of cloud, drawn wherever there is nothing else.
                         None if a.env.sea.is_some() && a.open_sky => continue,
-                        None => "nothing at all".to_string(),
+                        None => format!("nothing at all, looking {dir:.2}"),
                         Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
+                        // Cloth and leaves have two faces in the same place.
+                        Some((d, _)) if a.bvh.ray(eye, dir, d + 0.002, false).is_some() => continue,
                         // A ray can slip through the very edge where two faces
                         // meet. A real gap is still there a hair to one side.
                         Some((d, _)) if [Vec3::X, Vec3::Y, Vec3::Z].into_iter().any(|o| {
@@ -240,7 +242,7 @@ fn every_opening_is_clear() {
         for (ai, a) in w.areas.iter().enumerate() {
             for o in &a.openings {
                 let n = o.path.len();
-                let crosses = w.trace(ai, o.path[n - 2] + Vec3::Y, o.path[n - 1] + Vec3::Y).area != ai;
+                let crosses = w.trace(ai, o.path[n - 2] + o.up, o.path[n - 1] + o.up).area != ai;
                 for back in [false, true] {
                     // The way back through a doorway starts in the other place.
                     if back && crosses {
@@ -255,8 +257,10 @@ fn every_opening_is_clear() {
                     b.sprint = true;
                     b.crouch = o.name.contains("sleeve");
                     let at = path[0];
-                    let y = a.bvh.ray(at + Vec3::Y * if b.crouch { 0.6 } else { 1.0 }, Vec3::NEG_Y, 8.0, true).map_or(at.y, |h| at.y + if b.crouch { 0.6 } else { 1.0 } - h.0);
-                    b.sim.player = spire_sim::player::Player::new(ai, Iso::yaw(v3(at.x, y + 0.02, at.z), 0.0));
+                    let h = if b.crouch { 0.6 } else { 1.0 };
+                    let lift = a.bvh.ray(at + o.up * h, -o.up, 8.0, true).map_or(0.0, |x| h - x.0);
+                    b.sim.player = spire_sim::player::Player::new(ai, Iso::yaw(at + o.up * (lift + 0.02), 0.0));
+                    b.sim.player.frame = glam::Quat::from_rotation_arc(Vec3::Y, o.up);
                     b.sim.prev = b.sim.player;
                     b.wait(0.3);
                     for p in &path[1..] {
@@ -308,14 +312,15 @@ fn prompts_are_on_things_you_can_see() {
                 if near > 0.30 && !moving {
                     bad.push(format!("{}/{}: \"{}\" is {near:.2} m from anything", w.name, a.name, t.id));
                 }
-                // The lab has things to read on its ceiling.
+                // With Gravitas any side of a room can be the one you stand on.
                 let mut ok = false;
-                for up in [Vec3::Y, Vec3::NEG_Y] {
+                for up in [Vec3::Y, Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                    let turn = glam::Quat::from_rotation_arc(Vec3::Y, up);
                     for i in 0..48 {
                         let ang = i as f32 * std::f32::consts::TAU / 16.0;
                         let r = [0.35, 0.6, 0.8][i / 16] * t.reach;
-                        let p = t.pos + v3(ang.cos() * r, 0.0, ang.sin() * r) + up * 0.5;
-                        let Some((d, g)) = a.bvh.ray(p, -up, 4.0, true) else { continue };
+                        let p = t.pos + turn * v3(ang.cos() * r, 0.0, ang.sin() * r) + up * 0.5;
+                        let Some((d, g)) = a.bvh.ray(p, -up, t.reach.max(4.0), true) else { continue };
                         if g.n.dot(up) < 0.7 {
                             continue;
                         }
@@ -611,6 +616,15 @@ const LET_IN: &[(&str, &str)] = &[
     ("service dado", "service floors"),
     ("service dado", "service stair"),
     ("service dado", "baize door frame"),
+    // Galleries run into what is built across them, plates are set in carpet,
+    // and the foot of every baluster goes into its string.
+    ("galleries", "gallery rails"),
+    ("galleries", "shut doors"),
+    ("galleries", "dais"),
+    ("great stair", "great stair rails"),
+    ("carpet all the way round", "plate in the left wall"),
+    ("carpet all the way round", "plate in the right wall"),
+    ("gravitas lectern", "gravitas primer"),
     // Standing on two shelves at once is what gives these their height.
     ("workbenches", "glassware"),
 ];
@@ -732,4 +746,78 @@ fn nothing_sticks_out_of_its_room() {
         }
     }
     report("things stick out of their rooms", bad);
+}
+
+/// Whoever has learned Gravitas can fall any way there is a slate for. From
+/// every place that has one: fall at random for minutes on end, let go half
+/// way, walk off things, and always come down on something.
+#[test]
+fn nobody_falls_for_ever() {
+    let mut starts = vec![];
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            if w.roses.iter().any(|r| r.area == ai) {
+                starts.extend((0..8u64).map(|seed| (w, ai, a.spawn.p, seed)));
+            }
+        }
+    }
+    assert!(starts.len() >= 16);
+    let starts = &starts;
+    let bad: Vec<String> = std::thread::scope(|s| {
+        (0..4)
+            .map(|n| s.spawn(move || starts.iter().skip(n).step_by(4).filter_map(|(w, ai, p, seed)| tumble(w, *ai, *p, *seed).err().map(|e| format!("{} {}, seed {seed}: {e}", w.name, w.areas[*ai].name))).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    report("ways to fall for ever", bad);
+}
+
+fn tumble(w: &Arc<World>, area: usize, at: Vec3, seed: u64) -> Result<(), String> {
+    use spire_sim::level::Art;
+    let mut r = Rng::new(seed * 77 + 5);
+    let mut b = spire_sim::bot::Bot::new(Sim::new(w.clone()));
+    b.sim.flags.insert(Art::Gravitas.flag().into());
+    b.sim.chosen = Some(Art::Gravitas);
+    b.sim.player = spire_sim::player::Player::new(area, Iso::yaw(at + Vec3::Y * 0.05, r.f() * 6.28));
+    b.sim.prev = b.sim.player;
+    let shell = w.areas[area].pieces.iter().filter(|p| p.support == Support::Shell);
+    let (lo, hi) = shell.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.lo), h.max(p.hi)));
+    let roses: Vec<usize> = (0..w.roses.len()).filter(|&i| w.roses[i].area == area).collect();
+    let (mut air, mut falls) = (0.0f32, 0);
+    let mut last = at;
+    for _ in 0..70 {
+        let rose = b.sim.rose(roses[(r.f() * 0.999 * roses.len() as f32) as usize]).p;
+        let up = b.sim.player.up();
+        if b.look_at(rose).is_ok() && r.chance(0.8) {
+            b.press_cast();
+            falls += (b.sim.player.up().dot(up) < 0.9) as u32;
+        } else if r.chance(0.15) {
+            b.press_throw();
+        }
+        for _ in 0..3 {
+            let i = Input { mv: Vec2::new(r.s() * 0.8, if r.chance(0.8) { 1.0 } else { -1.0 }), sprint: r.chance(0.6), look: Vec2::new(r.s() * 0.04, 0.0), jump: r.chance(0.1), ..Default::default() };
+            for t in 0..50 {
+                b.sim.tick(&Input { look: if t < 20 { i.look } else { Vec2::ZERO }, ..i });
+                b.sim.events.clear();
+                let p = &b.sim.player;
+                if !p.pos.is_finite() {
+                    return Err(format!("position lost after {last:.2}"));
+                }
+                air = if p.grounded { 0.0 } else { air + 1.0 / 60.0 };
+                if air > 12.0 {
+                    return Err(format!("still falling after twelve seconds, at {:.2}", p.pos));
+                }
+                if p.area != area {
+                    return if falls > 0 { Ok(()) } else { Err("left before falling anywhere".into()) };
+                }
+                if p.pos.cmplt(lo - 0.1).any() || p.pos.cmpgt(hi + 0.1).any() {
+                    return Err(format!("outside the walls at {:.2}, from {last:.2}", p.pos));
+                }
+                last = p.pos;
+            }
+        }
+    }
+    if falls > 0 { Ok(()) } else { Err("no slate ever answered".into()) }
 }

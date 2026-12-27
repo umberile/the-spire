@@ -213,7 +213,7 @@ pub fn build() -> World {
         g.bevel(v3(-0.58, 2.18, 0.0), v3(0.58, 2.26, T + 0.022), 0.006);
         g.bevel(v3(-HALF - 0.08, HEAD, UHI.z - 0.022), v3(HALF + 0.08, HEAD + 0.08, TOP), 0.006);
     });
-    b.solid("service floors", Support::Rests, |g| {
+    b.solid("service floors", Support::Shell, |g| {
         let tint = [0.62, 0.52, 0.40];
         boards(g, v2(ULO.x, 0.0), v2(UHI.x, TOP), 0.004, tint);
         boards(g, v2(LLO.x, FOOT), v2(LHI.x, LHI.z), LOW + 0.004, tint);

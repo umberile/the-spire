@@ -164,7 +164,7 @@ fn chandelier(g: &mut Geo) -> Vec<Vec3> {
             let a = TAU * (k as f32 + 0.5) / n as f32;
             let d = v3(a.cos(), 0.0, a.sin());
             if k % 2 == 0 {
-                let p: Vec<Vec3> = (0..=10).map(|i| { let t = i as f32 / 10.0; d * (0.2 + (r - 0.2) * t) + Vec3::Y * (y - 0.32 * (PI * t).sin() * (1.0 - 0.3 * t)) }).collect();
+                let p: Vec<Vec3> = (0..=10).map(|i| { let t = i as f32 / 10.0; d * (0.05 + (r - 0.05) * t) + Vec3::Y * (y - 0.32 * (PI * t).sin() * (1.0 - 0.3 * t)) }).collect();
                 g.mat(Mat::Gilt, shade(props::BRASS, 0.9));
                 g.sweep(&ngon(7, 0.020, 0.0), &p, Vec3::Y, false, false);
             }
@@ -174,7 +174,7 @@ fn chandelier(g: &mut Geo) -> Vec<Vec3> {
                 g.mat(Mat::Wax, [0.95, 0.90, 0.78]);
                 g.bar(v3(0.0, 0.03, 0.0), v3(0.0, 0.20, 0.0), 0.020, 0.018, 8);
                 g.mat(Mat::Glow, [1.0, 0.72, 0.36]);
-                g.with(Affine3A::from_translation(v3(0.0, 0.245, 0.0)) * Affine3A::from_scale(v3(0.013, 0.036, 0.013)), |g| figures::ball(g, 7));
+                g.with(Affine3A::from_translation(v3(0.0, 0.230, 0.0)) * Affine3A::from_scale(v3(0.013, 0.036, 0.013)), |g| figures::ball(g, 7));
             });
             out.push(d * r + Vec3::Y * (y + 0.28));
         }
@@ -263,7 +263,7 @@ pub fn build() -> World {
     let baize = 6.0;
     let gap = |x: f32| (x - 0.61, x + 0.61);
     // Reception, all the way round.
-    b.solid("reception walls", Support::Fixed, |g| {
+    b.solid("reception walls", Support::Shell, |g| {
         for (k, gaps, hi) in [(0usize, vec![gap(-9.0), gap(-3.5), gap(baize)], BOARDS), (1, vec![gap(-8.5), gap(0.0), gap(6.5)], RH - SLAB), (2, vec![gap(-7.0), gap(-1.5), gap(4.0)], RH - SLAB), (3, vec![(-RUNNER - 0.86, -RUNNER + 0.86)], BOARDS)] {
             let at = side(k, 0.0);
             g.place(at.p, at.q, |g| ascent::papered(g, -W, W, hi, &gaps));
@@ -279,7 +279,7 @@ pub fn build() -> World {
     let upper = |k: usize| RH * k as f32;
     let doors = |k: usize| -> Vec<f32> { (0..5).map(|j| -9.6 + 4.7 * j as f32 + if k % 2 == 0 { 0.0 } else { 1.2 }).collect() };
     let plain = leaf(GREEN);
-    b.solid("papered walls", Support::Fixed, |g| {
+    b.solid("papered walls", Support::Shell, |g| {
         for k in 1..=7usize {
             let h = if k == 7 { UNDER - upper(7) } else { RH - SLAB };
             let at = side(1, upper(k));
@@ -316,7 +316,7 @@ pub fn build() -> World {
         g.mat(Mat::Panel, shade(OAK, 0.5));
         g.boxy(v3(WEST, UNDER, LIP), v3(W + 0.1, SKY + 0.1, W + 0.1));
     });
-    b.solid("west and north floors", Support::Fixed, |g| {
+    b.solid("west and north floors", Support::Shell, |g| {
         // Floorboards, on two of the walls.
         let at = west(0.0, 0.0);
         g.place(at.p, at.q, |g| boards(g, v2(-W, -SKY), v2(W, -BOARDS), 0.006, shade(OAK, 0.86)));
@@ -346,7 +346,7 @@ pub fn build() -> World {
         g.boxy(v3(-W, BOARDS - 0.03, -W), v3(-W + 0.016, BOARDS + 0.03, W));
         g.boxy(v3(-W, BOARDS - 0.03, -W), v3(W, BOARDS + 0.03, -W + 0.016));
     });
-    b.solid("painted night", Support::Fixed, |g| {
+    b.solid("painted night", Support::Shell, |g| {
         let n = 6;
         for i in 0..n {
             for j in 0..n {
@@ -505,15 +505,15 @@ pub fn build() -> World {
             g.at(v3(0.0, 0.0, -0.245), |g| {
                 g.mat(Mat::Paper, [0.96, 0.94, 0.88]);
                 for s in [-1.0f32, 1.0] {
-                    g.place(v3(0.0, 0.030, s * 0.008), Quat::from_rotation_x(-0.26 * s), |g| g.boxy(v3(-0.080, -0.030, -0.0008), v3(0.080, 0.030, 0.0008)));
+                    g.place(v3(0.0, 0.026, s * 0.0165), Quat::from_rotation_x(-0.55 * s), |g| g.boxy(v3(-0.080, -0.030, -0.0008), v3(0.080, 0.030, 0.0008)));
                 }
             });
         });
     });
     for (k, text) in ["ANSELM QUAY", "MEREL ASKE", "OSRIC FENN", "ILSE VARRO", "TOBIAH CRANE", "SABINE HOLT"].into_iter().enumerate() {
         let q = Quat::from_rotation_y(seat(k));
-        let at = q * v3(0.0, top + 0.030, 1.02 - 0.245 + 0.008);
-        let q = q * Quat::from_rotation_x(-0.26);
+        let at = q * v3(0.0, top + 0.026, 1.02 - 0.245 + 0.0165);
+        let q = q * Quat::from_rotation_x(-0.55);
         b.a.signs.push(Sign { text, pose: Iso::new(at + q * Vec3::Z * 0.0014, q), w: 0.15, h: 0.04, size: 0.017, ink: [0.08, 0.05, 0.10], ..Default::default() });
     }
     for k in 0..7 {
@@ -727,7 +727,7 @@ pub fn build() -> World {
             g.at(v3(0.10, 0.56, 0.06), |g| glass(g, false));
             g.at(v3(-0.12, 0.56, -0.05), |g| g.turn(0.7, |g| newspaper(g)));
         });
-        let l = Iso::new(c.point(v3(1.75, 0.0, -1.35)), c.q);
+        let l = Iso::new(c.point(v3(2.45, 0.0, -1.25)), c.q);
         stand(&mut b, "lounge lamp", l, &mut |g| lamps.push(l.point(standard(g, [0.96, 0.76, 0.48]))));
     }
     for (y, z, a) in [(6.0f32, -9.6f32, 0.3f32), (12.0, 8.0, 1.0), (28.5, 5.2, 2.0), (20.0, -11.4, 0.0)] {
@@ -954,13 +954,14 @@ pub fn build() -> World {
         w.wicks.push(WickDef { part: None, id: format!("reception-{n}"), area: 0, pos: p, body: None, fuel: Fuel::Lamp, lit: true, shadow: matches!(n, 1 | 4 | 7), mesh: None });
     }
     b.solid("gallery lamps", Support::Fixed, |g| for k in 1..=7 {
-        for (s, xs) in [(1usize, vec![-6.0f32, 5.0]), (2, vec![-3.0, 5.6])] {
+        // Half way between one door and the next.
+        for (s, xs) in [(1usize, [doors(k)[0], doors(k)[3]]), (2, [doors(k + 1)[1], doors(k + 1)[3]])] {
             if s == 2 && k > 4 {
                 continue;
             }
             for x in xs {
                 let at = side(s, upper(k));
-                let at = Iso::new(at.point(v3(x + if k % 2 == 0 { 0.6 } else { -0.5 }, 1.95, 0.004)), at.q);
+                let at = Iso::new(at.point(v3(x + 2.35, 1.95, 0.004)), at.q);
                 g.place(at.p, at.q, |g| {
                     let f = wall_lamp(g);
                     g.mat(Mat::Glow, [1.0, 0.72, 0.36]);
@@ -997,7 +998,7 @@ pub fn build() -> World {
     let wx = -W + 0.006;
     b.opening_up("up the carpet", Vec3::X, &[v3(wx, 0.9, RUNNER), v3(wx, 5.2, RUNNER), v3(wx, 11.0, 5.4), v3(wx, 14.4, 5.4), v3(wx, 19.0, 0.4), v3(wx, 22.0, -1.0), v3(wx, 27.0, 1.0)]);
     let nz = -W + 0.006;
-    b.opening_up("across the dance floor", Vec3::Z, &[v3(-11.5, 17.0, nz), v3(-10.8, 9.0, nz), v3(FIRST, 9.0, nz), v3(FIRST, SECOND - HALF - RUN + 0.6, nz)]);
+    b.opening_up("across the dance floor", Vec3::Z, &[v3(-11.5, 17.0, nz), v3(-9.85, 14.4, nz), v3(-9.85, 9.0, nz), v3(FIRST, 9.0, nz), v3(FIRST, SECOND - HALF - RUN + 0.6, nz)]);
     b.opening_up("up the first flight", Vec3::Z, &[v3(FIRST, SECOND - HALF - RUN - 0.6, nz), v3(FIRST, SECOND, mid)]);
     b.opening_up("up the second flight", Vec3::Z, &[v3(FIRST, SECOND, mid), v3(end + HALF, SECOND, high)]);
     b.opening_up("along the roof", Vec3::NEG_Y, &[v3(7.4, UNDER, 11.2), v3(DOOR_X, UNDER, 11.2), v3(DOOR_X, UNDER, W - 0.6), v3(DOOR_X, UNDER, W + 1.4)]);

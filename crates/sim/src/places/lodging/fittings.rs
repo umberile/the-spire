@@ -39,13 +39,13 @@ pub fn casing(g: &mut Geo, paint: (Mat, Tint)) {
     let (x, h, f) = (DW * 0.5, DH, 0.13);
     for e in [-1.0f32, 1.0] {
         let (a, b) = ((e * x).min(e * (x + f)), (e * x).max(e * (x + f)));
-        g.bevel(v3(a, 0.0, -DEEP), v3(b, h, 0.045), 0.012);
+        g.bevel(v3(a, 0.0, -DEEP - 0.04), v3(b, h, 0.045), 0.012);
         g.bevel(v3(a - 0.012, 0.0, -0.06), v3(b + 0.012, 0.22, 0.058), 0.010);
         // What the door shuts against.
         let s = (e * (x - 0.018), e * (x + 0.01));
         g.boxy(v3(s.0.min(s.1), 0.0, -BACK + 0.002), v3(s.0.max(s.1), h, -BACK + 0.030));
     }
-    g.bevel(v3(-x - f, h, -DEEP), v3(x + f, h + 0.13, 0.045), 0.012);
+    g.bevel(v3(-x - f, h, -DEEP - 0.04), v3(x + f, h + 0.13, 0.045), 0.012);
     g.bevel(v3(-x - f - 0.05, h + 0.13, -0.06), v3(x + f + 0.05, h + 0.19, 0.085), 0.018);
 }
 
@@ -255,15 +255,16 @@ pub fn bed(g: &mut Geo, w: f32, l: f32, down: bool, quilt: Tint) -> f32 {
     let wide = w - r + r * FRAC_PI_2 + over;
     let puff = |s: f32, z: f32| 0.030 * ((s * PI / 0.27).sin() * (z * PI / 0.27).sin()).abs().powf(0.55);
     let foot = l - 0.055;
-    // Its lining first, plain and seen only from below.
-    for (n, m, side) in [(24usize, 20usize, -1.0f32), (72, 76, 1.0)] {
-    g.mat(Mat::Cloth, if side > 0.0 { quilt } else { shade(quilt, 0.6) });
+    // Its lining first, plain, and seen from below or at the fold.
+    for (n, m, side) in [(24usize, 20usize, -1.0f32), (24, 20, 1.0), (72, 76, 1.0)] {
+    let fine = n == 72;
+    g.mat(Mat::Cloth, if fine { quilt } else { shade(quilt, 0.6) });
     g.sheet(n, m, |i, j| {
         let s = (i as f32 / n as f32 * 2.0 - 1.0) * wide;
         let at = |s: f32, t: f32| {
             let z = foot + (edge(s) - foot) * t;
             let sag = 0.010 * (z * 9.0).sin() * ((s.abs() - w).max(0.0) / over);
-            hang(s, if side > 0.0 { 0.012 + puff(s, z) + sag } else { 0.006 }).0 + Vec3::Z * z
+            hang(s, if fine { 0.012 + puff(s, z) + sag } else { 0.006 }).0 + Vec3::Z * z
         };
         let t = j as f32 / m as f32;
         let e = 0.004;
@@ -402,6 +403,7 @@ pub fn napkin(g: &mut Geo) {
             let p = |x: f32, y: f32| v3(x, y, 0.020 + 0.028 * (1.0 - (x / 0.055).powi(2)).max(0.0) * (1.0 - y / 0.17));
             for (a, b, c) in [(p(-0.055, 0.0), p(0.0, 0.0), p(0.0, 0.16)), (p(0.0, 0.0), p(0.055, 0.0), p(0.0, 0.16)), (p(-0.055, 0.0), p(0.0, 0.16), p(-0.040, 0.085)), (p(0.055, 0.0), p(0.040, 0.085), p(0.0, 0.16))] {
                 g.tri(a, b, c);
+                g.tri(a, c, b);
             }
         });
     }
