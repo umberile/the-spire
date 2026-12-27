@@ -493,9 +493,11 @@ impl<'a> Frame<'a> {
             for (i, b) in sim.bodies.iter().enumerate().filter(|b| sim.penned(b.0).is_none()) {
                 mark(b.area, mix(i).p, blue);
             }
-            // Bells that have still to be rung.
+            // Bells that have still to be rung, just under the lip, where the
+            // bell itself is not in the way.
             for n in world.nodes.iter().filter(|n| !n.ring.is_empty() && !sim.flags.contains(n.ring) && (n.when.is_empty() || sim.flags.contains(n.when))) {
-                mark(n.area, n.pose.point(Vec3::NEG_Y * 0.6), blue);
+                let lip = world.meshes[n.mesh].verts.iter().map(|v| v.p().y).fold(0.0, f32::min);
+                mark(n.area, n.pose.point(Vec3::Y * (lip - 0.06)), blue);
             }
             for (k, p) in world.parts.iter().enumerate() {
                 match p.by {
