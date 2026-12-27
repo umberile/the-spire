@@ -180,7 +180,7 @@ pub fn pillow(g: &mut Geo, half: Vec3, n: usize) {
             let du = f((u + e).min(1.0), v) - f((u - e).max(-1.0), v);
             let dv = f(u, (v + e).min(1.0)) - f(u, (v - e).max(-1.0));
             let rim = (1.0 - u.abs().max(v.abs())) < 0.02;
-            let n = if rim { v3(u, 0.4 * s, v) } else { dv.cross(du) * s };
+            let n = if rim { v3(u, 1.1 * s, v) } else { dv.cross(du) * s };
             (f(u, v), n.normalize_or(Vec3::Y * s), v2(u * half.x, v * half.z))
         });
     }
@@ -214,7 +214,12 @@ pub fn bed(g: &mut Geo, w: f32, l: f32, down: bool, quilt: Tint) -> f32 {
                 (v3(u * (w - 0.04), 0.38 + (y1 - 0.38) * v, f(u, v) + 0.012), n.normalize(), v2(u * w, v))
             });
             g.mat(Mat::Panel, wood);
-            g.boxy(v3(-w + 0.03, 0.38, -0.07), v3(w - 0.03, top - 0.03, -0.035));
+            // The board behind it, cut to the arch.
+            for k in 0..16 {
+                let at = |k: usize| { let t = k as f32 / 8.0 - 1.0; (t * w, top - 0.03 + 0.13 * (1.0 - t * t)) };
+                let (a, b) = (at(k), at(k + 1));
+                g.boxy(v3(a.0, 0.38, -0.07), v3(b.0, a.1.min(b.1), -0.035));
+            }
         });
     }
     g.mat(Mat::Panel, wood);
@@ -267,10 +272,13 @@ pub fn bed(g: &mut Geo, w: f32, l: f32, down: bool, quilt: Tint) -> f32 {
             hang(s, if fine { 0.012 + puff(s, z) + sag } else { 0.006 }).0 + Vec3::Z * z
         };
         let t = j as f32 / m as f32;
+        // Sewn to its lining all the way round.
+        let hem = i == 0 || i == n || j == 0 || j == m;
         let e = 0.004;
         let n = (at(s, (t + e).min(1.0)) - at(s, (t - e).max(0.0))).cross(at(s + 0.01, t) - at(s - 0.01, t));
         let up = hang(s, 0.0).1;
-        (at(s, t), if n.dot(up) < 0.0 { -n } else { n }.normalize_or(up) * side, v2(s, t * 2.0))
+        let seam = foot + (edge(s) - foot) * t;
+        (if hem { hang(s, 0.006).0 + Vec3::Z * seam } else { at(s, t) }, if n.dot(up) < 0.0 { -n } else { n }.normalize_or(up) * side, v2(s, t * 2.0))
     });
     }
     // The sheet turned back over the edge of it, and the quilt's own lining.
@@ -285,9 +293,11 @@ pub fn bed(g: &mut Geo, w: f32, l: f32, down: bool, quilt: Tint) -> f32 {
         let z = edge(s) - 0.012 + (lap + 0.03) * t;
         // Rolled at the fold, thin where it ends.
         let lift = 0.018 + 0.050 * (1.0 - (1.0 - t * 2.4).max(0.0).powi(2)).max(0.0).sqrt() * (1.0 - 0.30 * t);
-        let (p, n) = hang(s, if side > 0.0 { lift } else { lift * 0.7 });
-        let m = if t < 0.2 { n + v3(slope, 0.0, -1.0) * (1.0 - t * 5.0) } else { n };
-        (p + Vec3::Z * z, m.normalize() * side, v2(s, t * 0.3))
+        let hem = i == 0 || i == 48 || j == 0 || j == 8;
+        let (p, n) = hang(s, if hem { lift * 0.85 } else if side > 0.0 { lift } else { lift * 0.7 });
+        // Both faces of it look outwards at the fold and at the hem.
+        let out = v3(slope, 0.0, -1.0) * ((1.0 - t * 5.0).max(0.0) - (t * 5.0 - 4.0).max(0.0));
+        (p + Vec3::Z * z, (n * side + out).normalize(), v2(s, t * 0.3))
     });
     }
     top + 0.16

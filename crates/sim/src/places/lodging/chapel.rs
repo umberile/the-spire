@@ -193,6 +193,7 @@ pub fn build() -> World {
     b.interact(Interact::new("primer-gravitas", "Read the primer", Verb::Read("primer-gravitas"), stand.point(props::LECTERN_TOP + Vec3::Y * 0.05), 0.36, 2.4));
     let ring = v3(0.45, 0.004, FONT);
     b.solid("gravitas ring", Support::Rests, |g| g.at(ring, |g| gothic::learning_ring(g, 1.05)));
+    b.interact(Interact::new("ring-gravitas", "Sit in the ring", Verb::Sit("ring-gravitas"), ring + Vec3::Y * 0.02, 0.62, 3.0));
     w.circles.push(Circle {
         id: "ring-gravitas",
         area: 0,

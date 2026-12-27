@@ -1304,7 +1304,7 @@ mod tests {
         if let Some(d) = &dir {
             std::fs::write(d.join("where.txt"), places_seen).unwrap();
         }
-        assert!(matches!(g.pages.last(), Some(Page::End)), "the last door did not end it: {:?}", g.pages);
+        assert!(matches!(g.pages.last(), Some(Page::End)), "the gate did not end it: {:?}", g.pages);
         tidy(&mut g, &mut ui, "the end");
         assert!(shown.len() > 60, "only {} things were said", shown.len());
         assert_eq!(b.sim.digest(), g.sim.as_ref().unwrap().digest(), "the same keys gave a different game");
