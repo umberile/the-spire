@@ -10,7 +10,7 @@ use crate::sdf::*;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
-const SKIN: [f32; 3] = [0.385, 0.225, 0.150];
+pub(crate) const SKIN: [f32; 3] = [0.385, 0.225, 0.150];
 const OILSKIN: [f32; 3] = [0.265, 0.180, 0.058];
 const LINING: [f32; 3] = [0.085, 0.105, 0.100];
 const WOOL: [f32; 3] = [0.175, 0.045, 0.036];
@@ -22,24 +22,24 @@ pub const NECK: Vec3 = Vec3::new(0.0, 1.375, 0.03);
 
 /// A fold of heavy cloth: broad on top, narrow but never sharp in the valley.
 /// 0 to 1, once round for every 1 of `t`.
-fn fold(t: f32) -> f32 {
+pub(crate) fn fold(t: f32) -> f32 {
     let c = (t * PI).sin();
     ((c * c + 0.045).sqrt() - 0.212) / 0.81
 }
 
 /// How far the point is tucked into something, 0 to 1.
-fn hollow(f: &dyn Fn(Vec3) -> f32, p: Vec3, n: Vec3) -> f32 {
+pub(crate) fn hollow(f: &dyn Fn(Vec3) -> f32, p: Vec3, n: Vec3) -> f32 {
     let near = |d: f32| (f(p + n * d) / d).clamp(0.0, 1.0);
     1.0 - (0.45 * near(0.012) + 0.55 * near(0.05))
 }
 
-fn paint(v: &mut Vertex, c: [f32; 3]) {
+pub(crate) fn paint(v: &mut Vertex, c: [f32; 3]) {
     for k in 0..3 {
         v.color[k] = (c[k].clamp(0.0, 1.0) * 255.0) as u8;
     }
 }
 
-fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(crate) fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [0, 1, 2].map(|k| mix(a[k], b[k], t))
 }
 
@@ -371,7 +371,7 @@ fn legs_and_hands(g: &mut Geo, hand_l: Vec3, hand_r: Vec3) {
 }
 
 /// A hand, palm down and pointing along z, its thumb on the side `s` of x.
-fn hand(g: &mut Geo, at: Vec3, q: Quat, s: f32, bend: [[f32; 3]; 4], pencil: Option<f32>) {
+pub(crate) fn hand(g: &mut Geo, at: Vec3, q: Quat, s: f32, bend: [[f32; 3]; 4], pencil: Option<f32>) {
     // First finger to last: where it springs from, how long, how thick.
     let root = [v3(0.0290, 0.0050, 0.0400), v3(0.0098, 0.0075, 0.0440), v3(-0.0095, 0.0062, 0.0410), v3(-0.0275, 0.0025, 0.0335)];
     let long = [0.94f32, 1.04, 0.97, 0.76];

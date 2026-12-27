@@ -1,5 +1,6 @@
 //! The places of the game.
 pub mod approach;
+pub mod camp;
 pub mod ascent;
 pub mod chamber;
 pub mod cliff;
@@ -53,6 +54,7 @@ pub fn tower() -> World {
 pub fn by_name(name: &str) -> Option<World> {
     match name {
         "lab" => Some(lab::build()),
+        "valley" => Some(approach::build()),
         "vestibule" => Some(vestibule::build()),
         "laboratory" => Some(laboratory::build()),
         "library" => Some(library::build()),

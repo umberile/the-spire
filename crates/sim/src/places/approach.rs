@@ -6,7 +6,7 @@
 
 use super::figures::{self, ball, boulder};
 use super::land::{spread, Land};
-use super::{cliff, emblem, front, nods, props, tower};
+use super::{camp, cliff, emblem, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
@@ -162,6 +162,10 @@ impl Site {
 }
 
 pub fn build() -> World {
+    // Eleven people take longer than the rest of the valley together, so they
+    // are made alongside it.
+    let folk = std::thread::spawn(camp::folk);
+    let fallen = std::thread::spawn(Fallen::new);
     let mut zs = vec![-24.0f32];
     while *zs.last().unwrap() < 606.0 {
         zs.push(zs.last().unwrap() + 1.5);
@@ -231,9 +235,9 @@ pub fn build() -> World {
     let mut w = World { name: "approach", ..Default::default() };
     pass_and_road(&mut s);
     aqueduct(&mut s);
-    colossus(&mut s);
+    colossus(&mut s, fallen.join().unwrap());
     chapel(&mut s, &mut w);
-    camps(&mut s, &mut w);
+    camps(&mut s, &mut w, &folk.join().unwrap());
     asides(&mut s);
     graves(&mut s);
     wild(&mut s, &mut w);
@@ -267,20 +271,27 @@ fn the_front(s: &mut Site) {
     b.solid("terrace", Support::Rests, |g| {
         g.split = 4.0;
         g.mat(Mat::Carved, STONE.map(|c| c * 0.92));
-        g.boxy(v3(-62.0, PAD - 4.0, -6.0), v3(62.0, DOOR_Y, STAIR_Z));
-        g.split = 1e9;
-        // Lines of larger flags leading in.
-        for x in [-9.0f32, 9.0] {
-            g.boxy(v3(x - 0.3, DOOR_Y - 0.1, 4.0), v3(x + 0.3, DOOR_Y + 0.025, STAIR_Z - 0.6));
+        // Solid at the back and out to the sides; the rest is a bed for flags.
+        g.boxy(v3(-62.0, PAD - 4.0, -6.0), v3(62.0, DOOR_Y, PAVED.2));
+        for x in [-1.0f32, 1.0] {
+            let (p, q) = (PAVED.0 * x, 62.0 * x);
+            g.boxy(v3(p.min(q), PAD - 4.0, PAVED.2), v3(p.max(q), DOOR_Y, STAIR_Z));
         }
+        g.boxy(v3(-PAVED.0, PAD - 4.0, PAVED.2), v3(PAVED.0, DOOR_Y - 0.2, STAIR_Z));
+        g.mat(Mat::Earth, [0.17, 0.145, 0.115]);
+        g.boxy(v3(-PAVED.0, DOOR_Y - 0.3, PAVED.2), v3(PAVED.0, DOOR_Y - BED, STAIR_Z - 0.3));
+        g.split = 1e9;
+        pave(g);
     });
     b.solid("steps", Support::Rests, |g| {
         g.mat(Mat::Carved, STONE);
         let hw = 21.0;
         let n = 21;
-        for i in 0..STEPS - 1 {
+        // Two of them are below the paving's own level, because the ground in
+        // front has worn down to there.
+        for i in -2..STEPS as i32 - 1 {
             let top = PAD + RISE * (i + 1) as f32;
-            let (z1, z0) = (STAIR_Z + TREAD * (STEPS - 1 - i) as f32, STAIR_Z - 0.2);
+            let (z1, z0) = (STAIR_Z + TREAD * (STEPS as i32 - 1 - i) as f32, STAIR_Z - 0.2);
             // Hollowed in the middle by all the people who went up to knock.
             let worn = |x: f32| top - 0.045 * (-(x / 3.2).powi(2)).exp();
             for k in 0..n {
@@ -294,13 +305,29 @@ fn the_front(s: &mut Site) {
             }
         }
     });
+    b.ghost("leaves", Support::Rests, litter);
+    b.solid("candle ends", Support::Rests, |g| {
+        // Left by people who had asked, and thought it might help.
+        let mut r = Rng::new(812);
+        for (x, z, n) in [(-15.9f32, 23.0f32, 5usize), (15.7, 31.5, 4), (9.5, 7.2, 4), (-5.6, 5.2, 3)] {
+            for i in 0..n {
+                let (h, w) = (r.range(0.02, 0.09), r.range(0.022, 0.034));
+                g.at(v3(x + 0.14 * i as f32 * (0.5 + r.f()), DOOR_Y - 0.004, z + 0.16 * r.s()), |g| {
+                    g.mat(Mat::Wax, [0.62, 0.55, 0.42]);
+                    g.lathe(&[v2(0.0, 0.0), v2(w * 2.1, 0.0), v2(w * 1.9, 0.006), v2(w * 1.05, 0.012), v2(w, h), v2(w * 0.7, h - 0.008), v2(0.0, h - 0.010)], 11);
+                    g.mat(Mat::Ash, [0.03, 0.03, 0.03]);
+                    g.bar(v3(0.0, h - 0.012, 0.0), v3(0.003, h + 0.010, 0.002), 0.0022, 0.0016, 5);
+                });
+            }
+        }
+    });
     for x in [-22.4f32, 22.4] {
         b.solid("stair wall", Support::Rests, |g| {
             g.mat(Mat::Carved, STONE);
-            g.bevel(v3(x - 1.4, PAD - 2.0, STAIR_Z - 1.0), v3(x + 1.4, DOOR_Y + 1.1, STAIR_Z + 7.6), 0.10);
-            g.bevel(v3(x - 1.6, DOOR_Y + 1.1, STAIR_Z - 1.2), v3(x + 1.6, DOOR_Y + 1.45, STAIR_Z + 7.8), 0.08);
+            g.bevel(v3(x - 1.4, PAD - 2.0, STAIR_Z - 1.0), v3(x + 1.4, DOOR_Y + 1.1, STAIR_Z + 8.8), 0.10);
+            g.bevel(v3(x - 1.6, DOOR_Y + 1.1, STAIR_Z - 1.2), v3(x + 1.6, DOOR_Y + 1.45, STAIR_Z + 9.0), 0.08);
             // A dead brazier at the foot.
-            g.at(v3(x, DOOR_Y + 1.45, STAIR_Z + 6.2), |g| {
+            g.at(v3(x, DOOR_Y + 1.45, STAIR_Z + 7.4), |g| {
                 g.mat(Mat::Iron, [0.34, 0.27, 0.22]);
                 g.lathe(&[v2(0.0, 0.0), v2(0.55, 0.0), v2(0.50, 0.12), v2(0.16, 0.25), v2(0.14, 0.9), v2(0.72, 1.25), v2(0.90, 1.75), v2(0.82, 1.75), v2(0.62, 1.35), v2(0.0, 1.28)], 16);
                 g.mat(Mat::Ash, [0.16, 0.15, 0.14]);
@@ -431,6 +458,227 @@ fn the_front(s: &mut Site) {
 }
 
 /// The sun that heads each colossus's rod.
+/// The paved part of the terrace: how far out to each side, how thick the
+/// roundel's square is round the middle line, and how near the wall.
+const PAVED: (f32, f32, f32) = (40.0, 4.5, 0.8);
+/// How deep the joints are.
+const BED: f32 = 0.032;
+
+/// One stone of a pavement, given by its corners in x and z. Its edges are
+/// knocked off, and sit down in the joint.
+fn flag(g: &mut Geo, y: f32, gap: f32, corners: &[Vec2]) {
+    let n = corners.len();
+    let mut corners = corners.to_vec();
+    if (0..n).map(|i| corners[i].perp_dot(corners[(i + 1) % n])).sum::<f32>() < 0.0 {
+        corners.reverse();
+    }
+    let inset = |by: f32| -> Vec<Vec2> {
+        (0..n)
+            .map(|i| {
+                let (a, p, c) = (corners[(i + n - 1) % n], corners[i], corners[(i + 1) % n]);
+                let (d, e) = ((p - a).normalize_or(Vec2::X), (c - p).normalize_or(Vec2::X));
+                let (m, k) = (v2(-d.y, d.x), v2(-e.y, e.x));
+                p + (m + k) * by / (1.0 + m.dot(k)).max(0.3)
+            })
+            .collect()
+    };
+    let (low, top) = (inset(gap), inset(gap + 0.014));
+    let at = |p: Vec2, h: f32| v3(p.x, h, p.y);
+    // Cut up from the corners inwards, since not every stone is square.
+    let mut left: Vec<Vec2> = top.clone();
+    while left.len() > 2 {
+        let m = left.len();
+        let ear = (0..m).find(|&i| {
+            let (a, b, c) = (left[(i + m - 1) % m], left[i], left[(i + 1) % m]);
+            (b - a).perp_dot(c - b) > 0.0 && !left.iter().any(|p| (b - a).perp_dot(*p - a) > 1e-6 && (c - b).perp_dot(*p - b) > 1e-6 && (a - c).perp_dot(*p - c) > 1e-6)
+        });
+        let i = ear.unwrap_or(0);
+        g.tri(at(left[(i + m - 1) % m], y), at(left[(i + 1) % m], y), at(left[i], y));
+        left.remove(i);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        g.quad(at(low[j], y - BED), at(low[i], y - BED), at(top[i], y), at(top[j], y));
+    }
+}
+
+/// The terrace: a way of big square flags up the middle to the doors, with the
+/// sun let into it, and whatever came out of the quarry to either side.
+fn pave(g: &mut Geo) {
+    let mut r = Rng::new(4242);
+    let (side, half, back) = PAVED;
+    let front = STAIR_Z;
+    let rect = |x0: f32, z0: f32, x1: f32, z1: f32| [v2(x0, z0), v2(x1, z0), v2(x1, z1), v2(x0, z1)];
+    let stone = |r: &mut Rng, k: f32| {
+        let (l, warm) = (k * r.range(0.80, 1.06), r.range(-0.03, 0.03));
+        [STONE[0] * l * (1.0 + warm), STONE[1] * l, STONE[2] * l * (1.0 - warm)]
+    };
+    const DARK: [f32; 3] = [0.27, 0.25, 0.235];
+    // The edge that the steps come up to.
+    let mut x = -side;
+    while x < side - 0.01 {
+        let to = if side - x < 3.4 { side } else { x + r.range(1.6, 2.4) };
+        g.mat(Mat::Carved, stone(&mut r, 1.0));
+        // Square at the very edge: a foot catches on anything sloped.
+        flag(g, DOOR_Y, 0.004, &rect(x, front - 0.62, to, front - 0.020));
+        g.boxy(v3(x + 0.004, DOOR_Y - 0.25, front - 0.036), v3(to - 0.004, DOOR_Y, front - 0.001));
+        x = to;
+    }
+    let front = front - 0.62;
+    // Up the middle, square on, with a dark line down each side.
+    let (sun0, sun1) = (24.0 - half, 24.0 + half);
+    for (z0, z1) in [(back, sun0), (sun1, front)] {
+        let rows = ((z1 - z0) / 1.5).round() as usize;
+        let deep = (z1 - z0) / rows as f32;
+        for j in 0..rows {
+            let z = z0 + deep * j as f32;
+            // Each row breaks its joints over the last.
+            let mut cuts = vec![-half];
+            let first = if j % 2 == 0 { 1.5 } else { 0.75 };
+            let mut x = -half + first;
+            while x < half - 0.1 {
+                cuts.push(x);
+                x += 1.5;
+            }
+            cuts.push(half);
+            for w in cuts.windows(2) {
+                // Paler where they have been walked on the most.
+                let mid = 1.0 + 0.10 * (-((w[0] + w[1]) * 0.5 / 1.6).powi(2)).exp();
+                g.mat(Mat::Carved, stone(&mut r, 1.04 * mid));
+                flag(g, DOOR_Y, 0.005, &rect(w[0], z, w[1], z + deep));
+            }
+        }
+    }
+    for s in [-1.0f32, 1.0] {
+        let n = ((front - back) / 1.9).round() as usize;
+        for j in 0..n {
+            let (a, c) = (mix(back, front, j as f32 / n as f32), mix(back, front, (j + 1) as f32 / n as f32));
+            g.mat(Mat::Carved, DARK.map(|c| c * r.range(0.85, 1.15)));
+            let (p, q) = (s * half, s * (half + 0.42));
+            flag(g, DOOR_Y, 0.004, &rect(p.min(q), a, p.max(q), c));
+        }
+    }
+    sun(g, v2(0.0, 24.0), half, &mut r);
+    // Either side: courses that were laid by eye, and have moved since.
+    let step = half + 0.42;
+    for s in [-1.0f32, 1.0] {
+        let mut z = back;
+        while z < front - 0.01 {
+            let to = if front - z < 1.6 { front } else { z + r.range(0.72, 1.25) };
+            let mut x = step;
+            while x < side - 0.01 {
+                let out = if side - x < 2.4 { side } else { x + r.range(0.75, 1.95) };
+                // Not where a plinth is already standing.
+                let under = x > 16.8 && out < 33.2 && z > 18.8 && to < 39.2;
+                if !under {
+                    one(g, &mut r, [s * x, s * out], [z, to], stone);
+                }
+                x = out;
+            }
+            z = to;
+        }
+    }
+
+    /// One flag of the rough sort: whole, sunk or cracked across.
+    fn one(g: &mut Geo, r: &mut Rng, x: [f32; 2], z: [f32; 2], stone: impl Fn(&mut Rng, f32) -> [f32; 3]) {
+        let (x0, x1) = (x[0].min(x[1]), x[0].max(x[1]));
+        let what = r.f();
+        g.mat(Mat::Carved, stone(r, 0.93));
+        let y = DOOR_Y + r.range(-0.007, 0.003) - if what < 0.07 { 0.012 } else { 0.0 };
+        let gap = r.range(0.005, 0.012);
+        if what < 0.18 {
+            let (a, c) = (mix(x0, x1, r.range(0.25, 0.75)), mix(x0, x1, r.range(0.25, 0.75)));
+            let m = v2((a + c) * 0.5 + 0.06 * r.s(), mix(z[0], z[1], r.range(0.35, 0.65)));
+            flag(g, y, gap * 0.6, &[v2(x0, z[0]), v2(a, z[0]), m, v2(c, z[1]), v2(x0, z[1])]);
+            flag(g, y - 0.005, gap * 0.6, &[v2(x1, z[1]), v2(c, z[1]), m, v2(a, z[0]), v2(x1, z[0])]);
+        } else {
+            flag(g, y, gap, &[v2(x0, z[0]), v2(x1, z[0]), v2(x1, z[1]), v2(x0, z[1])]);
+        }
+    }
+}
+
+/// The sun, let into a square of paving in dark and light stone.
+fn sun(g: &mut Geo, c: Vec2, half: f32, r: &mut Rng) {
+    let on = |a: f32, k: f32| c + v2(a.cos(), a.sin()) * k;
+    let light = |r: &mut Rng| STONE.map(|c| c * r.range(0.98, 1.12));
+    let dark = |r: &mut Rng| [0.27f32, 0.25, 0.235].map(|c| c * r.range(0.85, 1.15));
+    let edge = half - 0.10;
+    // The corners, each in one piece with the arc cut out of it.
+    for k in 0..4 {
+        let a = TAU * k as f32 / 4.0;
+        let turn = Vec2::from_angle(a);
+        let mut p = vec![c + turn.rotate(v2(half, half))];
+        p.push(c + turn.rotate(v2(0.0, half)));
+        p.extend((0..=8).rev().map(|i| on(a + TAU * i as f32 / 32.0, edge)));
+        p.push(c + turn.rotate(v2(half, 0.0)));
+        g.mat(Mat::Carved, light(r).map(|c| c * 0.92));
+        flag(g, DOOR_Y, 0.004, &p);
+    }
+    let ring = |g: &mut Geo, r0: f32, r1: f32, n: usize, m: Mat, tint: &mut dyn FnMut(usize) -> [f32; 3]| {
+        for i in 0..n {
+            let (a, b) = (TAU * i as f32 / n as f32, TAU * (i + 1) as f32 / n as f32);
+            g.mat(m, tint(i));
+            let mut p: Vec<Vec2> = (0..=3).map(|j| on(mix(a, b, j as f32 / 3.0), r1)).collect();
+            p.extend((0..=3).rev().map(|j| on(mix(a, b, j as f32 / 3.0), r0)));
+            flag(g, DOOR_Y, 0.004, &p);
+        }
+    };
+    ring(g, edge - 0.62, edge, 24, Mat::Carved, &mut |_| light(r));
+    ring(g, edge - 0.84, edge - 0.62, 16, Mat::Carved, &mut |_| dark(r));
+    let (tip, root) = (edge - 0.84, 1.30);
+    // Sixteen rays, long and short, and the pale stone between them.
+    let n = 16;
+    let reach = |i: usize| if i % 2 == 0 { tip - 0.10 } else { tip - 0.85 };
+    for i in 0..n {
+        let (a, w) = (TAU * i as f32 / n as f32, TAU * 0.5 / n as f32);
+        g.mat(Mat::Carved, dark(r));
+        flag(g, DOOR_Y, 0.003, &[on(a, root), on(a + w * 0.92, root), on(a, reach(i)), on(a - w * 0.92, root)]);
+        // Between this ray and the next.
+        g.mat(Mat::Carved, light(r));
+        let b = a + 2.0 * w;
+        let mut p = vec![on(a + w, root), on(b, reach(i + 1))];
+        p.extend((0..=3).rev().map(|j| on(mix(a, b, j as f32 / 3.0), tip)));
+        p.push(on(a, reach(i)));
+        flag(g, DOOR_Y, 0.003, &p);
+    }
+    ring(g, 1.02, root, 12, Mat::Carved, &mut |_| light(r));
+    // Yellow stone, not metal: metal only shows the dark sky from here.
+    g.mat(Mat::Carved, [0.66, 0.47, 0.22]);
+    let p: Vec<Vec2> = (0..28).map(|i| on(TAU * i as f32 / 28.0, 1.02)).collect();
+    flag(g, DOOR_Y, 0.004, &p);
+}
+
+/// Dead leaves, blown into the corners and staying there.
+fn litter(g: &mut Geo) {
+    let mut r = Rng::new(77);
+    g.mat(Mat::Cloth, [1.0; 3]);
+    for _ in 0..620 {
+        // Up against the plinths, the stair walls and the doors, and a few out in the open.
+        let s = if r.chance(0.5) { 1.0f32 } else { -1.0 };
+        let near = r.f().powi(3);
+        let (x, z) = match r.int(6) {
+            0 | 1 => (15.98 - 2.2 * near, r.range(18.4, 39.8)),
+            2 => (r.range(16.4, 21.0), 41.0 - 0.8 * near),
+            3 => (r.range(6.5, 15.0), 1.0 + 1.6 * near),
+            4 => (r.range(17.0, 33.0), 17.8 - 1.4 * near),
+            _ => (r.range(0.0, 15.0), r.range(2.0, 41.0)),
+        };
+        let (l, a) = (r.range(0.022, 0.045), r.f() * TAU);
+        let d = v3(a.cos(), 0.0, a.sin()) * l;
+        let e = v3(-a.sin(), 0.0, a.cos()) * l * r.range(0.45, 0.7);
+        let c = v3(s * x, DOOR_Y - 0.004, z);
+        let curl = r.range(0.2, 0.6) * l;
+        let c = c - Vec3::Y * curl * 0.5;
+        let k = r.range(0.6, 1.2);
+        g.mat(Mat::Cloth, [0.26 * k, r.range(0.12, 0.18) * k, 0.06 * k]);
+        let (tip, foot) = (c + d + Vec3::Y * curl, c - d + Vec3::Y * curl * 0.5);
+        for (p, m, n) in [(c + e + Vec3::Y * curl * 0.8, tip, foot), (c - e + Vec3::Y * curl * 0.6, foot, tip)] {
+            g.tri(m, n, p);
+            g.tri(n, m, p);
+        }
+    }
+}
+
 fn sun_ring(g: &mut Geo) {
     let ring: Vec<Vec3> = (0..24).map(|i| {
         let a = TAU * i as f32 / 24.0;
@@ -497,8 +745,8 @@ fn pass_and_road(s: &mut Site) {
     });
 
     // Saints of the road, or what is left of them.
-    let small = figures::hooded(0.22);
-    let bare = figures::hooded_part(0.22, -1.0, 7.3);
+    let small = figures::hooded(0.10);
+    let bare = figures::hooded_part(0.10, -1.0, 7.3);
     for (i, (u, z, state)) in [(-6.6f32, 500.0f32, 1u8), (6.8, 478.0, 0), (-7.0, 456.0, 2), (7.2, 436.0, 1), (-7.4, 384.0, 2), (7.6, 372.0, 1)].into_iter().enumerate() {
         let yaw = if u < 0.0 { FRAC_PI_2 - 0.5 } else { -FRAC_PI_2 + 0.5 };
         s.stand("saint's plinth", u, z, yaw, 0.9, 0.35, |g| {
@@ -507,7 +755,7 @@ fn pass_and_road(s: &mut Site) {
             g.bevel(v3(-0.72, 0.75, -0.72), v3(0.72, 1.50, 0.72), 0.05);
             if state < 2 {
                 g.at(v3(0.0, 1.47, -0.1), |g| g.with(Affine3A::from_scale(Vec3::splat(0.31)), |g| {
-                    g.add_dyed(if state == 0 { &small } else { &bare });
+                    figures::set(g, if state == 0 { &small } else { &bare }, [0.86, 0.80, 0.72]);
                     if state == 0 {
                         figures::hood_shade(g);
                     }
@@ -631,13 +879,37 @@ fn aqueduct(s: &mut Site) {
 }
 
 /// The third of them, who fell across the road.
-fn colossus(s: &mut Site) {
+/// The big pieces of the one that came down, and of the saints on the road,
+/// which take a while.
+struct Fallen {
+    skirt: Mesh,
+    chest: Mesh,
+    head: Mesh,
+    shards: Vec<Mesh>,
+}
+
+/// How wide each of the smaller pieces is, and where: from the road, and from
+/// the middle of it all.
+const SHARDS: [(f32, f32, f32); 7] = [(-4.9, 9.5, 1.5), (5.4, 10.5, 1.3), (-5.6, -5.2, 2.0), (24.0, 12.5, 2.4), (5.2, -8.6, 1.7), (19.0, -11.5, 2.2), (-17.5, -4.0, 1.8)];
+
+impl Fallen {
+    fn new() -> Self {
+        std::thread::scope(|t| {
+            let head = t.spawn(|| figures::fallen_head(0.044));
+            let rest = t.spawn(|| (figures::hooded_part(0.075, -1.0, 4.4), SHARDS.map(|(_, _, w)| figures::shard(300 + (w * 10.0) as u64)).to_vec()));
+            let chest = figures::hooded_part(0.052, 4.5, 7.5);
+            let (skirt, shards) = rest.join().unwrap();
+            Fallen { skirt, chest, head: head.join().unwrap(), shards }
+        })
+    }
+}
+
+fn colossus(s: &mut Site, f: Fallen) {
     let z = 215.0;
     let k = 4.2;
     let scorched = STONE.map(|c| c * 0.93);
-    let skirt = figures::hooded_part(0.075, -1.0, 4.4);
-    let chest = figures::hooded_part(0.075, 5.3, 7.5);
-    let head = figures::hooded_part(0.06, 7.55, 11.0);
+    // Fresh inside: greyer than the face of it, and rough.
+    let rough = [0.86, 0.80, 0.72];
     let pl = s.stand("fallen plinth", 31.0, z, -FRAC_PI_2, 7.0, 0.6, |g| {
         g.mat(Mat::Ashlar, STONE);
         g.split = 5.0;
@@ -646,7 +918,7 @@ fn colossus(s: &mut Site) {
         g.mat(Mat::Carved, STONE);
         g.bevel(v3(-8.5, 0.0, -8.5), v3(8.5, 1.2, 8.5), 0.15);
         g.bevel(v3(-8.5, 3.4, -8.5), v3(8.5, 4.2, 8.5), 0.15);
-        g.at(v3(0.0, 4.1, -1.2), |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add_dyed(&skirt)));
+        g.at(v3(0.0, 4.1, -1.2), |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| figures::set(g, &f.skirt, rough)));
         // A smoother panel for the dedication.
         g.bevel(v3(-3.0, 1.35, 7.9), v3(3.0, 3.2, 8.14), 0.06);
     });
@@ -661,7 +933,7 @@ fn colossus(s: &mut Site) {
         let q = Quat::from_rotation_y(-0.5) * Quat::from_rotation_z(0.95) * Quat::from_rotation_x(0.35);
         g.with(Affine3A::from_scale_rotation_translation(Vec3::splat(k), q, v3(cx, ground + 3.4, cz)), |g| {
             g.mat(Mat::Carved, scorched);
-            g.at(v3(0.0, -6.5, -0.2), |g| g.add_dyed(&chest))
+            g.at(v3(0.0, -6.5, -0.2), |g| figures::set(g, &f.chest, rough))
         });
     });
     s.taken.push((cx, cz, 9.0));
@@ -673,8 +945,7 @@ fn colossus(s: &mut Site) {
         g.with(Affine3A::from_scale_rotation_translation(Vec3::splat(k), q, v3(hx, ground + 1.7, hz)), |g| {
             g.at(v3(0.0, -8.15, 0.0), |g| {
                 g.mat(Mat::Carved, scorched);
-                g.add_dyed(&head);
-                figures::hood_shade(g);
+                figures::set(g, &f.head, rough);
             })
         });
     });
@@ -697,13 +968,12 @@ fn colossus(s: &mut Site) {
     }
     // Pieces.
     let mut r = Rng::new(12);
-    for (u, dz, w) in [(-4.9f32, 9.5f32, 1.5f32), (5.4, 10.5, 1.3), (-5.6, -5.2, 2.0), (24.0, 12.5, 2.4), (5.2, -8.6, 1.7), (19.0, -11.5, 2.2), (-17.5, -4.0, 1.8)] {
+    for ((u, dz, w), m) in SHARDS.into_iter().zip(&f.shards) {
         let q = Quat::from_rotation_y(r.f() * TAU) * Quat::from_rotation_x(r.s() * 0.4);
-        let m = boulder(300 + (w * 10.0) as u64);
         s.stand("shard", u, z + dz, 0.0, w * 0.5, 0.25, |g| {
             g.with(Affine3A::from_scale_rotation_translation(Vec3::splat(w * 1.5), q, v3(0.0, w * 0.42, 0.0)), |g| {
-                g.mat(Mat::Carved, scorched.map(|c| (c * 1.55).min(1.0)));
-                g.add_dyed(&m)
+                g.mat(Mat::Carved, scorched);
+                figures::set(g, m, rough)
             })
         });
     }
@@ -731,13 +1001,63 @@ fn colossus(s: &mut Site) {
             d.max(-0.45 - p.y)
         };
         g.mat(Mat::Carved, scorched);
-        crate::sdf::sculpt_into(g, v3(-2.6, -0.5, -2.75), v3(2.6, 2.4, 2.5), 0.085, &f);
+        // The mouth has lost a piece, and the far end never was an end.
+        let off = |p: Vec3| {
+            let q = p - v3(-1.62, 1.62, 2.35);
+            0.80 - q.length() + figures::chipped(v2(q.x + q.y * 0.6, q.z - q.y * 0.5), 0.42, 9.0) * 0.55
+        };
+        let whole = |p: Vec3| crate::sdf::smax(f(p), off(p) * 0.8, 0.02);
+        let mut m = crate::sdf::sculpt(v3(-2.6, -0.5, -2.75), v3(2.6, 2.4, 2.5), 0.075, Mat::Carved, [1.0; 3], &whole);
+        for v in &mut m.verts {
+            let p = v.p();
+            let mut c = 0.86 + 0.24 * fbm2(v2(p.x * 1.3 + p.z * 0.4, p.z * 0.5 + p.y), 87, 3);
+            if off(p) > -0.05 || p.z < -2.12 && v.n().z < -0.2 {
+                v.mat = Mat::Rock as u32;
+                c *= 0.95;
+            }
+            v.mat |= FROM_SIDES;
+            v.color[..3].fill((c * 255.0).min(255.0) as u8);
+        }
+        crate::sdf::thin(&mut m, 0.004);
+        figures::set(g, &m, [0.86, 0.80, 0.72]);
     });
     s.b.solid("sleeve floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
-        g.mat(Mat::Earth, [0.44, 0.38, 0.32]);
-        g.boxy(v3(-1.7, -0.6, -2.3), v3(1.7, 0.16, 2.2));
-        g.mat(Mat::Cloth, [0.40, 0.33, 0.24]);
-        g.bevel(v3(-0.95, 0.16, -2.0), v3(-0.10, 0.24, 0.2), 0.03);
+        // Earth that has blown and been trodden in, and goes out at the mouth
+        // to nothing under the turf.
+        let (nx, nz) = (24, 40);
+        let bed = |x: f32, z: f32| {
+            let p = v2(x, z);
+            let lip = 2.45 + 0.45 * noise2(v2(x * 1.3, 4.0), 78) - 0.10 * x * x;
+            let out = smooth(lip - 0.75, lip + 0.35, z);
+            0.160 + 0.016 * fbm2(p * 2.6, 79, 3) + 0.05 * smooth(0.95, 1.6, x.abs()) - 0.30 * out
+        };
+        g.mat = Mat::Ground;
+        let base = g.mesh.verts.len() as u32;
+        for j in 0..=nz {
+            for i in 0..=nx {
+                let (x, z) = (mix(-1.72, 1.72, i as f32 / nx as f32), mix(-2.3, 3.3, j as f32 / nz as f32));
+                let e = 0.05;
+                let n = v3(bed(x - e, z) - bed(x + e, z), 2.0 * e, bed(x, z - e) - bed(x, z + e)).normalize();
+                let w = at.point(v3(x, bed(x, z), z));
+                let out = cover(w.x, w.z, 0.0);
+                // Bare inside, and whatever is growing outside by the time it gets there.
+                g.tint = [out[0] * smooth(1.6, 2.9, z + 0.5 * noise2(v2(x, z) * 2.0, 80)), out[1], 0.0];
+                g.vert(v3(x, bed(x, z), z), n, v2(w.x, w.z));
+            }
+        }
+        for j in 0..nz as u32 {
+            for i in 0..nx as u32 {
+                let a = base + j * (nx as u32 + 1) + i;
+                let d = a + nx as u32 + 1;
+                g.index3(a, d + 1, a + 1);
+                g.index3(a, d, d + 1);
+            }
+        }
+    }));
+    // Slept in by two people, though never at the same time.
+    s.b.solid("blanket", Support::Rests, |g| g.place(at.p, at.q, |g| g.at(v3(0.0, 0.160, 0.0), camp::blanket)));
+    s.b.solid("bowl and candle", Support::Rests, |g| g.place(at.p, at.q, |g| {
+        g.at(v3(0.98, 0.166, -0.30), camp::supper);
     }));
     s.b.solid("letter and stone", Support::Rests, |g| g.place(at.point(v3(0.55, 0.16, -1.2)), at.q, |g| {
         props::papers(g, 0.20, 0.14, 2);
@@ -962,21 +1282,25 @@ fn chapel(s: &mut Site, w: &mut World) {
 
 const ALTAR: [(f32, f32); 3] = [(-0.62, 0.20), (0.0, 0.28), (0.62, 0.17)];
 
-fn camps(s: &mut Site, w: &mut World) {
+fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
     // ---- The Kneelers, west of the road, out of the wind.
-    let robe = [[0.50, 0.40, 0.25], [0.44, 0.36, 0.25], [0.52, 0.44, 0.30], [0.38, 0.33, 0.25]];
-    for (i, (u, z, bow)) in [(-9.4f32, 112.0f32, 0.25f32), (-11.6, 113.6, 0.9), (-13.4, 111.4, 0.5), (-15.6, 113.0, 0.75), (-17.8, 111.6, 0.35), (-12.4, 116.6, 0.6), (-16.6, 116.2, 1.0)].into_iter().enumerate() {
-        let m = figures::kneeler(bow, i as f32 * 1.7, robe[i % 4]);
+    let kneeling = [&f.prior, &f.praying, &f.shawled, &f.novice, &f.prostrate, &f.praying, &f.lorn];
+    for (i, (u, z)) in [(-9.4f32, 112.0f32), (-11.6, 113.6), (-13.4, 111.4), (-15.6, 113.0), (-17.8, 111.6), (-12.4, 116.6), (-16.6, 116.2)].into_iter().enumerate() {
         let (x, zz) = (axis(z) + u, z);
-        // Facing the door.
-        let yaw = (0.0 - x).atan2(0.0 - zz);
-        let k = [1.0, 0.96, 1.04, 0.98, 0.94, 1.02, 0.90][i];
+        // Facing the door, more or less.
+        let yaw = (0.0 - x).atan2(0.0 - zz) + [0.0, 0.06, -0.05, 0.03, 0.0, -0.12, 0.0][i];
+        let k = [1.0, 0.97, 0.97, 1.0, 1.0, 1.05, 1.0][i];
+        let mut m = kneeling[i].mesh.clone();
+        if i == 5 {
+            // Another cloak off the same bolt, washed more often.
+            m.verts.iter_mut().for_each(|v| v.color = [scaled(v.color[0], 0.86), scaled(v.color[1], 0.96), v.color[2].saturating_add(v.color[2] / 7), v.color[3]]);
+        }
         let at = s.stand("kneeler", u, z, yaw, 0.35, 0.02, |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m)));
-        let head = at.point(v3(0.0, 0.80 * k, 0.05));
+        let face = at.point(kneeling[i].face * k);
         match i {
-            0 => s.say("prior", "Listen", head, 0.42, 2.8, words::PRIOR),
-            3 => s.say("novice", "Listen", head, 0.42, 2.8, words::NOVICE),
-            6 => s.say("lorn", "Listen", head, 0.42, 2.8, words::LORN),
+            0 => s.say("prior", "Listen", face, 0.42, 2.8, words::PRIOR),
+            3 => s.say("novice", "Listen", face, 0.42, 2.8, words::NOVICE),
+            6 => s.say("lorn", "Listen", face, 0.42, 2.8, words::LORN),
             _ => {}
         }
     }
@@ -1027,26 +1351,27 @@ fn camps(s: &mut Site, w: &mut World) {
     }
 
     // ---- The Ashen, east of the road, on their feet.
-    let coat = [[0.20, 0.19, 0.19], [0.25, 0.22, 0.20], [0.17, 0.18, 0.20], [0.23, 0.21, 0.21]];
-    let ash = [0.60, 0.58, 0.56];
-    let post: [(f32, f32, f32, f32); 5] = [(9.8, 118.0, 0.35, 1.0), (12.2, 116.2, -0.25, 0.4), (17.0, 113.5, 0.1, 1.0), (24.6, 116.6, -0.5, 0.8), (14.8, 124.2, 0.6, 0.2)];
-    for (i, (u, z, yaw, arms)) in post.into_iter().enumerate() {
-        let m = figures::stander(i as f32 * 2.1, coat[i % 4], ash, arms);
-        let k = [1.0, 1.05, 0.97, 1.02, 0.95][i];
+    let standing = [&f.marrable, &f.laden, &f.counter, &f.wrapped, &f.laden];
+    for (i, (u, z, yaw)) in [(9.8f32, 118.0f32, 0.35f32), (12.2, 116.2, -0.25), (17.0, 113.5, 0.1), (24.6, 116.6, -0.5), (14.8, 124.2, 0.6)].into_iter().enumerate() {
+        let k = [1.0, 1.03, 1.0, 1.0, 0.95][i];
+        let mut m = standing[i].mesh.clone();
+        if i == 4 {
+            m.verts.iter_mut().for_each(|v| v.color = [v.color[0], scaled(v.color[1], 0.88), scaled(v.color[2], 0.80), v.color[3]]);
+        }
         // Backs to the tower.
         let at = s.stand("ashen", u, z, yaw, 0.3, 0.02, |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m)));
-        let head = at.point(v3(0.0, 1.45 * k, 0.05));
+        let face = at.point(standing[i].face * k);
         match i {
-            0 => s.say("marrable", "Listen", head, 0.40, 2.8, words::MARRABLE),
-            2 => s.say("counter", "Listen", head, 0.40, 2.8, words::COUNTER),
+            0 => s.say("marrable", "Listen", face, 0.40, 2.8, words::MARRABLE),
+            2 => s.say("counter", "Listen", face, 0.40, 2.8, words::COUNTER),
             _ => {}
         }
     }
     campfire(s, w, "ashen fire", 20.6, 121.4, 43);
     let seat = log_seat(s, 18.3, 122.6, 1.95);
-    let m = figures::sitter(coat[1], ash);
-    s.b.solid("ashen sitter", Support::Rests, |g| g.place(seat.point(v3(0.0, 0.04, 0.10)), seat.q, |g| g.add(&m)));
-    s.say("sitter", "Listen", seat.point(v3(0.0, 1.1, 0.12)), 0.42, 2.8, words::SITTER);
+    let on = Iso::new(seat.point(v3(0.0, 0.04, 0.10)), seat.q);
+    s.b.solid("ashen sitter", Support::Rests, |g| g.place(on.p, on.q, |g| g.add(&f.sitter.mesh)));
+    s.say("sitter", "Listen", on.point(f.sitter.face), 0.42, 2.8, words::SITTER);
     log_seat(s, 22.4, 123.8, -2.3);
     for (i, (u, z, yaw)) in [(27.5f32, 120.0f32, -1.4f32), (27.0, 127.5, -1.7), (20.0, 130.5, 3.0)].into_iter().enumerate() {
         s.stand("lean-to", u, z, yaw, 1.6, 0.05, |g| figures::tent(g, 2.4, 1.6, 2.8, [[0.27, 0.25, 0.24], [0.31, 0.28, 0.25], [0.24, 0.24, 0.26]][i]));
@@ -1065,14 +1390,7 @@ fn camps(s: &mut Site, w: &mut World) {
     s.read("wages", "Read the list", bx.point(v3(0.10, 0.62, 0.02)), 0.24, 2.4, false);
     // A pole with nothing on it but a coat.
     s.stand("coat pole", 8.6, 121.6, 0.3, 0.2, 0.35, |g| {
-        g.mat(Mat::Wood, [0.36, 0.28, 0.21]);
-        g.bar(Vec3::ZERO, v3(0.0, 2.7, 0.0), 0.05, 0.04, 7);
-        g.bar(v3(-0.42, 2.25, 0.0), v3(0.42, 2.25, 0.0), 0.028, 0.028, 6);
-        g.mat(Mat::Cloth, [0.24, 0.27, 0.36]);
-        for x in [-1.0f32, 1.0] {
-            g.bevel(v3(x * 0.02, 1.15, -0.06), v3(x * 0.24, 2.24, 0.07), 0.03);
-            g.place(v3(x * 0.30, 2.22, 0.0), Quat::from_rotation_z(-x * 0.12), |g| g.bevel(v3(-0.07, -0.72, -0.05), v3(0.07, 0.0, 0.05), 0.03));
-        }
+        g.with(Affine3A::from_rotation_z(0.035), |g| g.add(&f.coat));
     });
 
     // ---- Things to pick up.
@@ -1096,6 +1414,10 @@ fn camps(s: &mut Site, w: &mut World) {
     for (id, u, z) in [("shoe-a", 3.7f32, 90.6f32), ("shoe-b", 6.4, 88.8), ("shoe-c", 2.9, 61.0)] {
         w.bodies.push(BodyDef { id, name: "shoe", area: 0, pose: Iso::yaw(v3(axis(z) + u, y(s, u, z, 0.2) + 0.10, z), u * 2.0), half: v3(0.05, 0.05, 0.13), mass: 0.5, mesh: sm, sound: Mat::Cloth });
     }
+}
+
+fn scaled(c: u8, k: f32) -> u8 {
+    (c as f32 * k) as u8
 }
 
 const SHRINE: [(f32, f32, f32); 7] = [(-0.70, -0.10, 0.16), (-0.48, 0.12, 0.09), (-0.24, -0.06, 0.20), (0.02, 0.10, 0.12), (0.20, -0.14, 0.07), (0.38, 0.06, 0.15), (0.55, -0.15, 0.11)];
