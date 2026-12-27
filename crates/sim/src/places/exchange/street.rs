@@ -4,6 +4,7 @@
 use super::bell::{self, bell, net, stock};
 use super::clerk;
 use super::people::{hanger, onlooker};
+use super::fittings::slates;
 use super::town::*;
 use crate::geo::*;
 use crate::level::*;
@@ -168,7 +169,7 @@ fn bottom(b: &mut AreaBuilder) {
             for q in 0..if k < 70 { 3 } else { 2 } {
                 let (x, z) = (x + 0.32 * (q as f32 * 2.3 + k as f32).sin(), z + 0.32 * (q as f32 * 2.1 + k as f32).cos());
                 let h = h * (1.0 - 0.22 * q as f32);
-                g.at(v3(x, ground(x, z) - 0.25, z), |g| kelp(g, &mut r, h));
+                g.at(v3(x, ground(x, z) - 0.25, z), |g| kelp(g, &mut r, h, k < 70));
             }
         }
     });
@@ -406,9 +407,9 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
             g.lathe(&[v2(0.0, 0.0), v2(0.25, 0.0), v2(0.25, 0.05), v2(0.20, 0.10), v2(0.23, 0.35), v2(0.20, 0.62), v2(0.27, 0.66), v2(0.27, 0.70), v2(0.0, 0.71)], 18);
             g.bar(v3(0.08, 0.70, -0.08), v3(0.08, 4.0, -0.08), 0.055, 0.055, 12);
             g.at(v3(0.08, 4.0, -0.08), |g| g.lathe(&[v2(0.055, 0.0), v2(0.13, 0.06), v2(0.0, 0.17)], 12));
-            // A kettle on it.
+            // A kettle on it, turned so that its spout shows from the counter.
             g.mat(Mat::Gilt, [0.40, 0.22, 0.12]);
-            g.at(v3(-0.08, 0.705, 0.06), |g| {
+            g.place(v3(-0.08, 0.705, 0.06), Quat::from_rotation_y(FRAC_PI_2), |g| {
                 g.lathe(&[v2(0.0, 0.0), v2(0.105, 0.0), v2(0.115, 0.04), v2(0.095, 0.11), v2(0.045, 0.145), v2(0.012, 0.15), v2(0.018, 0.175), v2(0.0, 0.18)], 18);
                 g.bar(v3(-0.09, 0.05, 0.0), v3(-0.19, 0.125, 0.0), 0.018, 0.010, 8);
                 let h: Vec<Vec3> = (0..=8).map(|i| { let a = PI * i as f32 / 8.0; v3(0.085 * a.cos(), 0.11 + 0.11 * a.sin(), 0.0) }).collect();
@@ -466,6 +467,12 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
     let (m0, m1) = (clerk::body(), clerk::head());
     w.meshes.extend([m0, m1]);
     let n = w.meshes.len();
+    // Half a million triangles of wool and oilskin, for whoever is at the
+    // counter. Nobody else can tell.
+    for m in [n - 2, n - 1] {
+        w.plain(m, 0.0095, 8.0);
+        w.plain(m, 0.030, 26.0);
+    }
     w.people.push(Person { area: 0, pose: Iso::yaw(CLERK + Vec3::Y * 0.033, -FRAC_PI_2), body: n - 2, head: n - 1, neck: clerk::NECK, near: 6.0 });
     b.rough("clerk", Support::Rests, |g| g.at(v3(CLERK.x, counter.y, CLERK.z), |g| g.cylinder(Vec3::ZERO, 0.24, 1.5, 8)));
     // The slate she talks with.
@@ -542,6 +549,7 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
     for s in [-1.0f32, 1.0] {
         let mut z = 15.0;
         let mut k = 0;
+        let ends: Vec<f32> = [15.0].into_iter().chain(taken(s).iter().map(|t| t.1)).collect();
         while z < 127.0 {
             if let Some(t) = taken(s).iter().find(|t| z >= t.0 - 0.1 && z < t.1) {
                 z = t.1;
@@ -560,7 +568,17 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
             let to = Iso::new(v3(s * back, BED, z + wide * 0.5), q);
             let mut h = House::any(&mut r, wide - 0.06);
             h.home = 4;
-            b.solid(&format!("house {}{k}", if s < 0.0 { "west " } else { "east " }), Support::Rests, |g| g.place(to.p, to.q, |g| house(g, &mut r, &h, &to, &mut wake)));
+            b.solid(&format!("house {}{k}", if s < 0.0 { "west " } else { "east " }), Support::Rests, |g| g.place(to.p, to.q, |g| {
+                house(g, &mut r, &h, &to, &mut wake);
+                // At the ends of a row there is a whole side to look at.
+                let mut own = Rng::new(900 + k as u64 + (s > 0.0) as u64 * 50);
+                if ends.iter().any(|e| (e - z).abs() < 0.01) {
+                    blind_side(g, &mut own, &h, -s);
+                }
+                if (stop - z - wide).abs() < 0.01 {
+                    blind_side(g, &mut own, &h, s);
+                }
+            }));
             z += wide;
             k += 1;
         }
@@ -658,6 +676,9 @@ fn lamps() -> Vec<(f32, f32)> {
 fn wreck(w: &mut World, b: &mut AreaBuilder) {
     b.solid("ship in the street", Support::Rests, |g| {
         g.place(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40), ship);
+    });
+    b.ghost("ship's weed", Support::Rests, |g| {
+        g.place(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40), |g| fouling(g, 0.40));
     });
     // Props under her: somebody meant to do something about it.
     b.solid("ship's shores", Support::Rests, |g| {
@@ -758,10 +779,13 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let m = MARKET;
         let low = [v3(ex0, y0, ez0), v3(ex1, y0, ez0), v3(ex1, y0, ez1), v3(ex0, y0, ez1)];
         let high = [v3(m.x - tx, y1, m.z - tz), v3(m.x + tx, y1, m.z - tz), v3(m.x + tx, y1, m.z + tz), v3(m.x - tx, y1, m.z + tz)];
+        let mut r = Rng::new(765);
         for k in 0..4 {
             let j = (k + 1) % 4;
-            g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
-            g.quad(low[j], low[k], high[k], high[j]);
+            slates(g, &mut r, low[j], low[k], high[j], high[k], 0.36, 0.44, SLATE);
+            // Lead down each corner, over the ends of both lots.
+            g.mat(Mat::Iron, [0.30, 0.33, 0.34]);
+            g.bar(low[k] + Vec3::Y * 0.012, high[k] + Vec3::Y * 0.012, 0.062, 0.055, 7);
             g.mat(Mat::Wood, [0.36, 0.31, 0.25]);
             let d = Vec3::NEG_Y * 0.12;
             g.quad(low[k] + d, low[j] + d, high[j] + d, high[k] + d);
@@ -796,7 +820,8 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
             let (a, d) = (lo[k], lo[(k + 1) % 4]);
             let (p, s) = (a * q / o, d * q / o);
             let f = |v: Vec2, y: f32| v3(m.x + v.x, y, m.z + v.y);
-            g.quad(f(d, l1), f(a, l1), f(p, l1 + 1.2), f(s, l1 + 1.2));
+            slates(g, &mut r, f(d, l1), f(a, l1), f(s, l1 + 1.2), f(p, l1 + 1.2), 0.24, 0.30, SLATE);
+            g.mat(Mat::Slate, SLATE);
             g.quad(f(a, l1 - 0.03), f(d, l1 - 0.03), f(s, l1 + 1.14), f(p, l1 + 1.14));
         }
     });
@@ -977,9 +1002,9 @@ fn store(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3(-half - 0.12, high, -WALL - 0.1), v3(half + 0.12, high + 0.22, 0.22), 0.03);
         g.bevel(v3(-half - 0.02, high + 0.22, -WALL), v3(half + 0.02, high + 0.95, 0.02), 0.03);
         g.bevel(v3(-half - 0.08, high + 0.95, -WALL - 0.06), v3(half + 0.08, high + 1.08, 0.10), 0.03);
-        g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
-        g.quad(v3(-half, high + 0.2, -WALL), v3(half, high + 0.2, -WALL), v3(half, high + 3.4, -6.0), v3(-half, high + 3.4, -6.0));
-        g.quad(v3(half, high + 0.2, -11.9), v3(-half, high + 0.2, -11.9), v3(-half, high + 3.4, -6.0), v3(half, high + 3.4, -6.0));
+        let mut r = Rng::new(611);
+        slates(g, &mut r, v3(-half, high + 0.2, -WALL), v3(half, high + 0.2, -WALL), v3(-half, high + 3.4, -6.0), v3(half, high + 3.4, -6.0), 0.40, 1.9, SLATE);
+        slates(g, &mut r, v3(half, high + 0.2, -11.9), v3(-half, high + 0.2, -11.9), v3(half, high + 3.4, -6.0), v3(-half, high + 3.4, -6.0), 0.40, 1.9, SLATE);
         g.mat(Mat::Rubble, brick);
         for s in [-1.0f32, 1.0] {
             let q = [v3(s * half, high, -WALL), v3(s * half, high, -11.9), v3(s * half, high + 3.38, -6.0)];
@@ -1081,12 +1106,14 @@ fn custom(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3(door.x + 1.10, -0.6, -0.02), v3(half + 0.04, 0.72, 0.13), 0.03);
         g.bevel(v3(-half - 0.04, -0.6, -0.02), v3(door.x - 1.10, 0.72, 0.13), 0.03);
         g.bevel(v3(-half - 0.02, 5.45, -0.02), v3(half + 0.02, 5.63, 0.09), 0.02);
-        g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
         let t = high + 0.48;
-        g.quad(v3(-half - 0.3, t, 0.2), v3(half + 0.3, t, 0.2), v3(half - 3.0, t + 3.2, -5.4), v3(-half + 3.0, t + 3.2, -5.4));
-        g.quad(v3(half + 0.3, t, -11.0), v3(-half - 0.3, t, -11.0), v3(-half + 3.0, t + 3.2, -5.4), v3(half - 3.0, t + 3.2, -5.4));
-        g.tri(v3(-half - 0.3, t, -11.0), v3(-half - 0.3, t, 0.2), v3(-half + 3.0, t + 3.2, -5.4));
-        g.tri(v3(half + 0.3, t, 0.2), v3(half + 0.3, t, -11.0), v3(half - 3.0, t + 3.2, -5.4));
+        let mut r = Rng::new(612);
+        let (l0, l1) = (v3(-half - 0.3, t, 0.2), v3(half + 0.3, t, 0.2));
+        let (b0, b1) = (v3(-half - 0.3, t, -11.0), v3(half + 0.3, t, -11.0));
+        let (r0, r1) = (v3(-half + 3.0, t + 3.2, -5.4), v3(half - 3.0, t + 3.2, -5.4));
+        for (a, b, c, d) in [(l0, l1, r0, r1), (b1, b0, r1, r0), (b0, l0, r0, r0), (l1, b1, r1, r1)] {
+            slates(g, &mut r, a, b, c, d, 0.40, 1.9, SLATE);
+        }
         // A cupola where the third bell must be, going by the rest of them.
         g.at(v3(8.2, t + 2.2, -5.4), |g| {
             g.mat(Mat::Carved, trim);
@@ -1281,6 +1308,10 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     }
     let (body, head, dark) = (w.meshes.len(), w.meshes.len() + 1, w.meshes.len() + 2);
     w.meshes.extend([super::people::auditor_body(), super::people::auditor_head(true), super::people::auditor_head(false)]);
+    for m in [body, head, dark] {
+        w.plain(m, 0.027, 18.0);
+        w.plain(m, 0.055, 40.0);
+    }
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [
         ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),

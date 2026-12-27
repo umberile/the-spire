@@ -292,7 +292,9 @@ pub fn body() -> Mesh {
             g.mat(Mat::Cloth, JERSEY);
             let knit = |u: f32, v: f32| {
                 let a = u * TAU;
-                ring(0.0455 - 0.0135 * v * v + 0.0013 * (a * 26.0).cos(), a, 0.012 + 0.052 * v)
+                // The arm that writes is pushed further into its cuff.
+                let snug = if s > 0.0 { 0.0065 * (1.0 - v) } else { 0.0 };
+                ring(0.0455 + snug - 0.0135 * v * v + 0.0013 * (a * 26.0).cos(), a, 0.012 + 0.052 * v)
             };
             piece(g, 208, 6, 0.0, None, |p| v3(p.x, 0.0, p.z), knit);
         });
