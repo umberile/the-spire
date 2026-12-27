@@ -82,7 +82,7 @@ fn this_side(p: vec3f) -> bool {
     return V.vp * vec4f(place(v), 1.0);
 }
 
-// SCALE, RELIEF, METAL and STONE are written out from the materials themselves.
+// SCALE, RELIEF, METAL, STONE and GRAIN are written out from the materials themselves.
 
 
 
@@ -378,8 +378,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (close > 0.0 && METAL[m] < 0.5) {
         let q = select(i.uv, i.pos.xz + i.pos.y * vec2f(0.71, 0.70), sides || m == GROUND);
         let f = textureSampleGrad(tex_noise, samp, q * 3.7, dpdx(q) * 3.7, dpdy(q) * 3.7) - 0.5;
-        al = vec4f(al.rgb * (1.0 + (f.a * 0.30 + f.b * 0.12) * close), al.a);
-        n = normalize(n + (tt * f.b + bb * f.a) * im * 0.16 * close * f32(m != GLASS));
+        let much = close * GRAIN[m];
+        al = vec4f(al.rgb * (1.0 + (f.a * 0.30 + f.b * 0.12) * much), al.a);
+        n = normalize(n + (tt * f.b + bb * f.a) * im * 0.16 * much * f32(m != GLASS));
     }
 
     var base = al.rgb * tint;

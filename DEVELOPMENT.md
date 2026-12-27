@@ -33,7 +33,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Eyes.** `Env::exposure` says how wide eyes open in a place. `Frame::meter` narrows them when what is looked at is brightly lit, and the game lets them take about a second over it.
 
-**Surfaces** are grown once, by the workshop tool in `tools/bake`, and kept in `crates/render/surfaces` as small packed files. The game unpacks them when it starts; it does not need the tool. Seven were grown with Matsynth, the rest come from recipes in `tools/bake/src/made.rs`.
+**Surfaces** are grown once, by the workshop tool in `tools/bake`, and kept in `crates/render/surfaces` as small packed files. The game unpacks them when it starts; it does not need the tool. Eight were grown with Matsynth, the rest come from recipes in `tools/bake/src/made.rs`. Its cloth and plaster were tried against ours in December and looked no better in a room. `GRAIN` in `textures.rs` says how much fine grain is added to each material close to the eye; painted and polished things take almost none.
 
 **Shapes.** `gothic.rs` holds what the interiors are made of: mouldings run along paths, piers, vaults, tracery, capitals, stairs, rails. In a place, `solid` is seen and stood on. `ghost` is only seen. `rough` gives something intricate a plain shape to bump into. `shadowless` leaves out small things already in shade.
 
@@ -83,6 +83,7 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 - Everything rests, hangs or is fixed; nothing hovers over uneven ground; loose things lie still.
 - No sun comes through the wall of the room next door; nothing cuts through a moving part, stops level with a wall or sticks out of its room.
 - Every opening is clear and wide enough; nobody can get out of an area; no ray sees the void.
+- No two different surfaces share a plane, where they would flicker through each other.
 - Prompts are on things you can see; carved words fit their stones, lie on them and are written in ink that shows; every line in the game fits its plate at seven window sizes and three text sizes.
 - Pictures from many viewpoints have no dead pixels and are never blank.
 - While those pictures are drawn, the graphics library has nothing to complain of, and nor does the system's own checker where it is installed (`vulkan-validationlayers` on Ubuntu, the optional feature "Graphics Tools" on Windows). `SPIRE_CHECKED=1` makes the tests fail if it is missing, `SPIRE_DRIVER=1.0.23` if another driver is in use. The checkers only speak in builds with debug assertions. `wgpu` 31 loses what DirectX's checker says, so `oops::watch` listens to it directly.

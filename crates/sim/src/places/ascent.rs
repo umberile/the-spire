@@ -10,7 +10,7 @@ use crate::level::*;
 use crate::rng::Rng;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec4};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// Where the walls give way to trees, and where they start again.
 pub const WOOD: (f32, f32) = (46.0, 88.0);
@@ -884,8 +884,7 @@ fn bedroom(g: &mut Geo) -> Vec3 {
         g.mat(Mat::Gilt, props::BRASS);
         g.bar(v3(-1.35, 2.56, 0.11), v3(0.95, 2.56, 0.11), 0.016, 0.016, 8);
     });
-    g.mat(Mat::Rug, [0.80, 0.90, 1.0]);
-    g.bevel(v3(-1.3, 0.0, -0.4), v3(1.1, 0.012, 1.4), 0.004);
+    one_rug(g, v2(-1.3, -0.4), v2(1.1, 1.4), 0.012, [0.80, 0.90, 1.0]);
     // A bed, turned down on one side.
     g.at(v3(-1.35, 0.0, -1.15), |g| {
         let (w, l) = (0.80, 1.05);
@@ -964,28 +963,153 @@ fn bedroom(g: &mut Geo) -> Vec3 {
     v3(-0.30, 0.90, -1.99)
 }
 
+/// One whole carpet from `lo` to `hi` on the floor at y = 0, `t` thick, its
+/// longer side along the longer side. The picture is a single carpet, so it is
+/// drawn out to fit and never laid twice.
+pub fn one_rug(g: &mut Geo, lo: Vec2, hi: Vec2, t: f32, tint: Tint) {
+    g.mat(Mat::Cloth, [0.30 * tint[0], 0.07 * tint[1], 0.07 * tint[2]]);
+    g.boxy(v3(lo.x, 0.0, lo.y), v3(hi.x, t - 0.001, hi.y));
+    g.mat(Mat::Rug, tint);
+    let (d, wide) = (hi - lo, hi.x - lo.x > hi.y - lo.y);
+    g.sheet(1, 1, |i, j| {
+        let (a, b) = (i as f32, 1.0 - j as f32);
+        (v3(lo.x + d.x * a, t, lo.y + d.y * b), Vec3::Y, if wide { v2(b, a) } else { v2(a, 1.0 - b) })
+    });
+}
+
+/// Upholstery: a box with round edges, `crown` of it risen in the middle of
+/// each pair of sides.
+pub fn stuffed(g: &mut Geo, lo: Vec3, hi: Vec3, r: f32, crown: Vec3) {
+    const EDGE: usize = 4;
+    const MID: usize = 5;
+    let (c, inner) = ((lo + hi) * 0.5, (hi - lo) * 0.5 - Vec3::splat(r));
+    // Round one edge, over the middle, and round the other: how far along the
+    // flat part (-1 to 1), and how far turned from facing straight out.
+    let steps: Vec<(f32, f32)> = (0..=EDGE)
+        .map(|k| (-1.0, k as f32 / EDGE as f32 - 1.0))
+        .chain((1..MID).map(|k| (2.0 * k as f32 / MID as f32 - 1.0, 0.0)))
+        .chain((0..=EDGE).map(|k| (1.0, k as f32 / EDGE as f32)))
+        .collect();
+    let n = steps.len() - 1;
+    let ax = [Vec3::X, Vec3::Y, Vec3::Z];
+    for k in 0..3 {
+        for s in [-1.0f32, 1.0] {
+            let (out, u, v) = (ax[k] * s, ax[(k + 1) % 3] * s, ax[(k + 2) % 3]);
+            let (eu, ev, rise) = (inner[(k + 1) % 3], inner[(k + 2) % 3], crown[k]);
+            g.sheet(n, n, |i, j| {
+                let ((a, ta), (b, tb)) = (steps[i], steps[j]);
+                let turned = out + u * (ta * FRAC_PI_4).tan() + v * (tb * FRAC_PI_4).tan();
+                let hump = |t: f32| (1.0 - t * t).powi(2);
+                let slope = |t: f32| -4.0 * t * (1.0 - t * t);
+                let lean = u * (rise * slope(a) * hump(b) / eu.max(0.01)) + v * (rise * slope(b) * hump(a) / ev.max(0.01));
+                let d = turned.normalize();
+                let p = c + out * (inner[k] + rise * hump(a) * hump(b)) + u * eu * a + v * ev * b + d * r;
+                (p, (d - lean).normalize(), v2(a * eu + ta * r * 0.8, b * ev + tb * r * 0.8))
+            });
+        }
+    }
+}
+
+/// Deep buttoning on a panel from `lo` to `hi` that faces +z: the leather is
+/// drawn in at every button, and folds from one to the next.
+fn buttoned(g: &mut Geo, lo: Vec2, hi: Vec2, across: f32, up: f32, deep: f32) {
+    let mid = (lo + hi) * 0.5;
+    let f = |x: f32, y: f32| {
+        let (p, q) = ((x - mid.x) / across + (y - mid.y) / up, (x - mid.x) / across - (y - mid.y) / up);
+        let puff = ((p * PI).sin().abs() * (q * PI).sin().abs()).powf(0.55);
+        // Flat again where it is nailed down round the edge.
+        let rim = ((x - lo.x).min(hi.x - x).min(y - lo.y).min(hi.y - y) / 0.05).clamp(0.0, 1.0);
+        deep * (0.25 + 0.75 * puff) * (rim * (2.0 - rim)).sqrt()
+    };
+    // One patch to each diamond, so that its edges lie along the folds.
+    const N: usize = 8;
+    let reach = ((hi.x - lo.x) / across + (hi.y - lo.y) / up).ceil() as i32 / 2 + 1;
+    for a in -reach..reach {
+        for b in -reach..reach {
+            let at = |s: f32, t: f32| {
+                let (p, q) = (a as f32 + s, b as f32 + t);
+                mid + v2((p + q) * 0.5 * across, (p - q) * 0.5 * up)
+            };
+            let c = at(0.5, 0.5);
+            if c.x < lo.x - across * 0.5 || c.x > hi.x + across * 0.5 || c.y < lo.y - up * 0.5 || c.y > hi.y + up * 0.5 {
+                continue;
+            }
+            g.sheet(N, N, |i, j| {
+                // From one fold to the next the leather runs the other way.
+                let (s, t) = (j as f32 / N as f32, i as f32 / N as f32);
+                let w = at(s, t).clamp(lo, hi);
+                let k = at(s.clamp(0.06, 0.94), t.clamp(0.06, 0.94)).clamp(lo, hi);
+                let e = 0.004;
+                let n = v3(f(k.x - e, k.y) - f(k.x + e, k.y), f(k.x, k.y - e) - f(k.x, k.y + e), 2.0 * e);
+                (v3(w.x, w.y, f(w.x, w.y)), n.normalize(), w)
+            });
+        }
+    }
+}
+
 /// A buttoned armchair, facing +z.
 pub fn armchair(g: &mut Geo) {
     let c = [0.20, 0.30, 0.22];
+    let brass = shade(props::BRASS, 0.75);
     g.mat(Mat::Leather, c);
-    g.bevel(v3(-0.40, 0.16, -0.38), v3(0.40, 0.34, 0.40), 0.05);
-    g.mat(Mat::Leather, shade(c, 1.15));
-    g.bevel(v3(-0.27, 0.32, -0.26), v3(0.27, 0.47, 0.43), 0.055);
-    g.mat(Mat::Leather, c);
-    g.place(v3(0.0, 0.30, -0.30), Quat::from_rotation_x(-0.16), |g| g.bevel(v3(-0.38, 0.0, -0.10), v3(0.38, 0.78, 0.08), 0.075));
-    for s in [-1.0f32, 1.0] {
-        g.bevel(v3((s * 0.26).min(s * 0.45), 0.18, -0.34), v3((s * 0.26).max(s * 0.45), 0.60, 0.40), 0.07);
-        g.mat(Mat::Panel, shade(OAK, 0.6));
-        for z in [-0.30f32, 0.34] {
-            g.at(v3(s * 0.34, 0.0, z), |g| g.lathe(&[v2(0.0, 0.0), v2(0.018, 0.0), v2(0.034, 0.10), v2(0.040, 0.17), v2(0.0, 0.17)], 10));
-        }
-        g.mat(Mat::Leather, c);
+    stuffed(g, v3(-0.40, 0.16, -0.38), v3(0.40, 0.34, 0.385), 0.035, v3(0.0, 0.0, 0.012));
+    g.mat(Mat::Leather, shade(c, 1.12));
+    stuffed(g, v3(-0.262, 0.325, -0.26), v3(0.262, 0.455, 0.425), 0.045, v3(0.0, 0.028, 0.018));
+    // Piping along the cushion's seams.
+    g.mat(Mat::Leather, shade(c, 0.70));
+    for y in [0.355f32, 0.432] {
+        let (x, z0, z1, r) = (0.262f32, -0.20f32, 0.427f32, 0.045f32);
+        let path: Vec<Vec3> = [(v3(x - 0.002, y, z0), v3(x - 0.002, y, z1 - r)), (v3(-x + 0.002, y, z1 - r), v3(-x + 0.002, y, z0))]
+            .into_iter()
+            .enumerate()
+            .flat_map(|(side, (a, b))| {
+                let bend = (1..6).map(move |k| {
+                    let t = FRAC_PI_2 * k as f32 / 6.0;
+                    if side == 0 { v3(x - r + r * t.cos(), y, z1 - r + r * t.sin()) } else { v3(-x + r - r * t.sin(), y, z1 - r + r * t.cos()) }
+                });
+                let bend: Vec<Vec3> = bend.collect();
+                if side == 0 { [vec![a, b], bend, vec![v3(x - r, y, z1)]].concat() } else { [vec![v3(-x + r, y, z1)], bend, vec![a, b]].concat() }
+            })
+            .collect();
+        g.sweep(&ngon(6, 0.0055, 0.0), &path, Vec3::Y, false, true);
     }
-    g.mat(Mat::Gilt, shade(props::BRASS, 0.7));
-    for k in 0..12 {
-        let (i, j) = (k % 4, k / 4);
-        let p = Quat::from_rotation_x(-0.16) * v3(-0.24 + 0.16 * i as f32, 0.26 + 0.19 * j as f32, 0.082);
-        g.at(p + v3(0.0, 0.30, -0.30), |g| g.with(Affine3A::from_scale(Vec3::splat(0.014)), |g| figures::ball(g, 7)));
+    // The back leans, and is buttoned.
+    g.place(v3(0.0, 0.30, -0.30), Quat::from_rotation_x(-0.16), |g| {
+        g.mat(Mat::Leather, c);
+        stuffed(g, v3(-0.395, 0.0, -0.105), v3(0.395, 0.80, 0.050), 0.068, v3(0.0, 0.020, 0.0));
+        g.mat(Mat::Leather, shade(c, 1.08));
+        let (lo, hi, across, up) = (v2(-0.325, 0.10), v2(0.325, 0.75), 0.185f32, 0.250f32);
+        g.at(v3(0.0, 0.0, 0.046), |g| buttoned(g, lo, hi, across, up, 0.042));
+        g.mat(Mat::Leather, shade(c, 0.85));
+        let mid = (lo + hi) * 0.5;
+        for i in -3i32..=3 {
+            for j in -2i32..=2 {
+                let (x, y) = (across * 0.5 * i as f32, up * 0.5 * j as f32);
+                if (i + j).rem_euclid(2) == 0 && x.abs() < 0.29 && y.abs() < 0.29 {
+                    g.at(v3(mid.x + x, mid.y + y, 0.056), |g| g.with(Affine3A::from_scale(v3(0.013, 0.013, 0.008)), |g| figures::ball(g, 12)));
+                }
+            }
+        }
+    });
+    for s in [-1.0f32, 1.0] {
+        let span = |a: f32, b: f32| ((s * a).min(s * b), (s * a).max(s * b));
+        g.mat(Mat::Leather, c);
+        let (a, b) = span(0.268, 0.425);
+        stuffed(g, v3(a, 0.18, -0.34), v3(b, 0.56, 0.390), 0.030, v3(0.010, 0.0, 0.0));
+        // The arm rolls over outwards, and has a round face to it.
+        let (a, b) = span(0.255, 0.465);
+        stuffed(g, v3(a, 0.435, -0.33), v3(b, 0.605, 0.410), 0.078, v3(0.0, 0.006, 0.006));
+        g.mat(Mat::Gilt, brass);
+        for k in 0..9 {
+            let y = 0.205 + 0.026 * k as f32;
+            for x in [0.292f32, 0.402] {
+                g.at(v3(s * x, y, 0.390), |g| g.with(Affine3A::from_scale(v3(0.0065, 0.0065, 0.004)), |g| figures::ball(g, 8)));
+            }
+        }
+        g.mat(Mat::Panel, shade(OAK, 0.6));
+        for z in [-0.30f32, 0.32] {
+            g.at(v3(s * 0.34, 0.0, z), |g| g.lathe(&[v2(0.0, 0.0), v2(0.016, 0.0), v2(0.021, 0.012), v2(0.018, 0.026), v2(0.030, 0.075), v2(0.040, 0.125), v2(0.036, 0.150), v2(0.043, 0.17), v2(0.0, 0.17)], 16));
+        }
     }
 }
 

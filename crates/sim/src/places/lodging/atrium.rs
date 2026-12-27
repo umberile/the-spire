@@ -225,8 +225,8 @@ pub fn build() -> World {
     b.a.env = Env {
         ambient_up: v3(0.054, 0.046, 0.040),
         ambient_down: v3(0.036, 0.029, 0.026),
-        mist: v3(0.085, 0.066, 0.054),
-        mist_density: 0.075,
+        mist: v3(0.034, 0.021, 0.013),
+        mist_density: 0.052,
         mist_height: 8.0,
         mist_base: -22.0,
         air: 260.0,
@@ -500,8 +500,10 @@ pub fn build() -> World {
         let q = Quat::from_rotation_y(seat(k));
         g.place(q * v3(0.0, top, 1.02), q, |g| {
             soup(g, true);
+            // The last is for somebody left-handed.
+            let hand = if k == 6 { -1.0 } else { 1.0 };
             for (x, i) in [(0.17f32, 0usize), (0.20, 2), (-0.17, 1), (-0.20, 1)] {
-                g.at(v3(x, 0.0, 0.03), |g| cutlery(g, i));
+                g.at(v3(x * hand, 0.0, 0.03), |g| cutlery(g, i));
             }
             g.at(v3(0.15, 0.0, -0.20), |g| glass(g, true));
             g.at(v3(-0.17, 0.0, -0.18), napkin);
@@ -711,7 +713,7 @@ pub fn build() -> World {
     b.solid("lounge rugs", Support::Fixed, |g| {
         for (y, z, a, t) in [(9.5f32, -3.2f32, 0.0f32, [1.0f32, 0.92, 0.86]), (24.6, -4.6, FRAC_PI_2, [0.70, 0.80, 0.95])] {
             let at = spin(west(y, z), a);
-            g.place(at.p, at.q, |g| { g.mat(Mat::Rug, t); g.bevel(v3(-2.1, 0.0, -1.7), v3(2.1, 0.022, 1.7), 0.006); });
+            g.place(at.p, at.q, |g| { ascent::one_rug(g, v2(-2.2, -1.65), v2(2.2, 1.65), 0.022, t); });
         }
     });
     let mut lamps = vec![];

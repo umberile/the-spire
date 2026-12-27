@@ -302,10 +302,10 @@ impl<'a> Frame<'a> {
                         // Each wisp starts low and close, and thins as it climbs.
                         let life = (time * 0.32 + i as f32 / 9.0 + n as f32 * 0.37).fract();
                         let turn = i as f32 * 2.4 + time * 0.35;
-                        let r = s.size * (0.35 + 0.9 * life);
+                        let r = s.size * (0.30 + 1.0 * life);
                         let at = s.pos + Vec3::new(turn.sin() * r * 0.6, s.size * 4.2 * life, (turn * 1.3).cos() * r * 0.5);
                         let k = (life * 6.0).min(1.0) * (1.0 - life).powi(2);
-                        f.fx.push((area, at, Fx::Glow { size: s.size * (1.3 + 2.2 * life), color: Vec3::new(0.95, 0.90, 0.82) * 0.013 * k, floor: None }));
+                        f.fx.push((area, at, Fx::Glow { size: s.size * (0.55 + 1.5 * life), color: Vec3::new(1.0, 0.80, 0.58) * 0.52 * k, floor: None }));
                     }
                 }
             }

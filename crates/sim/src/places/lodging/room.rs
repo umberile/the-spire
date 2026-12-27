@@ -250,8 +250,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     });
     b.solid("bedroom floor", Support::Rests, |g| boards(g, v2(LO.x, LO.z), v2(HI.x, HI.z), 0.004, shade(OAK, 0.82)));
     b.solid("bedroom rug", Support::Rests, |g| {
-        g.mat(Mat::Rug, [0.92, 0.95, 1.0]);
-        g.bevel(v3(-0.62, 0.0, 1.35), v3(2.55, 0.018, 4.15), 0.005);
+        ascent::one_rug(g, v2(-0.62, 1.45), v2(2.55, 3.95), 0.018, [0.92, 0.95, 1.0]);
     });
 
     // ---- The door ----
@@ -294,7 +293,8 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
                 g.bevel(v3((s * (x - 0.03)).min(s * (x + 0.10)), y0 - 0.04, -0.146), v3((s * (x - 0.03)).max(s * (x + 0.10)), y1 + 0.06, 0.035), 0.010);
             }
             g.bevel(v3(-x - 0.10, y1 - 0.03, -0.146), v3(x + 0.10, y1 + 0.10, 0.040), 0.010);
-            g.bevel(v3(-x - 0.15, y0 - 0.06, -0.146), v3(x + 0.15, y0 + 0.01, 0.13), 0.014);
+            // Short enough for the curtains to hang clear of it.
+            g.bevel(v3(-x - 0.15, y0 - 0.06, -0.146), v3(x + 0.15, y0 + 0.01, 0.074), 0.014);
             // Sashes: two lights over two.
             let mid = (y0 + y1) * 0.5;
             for (a, b, z) in [(y0, mid + 0.02, -0.055f32), (mid - 0.02, y1, -0.10)] {
@@ -395,7 +395,8 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
         } else {
             g.at(v3(0.0, 0.0, -0.16), |g| {
                 soup(g, true);
-                for (x, k) in [(0.165f32, 0usize), (-0.16, 1)] {
+                // The chair is on this side of the table, looking at the window.
+                for (x, k) in [(-0.165f32, 0usize), (0.16, 1)] {
                     g.at(v3(x, 0.0, -0.045), |g| g.turn(PI, |g| cutlery(g, k)));
                 }
             });
@@ -427,7 +428,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     b.solid("wardrobe", Support::Rests, |g| g.place(robe.p, robe.q, wardrobe));
     b.interact(Interact::new("your-coat", "Look at the coat", Verb::Listen(&["It is your coat. It has been brushed, and the pocket you have been losing things through since the pass has been sewn up. You are still wearing your coat."]), robe.point(v3(0.32, 1.40, 0.05)), 0.40, 2.6));
     b.solid("washstand", Support::Rests, |g| g.place(v3(2.35, 0.0, LO.z + 0.26), Quat::IDENTITY, washstand));
-    b.solid("bedroom armchair", Support::Rests, |g| g.place(v3(2.95, 0.0, 5.12), Quat::from_rotation_y(-2.45), ascent::armchair));
+    b.solid("bedroom armchair", Support::Rests, |g| g.place(v3(2.90, 0.0, 5.03), Quat::from_rotation_y(-2.45), ascent::armchair));
     b.solid("bedroom clock", Support::Fixed, |g| {
         let at = on(3, 4.35, 1.95);
         g.place(at.p + at.q * Vec3::Z * 0.054, at.q, |g| stopped_clock(g, 0.17));
