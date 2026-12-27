@@ -86,7 +86,7 @@ fn plain_rail(g: &mut Geo, a: Vec3, b: Vec3, gap: f32) {
     g.mat(Mat::Gilt, shade(props::BRASS, 0.6));
     for k in 0..=n {
         let p = a.lerp(b, k as f32 / n as f32);
-        let r = if k % 16 == 0 { 0.05 } else { 0.014 };
+        let r = if k % 16 == 0 { 0.056 } else { 0.014 };
         g.boxy(p + v3(-r, 0.09, -r), p + v3(r, if k % 16 == 0 { 1.1 } else { 0.94 }, r));
     }
 }
@@ -109,11 +109,11 @@ fn gallery(g: &mut Geo, lo: glam::Vec2, hi: glam::Vec2, y: f32, t: f32, fine: bo
 }
 /// The moulding along a gallery's open edge.
 fn fascia(g: &mut Geo, a: Vec3, b: Vec3, t: f32) {
-    // Runs so that its face is towards the well.
+    // Runs from b to a, so that it stands out into the well.
     g.mat(Mat::Panel, shade(OAK, 0.72));
-    g.sweep(&[v2(0.0, -t - 0.05), v2(0.10, -t - 0.02), v2(0.10, -0.10), v2(0.14, -0.05), v2(0.14, 0.0), v2(0.0, 0.0)], &[a, b], Vec3::Y, false, true);
+    g.sweep(&[v2(0.0, -t - 0.05), v2(0.10, -t - 0.02), v2(0.10, -0.10), v2(0.14, -0.05), v2(0.14, 0.0), v2(0.0, 0.0)], &[b, a], Vec3::Y, false, true);
     g.mat(Mat::Gilt, props::BRASS);
-    g.sweep(&[v2(0.10, -0.17), v2(0.112, -0.165), v2(0.112, -0.145), v2(0.10, -0.14)], &[a, b], Vec3::Y, false, true);
+    g.sweep(&[v2(0.10, -0.17), v2(0.112, -0.165), v2(0.112, -0.145), v2(0.10, -0.14)], &[b, a], Vec3::Y, false, true);
 }
 
 /// Steps up from the origin along +z, with strings and a carpet.
@@ -380,8 +380,8 @@ pub fn build() -> World {
         }
         for k in 1..=7 {
             let y = upper(k);
-            gallery(g, v2(I, -W), v2(W, W), y, SLAB, true);
-            fascia(g, v3(I, y, if k <= 4 { I } else { W }), v3(I, y, -W), SLAB);
+            gallery(g, v2(I, -W), v2(W, W + 0.01), y, SLAB, true);
+            fascia(g, v3(I, y, if k <= 4 { I } else { W + 0.02 }), v3(I, y, -W), SLAB);
             if k <= 4 {
                 gallery(g, v2(-W, I), v2(I, W), y, SLAB, true);
                 fascia(g, v3(-W, y, I), v3(I, y, I), SLAB);
@@ -938,6 +938,7 @@ pub fn build() -> World {
     let mut flames = vec![];
     b.solid("chandelier", Support::Hangs, |g| {
         g.at(hang, |g| flames = chandelier(g));
+        g.mat(Mat::Bronze, [0.62, 0.50, 0.34]);
         gothic::chain(g, v3(hang.x, SKY, hang.z), hang + Vec3::Y * 0.84, 0.0, 0.10);
     });
     b.a.lights.push(Light { pos: hang - Vec3::Y * 1.5, color: v3(1.0, 0.66, 0.34) * 34.0, radius: 30.0, shadow: true, flicker: 0.015 });

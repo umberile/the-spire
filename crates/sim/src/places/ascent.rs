@@ -74,8 +74,8 @@ pub fn shaft(w: &mut World) -> AreaBuilder {
             g.place(p.p, p.q, |g| {
                 // The jamb on the side where the wall goes on, then sill and head.
                 g.bevel(v3((s * SH).min(s * (SH - 0.14)), WOOD.0, -0.30), v3((s * SH).max(s * (SH - 0.14)), WOOD.1, 0.05), 0.03);
-                g.bevel(v3(-SH, WOOD.0 - 0.34, -0.30), v3(SH, WOOD.0, 0.12), 0.04);
-                g.bevel(v3(-SH, WOOD.1, -0.30), v3(SH, WOOD.1 + 0.34, 0.12), 0.04);
+                g.bevel(v3(-SH, WOOD.0 - 0.34, -0.30), v3(SH, WOOD.0 + 0.004, 0.12), 0.04);
+                g.bevel(v3(-SH, WOOD.1 - 0.004, -0.30), v3(SH, WOOD.1 + 0.34, 0.12), 0.04);
             });
         }
         // A thin pier where the two openings meet.
@@ -201,7 +201,7 @@ fn stonework(w: &mut World, b: &mut AreaBuilder) {
             g.mat(Mat::Carved, trim);
             g.place(p.p, p.q, |g| {
                 gothic::archivolt(g, hole(y), 0.0, 0.30, 0.08, 20);
-                g.bevel(v3(-1.65, y - 0.22, -0.3), v3(1.65, y, 0.085), 0.03);
+                g.bevel(v3(-1.65, y - 0.22, -0.3), v3(1.65, y + 0.004, 0.085), 0.03);
             });
         }
         // Blind windows up the other two walls.
@@ -461,7 +461,7 @@ fn hall(w: &mut World, b: &mut AreaBuilder) {
         }
         for k in 0..=16 {
             let z = -step * k as f32;
-            g.bevel(v3(-SH, high - 0.14, z - 0.11), v3(SH, high + 0.02, z + 0.11), 0.035);
+            g.bevel(v3(-SH - 0.01, high - 0.14, z - 0.11), v3(SH + 0.01, high + 0.02, z + 0.11), 0.035);
         }
         for i in 0..16 {
             g.place(v3(0.0, high, at_door(i) - 0.2), Quat::from_rotation_x(PI), |g| {

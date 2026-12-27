@@ -175,20 +175,20 @@ pub fn build() -> World {
         let (x0, x1, z0, z1) = (LHI.x + T - 0.001, LHI.x + 0.95, lz - BUNK.w * 0.5, lz + BUNK.w * 0.5);
         let (y0, y1) = (LOW + BUNK.sill, LOW + BUNK.spring);
         g.mat(Mat::Wood, [0.60, 0.52, 0.40]);
-        g.boxy(v3(x0, y0 - 0.08, z0), v3(x1, y0, z1));
-        g.boxy(v3(x0, y1, z0), v3(x1, y1 + 0.08, z1));
+        g.boxy(v3(x0, y0 - 0.08, z0), v3(x1, y0 - 0.002, z1));
+        g.boxy(v3(x0, y1 + 0.002, z0), v3(x1, y1 + 0.08, z1));
         g.boxy(v3(x1, y0 - 0.08, z0 - 0.08), v3(x1 + 0.08, y1 + 0.08, z1 + 0.08));
-        g.boxy(v3(x0, y0 - 0.08, z0 - 0.08), v3(x1, y1 + 0.08, z0));
-        g.boxy(v3(x0, y0 - 0.08, z1), v3(x1, y1 + 0.08, z1 + 0.08));
+        g.boxy(v3(x0, y0 - 0.08, z0 - 0.08), v3(x1, y1 + 0.08, z0 - 0.002));
+        g.boxy(v3(x0, y0 - 0.08, z1 + 0.002), v3(x1, y1 + 0.08, z1 + 0.08));
     })
     .solid = true;
     b.solid("service dado", Support::Fixed, |g| {
         for (at, runs) in [
             (Iso::yaw(v3(0.0, 0.0, ULO.z), 0.0), vec![(-2.3, -0.5), (0.5, 2.3)]),
             (Iso::yaw(v3(UHI.x, 0.0, 0.0), -FRAC_PI_2), vec![(ULO.z, UHI.z)]),
-            (Iso::yaw(v3(0.0, 0.0, UHI.z), PI), vec![(-2.3, -HALF), (HALF, 2.3)]),
+            (Iso::yaw(v3(0.0, 0.0, UHI.z), PI), vec![(-2.3, -HALF - 0.004), (HALF + 0.004, 2.3)]),
             (Iso::yaw(v3(ULO.x, 0.0, 0.0), FRAC_PI_2), vec![(-UHI.z, -ULO.z)]),
-            (Iso::yaw(v3(0.0, LOW, LLO.z), 0.0), vec![(LLO.x, -HALF), (HALF, LHI.x)]),
+            (Iso::yaw(v3(0.0, LOW, LLO.z), 0.0), vec![(LLO.x, -HALF - 0.004), (HALF + 0.004, LHI.x)]),
             (Iso::yaw(v3(0.0, LOW, LHI.z), PI), vec![(-LHI.x, -0.61), (0.61, -LLO.x)]),
             (Iso::yaw(v3(LLO.x, LOW, 0.0), FRAC_PI_2), vec![(-LHI.z, -LLO.z)]),
         ] {
@@ -207,11 +207,11 @@ pub fn build() -> World {
         // A step down out of the wall has to have an edge to it.
         g.mat(Mat::Wood, [0.50, 0.40, 0.29]);
         for s in [-1.0f32, 1.0] {
-            g.bevel(v3((s * 0.5).min(s * 0.58), 0.0, 0.0), v3((s * 0.5).max(s * 0.58), 2.18, T + 0.022), 0.006);
-            g.bevel(v3((s * HALF).min(s * (HALF + 0.08)), 0.0, UHI.z - 0.022), v3((s * HALF).max(s * (HALF + 0.08)), HEAD, TOP), 0.006);
+            g.bevel(v3((s * 0.496).min(s * 0.58), 0.0, 0.0), v3((s * 0.496).max(s * 0.58), 2.18, T + 0.022), 0.006);
+            g.bevel(v3((s * (HALF - 0.004)).min(s * (HALF + 0.08)), 0.0, UHI.z - 0.022), v3((s * (HALF - 0.004)).max(s * (HALF + 0.08)), HEAD, TOP), 0.006);
         }
-        g.bevel(v3(-0.58, 2.18, 0.0), v3(0.58, 2.26, T + 0.022), 0.006);
-        g.bevel(v3(-HALF - 0.08, HEAD, UHI.z - 0.022), v3(HALF + 0.08, HEAD + 0.08, TOP), 0.006);
+        g.bevel(v3(-0.58, 2.176, 0.0), v3(0.58, 2.26, T + 0.022), 0.006);
+        g.bevel(v3(-HALF - 0.08, HEAD - 0.004, UHI.z - 0.022), v3(HALF + 0.08, HEAD + 0.08, TOP), 0.006);
     });
     b.solid("service floors", Support::Shell, |g| {
         let tint = [0.62, 0.52, 0.40];
@@ -385,9 +385,9 @@ pub fn build() -> World {
         g.mat(LINEN, shade(WHITE, 0.86));
         g.bevel(v3(-0.08, 0.0, -z), v3(x, 0.13, z), 0.035);
         g.mat(Mat::Cloth, [0.36, 0.37, 0.40]);
-        g.bevel(v3(-0.092, 0.05, -z + 0.52), v3(x - 0.01, 0.150, z - 0.02), 0.035);
+        g.bevel(v3(-0.092, 0.05, -z + 0.52), v3(x - 0.01, 0.150, z - 0.012), 0.035);
         g.mat(LINEN, WHITE);
-        g.bevel(v3(-0.094, 0.10, -z + 0.46), v3(x - 0.005, 0.158, -z + 0.64), 0.020);
+        g.bevel(v3(-0.096, 0.10, -z + 0.46), v3(x - 0.003, 0.160, -z + 0.645), 0.018);
         g.place(v3(0.36, 0.20, -z + 0.23), Quat::from_rotation_z(0.03), |g| pillow(g, v3(0.33, 0.075, 0.19), 12));
         // A shelf over the foot of it: a mug, a comb, a candle end.
         g.mat(Mat::Wood, [0.55, 0.45, 0.33]);

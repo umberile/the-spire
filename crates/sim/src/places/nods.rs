@@ -600,7 +600,7 @@ pub fn seclusion(b: &mut AreaBuilder, wall: Iso, o: Hole) {
         let mut row = 0;
         while y + h < o.top() - 0.06 {
             let w = half(y + h);
-            g.boxy(v3(o.x - w, y, -0.02), v3(o.x + w, y + h, 0.016));
+            g.boxy(v3(o.x - w - 0.004, y, -0.02), v3(o.x + w + 0.004, y + h, 0.016));
             y += h;
         }
         y = o.sill;

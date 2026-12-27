@@ -1,6 +1,6 @@
 //! The mistakes from last time, looked for by machine in every place.
 use spire_sim::bvh::{Bvh, Tri};
-use spire_sim::geo::v3;
+use spire_sim::geo::{v3, Mat};
 use spire_sim::glam::{Vec2, Vec3};
 use spire_sim::level::{Area, Drive, Iso, Motion, Support, Verb};
 use spire_sim::places::{self, approach};
@@ -358,6 +358,144 @@ fn nothing_that_moves_has_a_crawling_surface() {
     bad.sort();
     bad.dedup();
     report("things whose surface would crawl", bad);
+}
+
+/// Two different surfaces in one plane flicker through each other as you walk.
+#[test]
+fn no_two_surfaces_share_a_plane() {
+    struct Face {
+        t: [Vec3; 3],
+        n: Vec3,
+        look: (u32, [u8; 3]),
+        piece: usize,
+    }
+    /// The part of one triangle that lies over another, in their plane.
+    fn over(a: &Face, b: &Face) -> Vec<Vec3> {
+        let mut poly = a.t.to_vec();
+        for k in 0..3 {
+            let (p, q) = (b.t[k], b.t[(k + 1) % 3]);
+            let inward = b.n.cross(q - p);
+            let side = |v: Vec3| (v - p).dot(inward);
+            let mut next = vec![];
+            for i in 0..poly.len() {
+                let (u, v) = (poly[i], poly[(i + 1) % poly.len()]);
+                let (su, sv) = (side(u), side(v));
+                if su >= 0.0 {
+                    next.push(u);
+                }
+                if (su >= 0.0) != (sv >= 0.0) {
+                    next.push(u + (v - u) * (su / (su - sv)));
+                }
+            }
+            poly = next;
+            if poly.len() < 3 {
+                return vec![];
+            }
+        }
+        poly
+    }
+    // The same stuff, a shade apart: nobody would see it.
+    let alike = |a: &Face, b: &Face| a.look.0 == b.look.0 && a.look.1.iter().zip(b.look.1).map(|(p, q)| p.abs_diff(q) as u32).sum::<u32>() < 20;
+    let mut bad = vec![];
+    // Every place, and then everything that moves or can be carried, by itself.
+    let mut looked: Vec<(String, &spire_sim::geo::Mesh, Vec<(&str, u32, u32)>)> = vec![];
+    for (w, a) in areas() {
+        let pieces = a.pieces.iter().filter(|q| !q.unseen && !q.far).map(|q| (&q.name[..], q.first, q.count)).collect();
+        looked.push((format!("{}/{}", w.name, a.name), &a.mesh, pieces));
+    }
+    for w in worlds() {
+        let mut done = std::collections::HashSet::new();
+        for (id, m) in w.bodies.iter().map(|b| (&b.id[..], b.mesh)).chain(w.parts.iter().map(|p| (&p.id[..], p.mesh))) {
+            if done.insert(m) {
+                looked.push((format!("{}: the thing", w.name), &w.meshes[m], vec![(id, 0, w.meshes[m].idx.len() as u32)]));
+            }
+        }
+    }
+    for (place, mesh, pieces) in looked {
+        let (mut faces, mut all) = (vec![], vec![]);
+        for (k, q) in pieces.iter().enumerate() {
+            for t in mesh.idx[q.1 as usize..(q.1 + q.2) as usize].chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| &mesh.verts[i as usize]);
+                let t = [v[0].p(), v[1].p(), v[2].p()];
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                all.extend(Tri::new(t[0], t[1], t[2], 0, 0, false));
+                if n.length() > 4e-4 {
+                    faces.push(Face { t, n: n.normalize(), look: (v[0].mat & 0xff, [v[0].color[0], v[0].color[1], v[0].color[2]]), piece: k });
+                }
+            }
+        }
+        // Faces that could share a plane fall in the same or the next drawer.
+        let key = |f: &Face| (f.t[0].dot(f.n) * 500.0).floor() as i32;
+        let mut drawers: HashMap<([i32; 3], i32), Vec<usize>> = HashMap::new();
+        for (i, f) in faces.iter().enumerate() {
+            drawers.entry(((f.n * 50.0).round().as_ivec3().to_array(), key(f))).or_default().push(i);
+        }
+        let seen = Bvh::build(all);
+        let mut told: HashMap<(usize, usize), f32> = HashMap::new();
+        let mut at: HashMap<(usize, usize), (f32, Vec3, usize, usize)> = HashMap::new();
+        for ((n, d), list) in &drawers {
+            let mut near: Vec<usize> = list.clone();
+            near.extend(drawers.get(&(*n, d + 1)).into_iter().flatten());
+            let lo = |i: usize| faces[i].t[0].min(faces[i].t[1]).min(faces[i].t[2]);
+            let hi = |i: usize| faces[i].t[0].max(faces[i].t[1]).max(faces[i].t[2]);
+            near.sort_by(|i, j| lo(*i).x.total_cmp(&lo(*j).x));
+            let first: std::collections::HashSet<usize> = list.iter().copied().collect();
+            for (o, &i) in near.iter().enumerate() {
+                for &j in near[o + 1..].iter().take_while(|j| lo(**j).x < hi(i).x + 0.001) {
+                    if !(first.contains(&i) || first.contains(&j)) || alike(&faces[i], &faces[j]) || faces[i].n.dot(faces[j].n) < 0.9999 {
+                        continue;
+                    }
+                    if (lo(i).max(lo(j)) - hi(i).min(hi(j))).max_element() > 0.0 || faces[j].t.iter().any(|v| (*v - faces[i].t[0]).dot(faces[i].n).abs() > 0.0004) {
+                        continue;
+                    }
+                    let poly = over(&faces[i], &faces[j]);
+                    let size: f32 = (1..poly.len().max(2) - 1).map(|k| (poly[k] - poly[0]).cross(poly[k + 1] - poly[0]).length() * 0.5).sum();
+                    if size < 0.0004 {
+                        continue;
+                    }
+                    // Only where there is air in front of it: looking out from it,
+                    // whatever is seen first has to be seen from its right side.
+                    let m = poly.iter().sum::<Vec3>() / poly.len() as f32;
+                    let n = faces[i].n;
+                    // Inside something solid, more is left behind on the way up than met.
+                    let from = m + n * 0.002;
+                    let mut inside = 0;
+                    seen.overlap(from - v3(0.001, 0.0, 0.001), from + v3(0.02, 500.0, 0.02), |t| {
+                        let d = v3(0.00003, 1.0, 0.00002).normalize();
+                        if t.ray(from, d, 500.0, true).is_some() {
+                            inside += (t.b - t.a).cross(t.c - t.a).dot(d).signum() as i32;
+                        }
+                    });
+                    if inside > 0 {
+                        continue;
+                    }
+                    let (u, v) = n.any_orthonormal_pair();
+                    let open = [Vec3::ZERO, u, -u, v, -v].into_iter().filter(|s| {
+                        let d = (n + *s * 0.9).normalize();
+                        let first = |back: bool| seen.ray_if(m + n * 0.002, d, 60.0, true, |t, _| ((t.b - t.a).cross(t.c - t.a).dot(d) > 0.0) == back).map_or(60.0, |h| h.0);
+                        let (front, back) = (first(false), first(true));
+                        front > 0.03 && front < 60.0 && front + 0.001 < back
+                    }).count();
+                    if open >= 3 {
+                        let (i, j) = if faces[i].piece <= faces[j].piece { (i, j) } else { (j, i) };
+                        let k = (faces[i].piece, faces[j].piece);
+                        *told.entry(k).or_default() += size;
+                        let worst = at.entry(k).or_insert((0.0, m, i, j));
+                        if size > worst.0 {
+                            *worst = (size, m, i, j);
+                        }
+                    }
+                }
+            }
+        }
+        for (k, size) in told.into_iter().filter(|t| t.1 > 0.0020) {
+            let (_, m, i, j) = at[&k];
+            let look = |i: usize| format!("{:?} {:?}", Mat::from_u32(faces[i].look.0), faces[i].look.1);
+            bad.push(format!("{place}: {:.0} square cm of \"{}\" ({}) and \"{}\" ({}), worst at {m:.2} facing {:.1}", size * 1e4, pieces[k.0].0, look(i), pieces[k.1].0, look(j), faces[i].n));
+        }
+    }
+    bad.sort();
+    report("places where two surfaces share a plane", bad);
 }
 
 /// Things that can be picked up stay where they were put until someone does.

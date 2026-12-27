@@ -109,7 +109,7 @@ fn shell(b: &mut AreaBuilder) {
                 gothic::archivolt(g, o, 0.0, 0.26, 0.14, 22);
                 g.at(v3(o.x, 0.0, -0.5), |g| gothic::tracery(g, Hole { x: 0.0, ..o }, 1, 0.11, 0.2, trim));
                 g.mat(Mat::Carved, trim);
-                g.bevel(v3(o.x - 1.1, o.sill - 0.16, -0.1), v3(o.x + 1.1, o.sill, 0.16), 0.03);
+                g.bevel(v3(o.x - 1.1, o.sill - 0.16, -0.1), v3(o.x + 1.1, o.sill + 0.004, 0.16), 0.03);
             }
         });
         g.turn(PI, |g| {

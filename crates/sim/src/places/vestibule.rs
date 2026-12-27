@@ -363,7 +363,7 @@ fn nave(w: &mut World) -> AreaBuilder {
                 }
                 g.mat(Mat::Carved, trim);
                 for y in [9.45f32, 12.30] {
-                    g.sweep(&[v2(0.0, -0.10), v2(0.14, -0.04), v2(0.20, 0.03), v2(0.20, 0.10), v2(0.0, 0.16)].map(|p| v2(-p.x, p.y)).into_iter().rev().collect::<Vec<_>>(), &[v3(x0, y, T), v3(x1, y, T)], Vec3::Y, false, true);
+                    g.sweep(&[v2(0.0, -0.10), v2(0.14, -0.04), v2(0.20, 0.03), v2(0.20, 0.10), v2(0.0, 0.16)].map(|p| v2(-p.x, p.y)).into_iter().rev().collect::<Vec<_>>(), &[v3(x1, y, T), v3(x0, y, T)], Vec3::Y, false, true);
                 }
                 g.mat(Mat::Frieze, trim);
                 g.frieze(v3(x0, 9.02, T + 0.012), v3(x1, 9.02, T + 0.012), Vec3::Y, 0.36, 1);

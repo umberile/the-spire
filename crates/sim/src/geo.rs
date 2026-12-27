@@ -615,13 +615,12 @@ impl Geo {
         }
         if caps && !closed {
             for (r, flip) in [(&rings[0], false), (&rings[n - 1], true)] {
-                let c = r.iter().copied().sum::<Vec3>() / m as f32;
-                for k in 0..m {
-                    let (p, q) = (r[k], r[(k + 1) % m]);
+                let i = if flip { n - 1 } else { 0 };
+                for [a, b, c] in ears(&(0..m).map(|k| section(i, k)).collect::<Vec<_>>()) {
                     if flip {
-                        self.tri(c, q, p);
+                        self.tri(r[a], r[c], r[b]);
                     } else {
-                        self.tri(c, p, q);
+                        self.tri(r[a], r[b], r[c]);
                     }
                 }
             }
@@ -754,9 +753,45 @@ impl Geo {
     }
 }
 
+/// Fill an outline that may be hollow in places, corner by corner. The
+/// triangles go round the same way as the outline.
+pub fn ears(p: &[Vec2]) -> Vec<[usize; 3]> {
+    let turn = |a: usize, b: usize, c: usize| (p[b] - p[a]).perp_dot(p[c] - p[b]);
+    let way = (0..p.len()).map(|k| p[k].perp_dot(p[(k + 1) % p.len()])).sum::<f32>().signum();
+    let mut left: Vec<usize> = (0..p.len()).collect();
+    let mut out = vec![];
+    while left.len() > 3 {
+        let n = left.len();
+        let ear = (0..n).find(|&k| {
+            let (a, b, c) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n]);
+            turn(a, b, c) * way > 0.0
+                && left.iter().filter(|q| ![a, b, c].contains(q)).all(|&q| {
+                    [(a, b), (b, c), (c, a)].into_iter().any(|(s, t)| (p[t] - p[s]).perp_dot(p[q] - p[s]) * way < 0.0)
+                })
+        });
+        // Points in a line make no ear; any of them can go.
+        let k = ear.unwrap_or_else(|| {
+            (0..n).min_by(|&i, &j| {
+                let bend = |k: usize| turn(left[(k + n - 1) % n], left[k], left[(k + 1) % n]).abs();
+                bend(i).total_cmp(&bend(j))
+            }).unwrap_or(0)
+        });
+        if ear.is_some() {
+            out.push([left[(k + n - 1) % n], left[k], left[(k + 1) % n]]);
+        }
+        left.remove(k);
+    }
+    if let [a, b, c] = left[..] {
+        out.push([a, b, c]);
+    }
+    out
+}
+
 /// A square-edged moulding section `w` wide and `d` proud, for `arch_trim`.
 pub fn trim_section(inner: f32, w: f32, d: f32) -> Vec<Vec2> {
     // x is away from the opening's centre on the way up; y is out of the wall.
+    // A hair inside the opening, or it would share a plane with the cut stone.
+    let inner = inner - 0.003;
     vec![v2(-inner - w, -0.02), v2(-inner, -0.02), v2(-inner, d * 0.7), v2(-inner - w * 0.35, d), v2(-inner - w, d)]
 }
 

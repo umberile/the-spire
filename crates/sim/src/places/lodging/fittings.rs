@@ -635,7 +635,9 @@ pub fn rose(g: &mut Geo, r: f32) {
         let a = TAU * k as f32 / 16.0;
         let (long, wide) = if k % 4 == 0 { (0.86, 0.105) } else if k % 2 == 0 { (0.62, 0.080) } else { (0.40, 0.045) };
         let d = |a: f32, l: f32| v3(a.sin() * l * r, a.cos() * l * r, z + 0.0012 * (k % 4 == 0) as i32 as f32 + 0.0006 * (k % 2 == 0) as i32 as f32);
-        let (tip, s, t) = (d(a, long), d(a - FRAC_PI_2 * 0.5, wide * 1.4), d(a + FRAC_PI_2 * 0.5, wide * 1.4));
+        // The small points are narrower, so that no two of a height overlap.
+        let half = if k % 2 == 0 { FRAC_PI_2 * 0.5 } else { FRAC_PI_2 * 0.25 };
+        let (tip, s, t) = (d(a, long), d(a - half, wide * 1.4), d(a + half, wide * 1.4));
         let c = d(a, 0.0);
         g.mat(Mat::Gilt, props::BRASS);
         g.tri(c, tip, s);

@@ -82,7 +82,7 @@ pub fn tier(g: &mut Geo, t: &Tier, i: usize, skip: bool) {
     g.mat(Mat::Carved, times(STONE, 0.95));
     let (ra, rb) = (t.r * 0.985, t.r + out);
     let lip = if detail == 2 { h * 0.010 } else { 1.8 };
-    g.at(v3(0.0, t.y1 - lip, 0.0), |g| g.prism(&ngon(t.bays, rb, ph), 0.0, lip));
+    g.at(v3(0.0, t.y1 - lip, 0.0), |g| g.prism(&ngon(t.bays, rb, ph), 0.0, lip + 0.03));
     g.open = 0.55;
     g.at(v3(0.0, t.y1 - lip - out * 0.9, 0.0), |g| g.taper(&ngon(t.bays, ra, ph), 0.0, out * 0.9, rb / ra, v2(0.0, 0.0)));
     g.open = 1.0;

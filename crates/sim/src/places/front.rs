@@ -123,7 +123,7 @@ pub fn doors(g: &mut Geo, half: f32, top: f32, back: bool, stone: [f32; 3]) {
     g.split = 1e9;
     // Tympanum over the leaves.
     g.mat(Mat::Carved, stone.map(|c| c * 0.92));
-    g.at(v3(0.0, 0.0, -3.45), |g| g.wall_top(-6.5, 6.5, LEAF_H + 0.02, 3.1, &[], &|x| arch_y(&GREAT, x) + 0.02, 18));
+    g.at(v3(0.0, 0.0, -3.44), |g| g.wall_top(-6.5, 6.5, LEAF_H + 0.02, 3.08, &[], &|x| arch_y(&GREAT, x) + 0.02, 18));
     g.quad(v3(-6.5, LEAF_H + 0.02, -5.0), v3(6.5, LEAF_H + 0.02, -5.0), v3(6.5, LEAF_H + 0.02, -1.9), v3(-6.5, LEAF_H + 0.02, -1.9));
     for s in [-1.0f32, 1.0] {
         g.place(v3(s * 6.5, 0.0, ZD), Quat::from_rotation_y(-s * AJAR), |g| {

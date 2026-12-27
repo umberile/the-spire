@@ -277,7 +277,7 @@ pub fn build() -> World {
         g.place(at.p, at.q, |g| {
             g.mat(Mat::Panel, shade(OAK, 0.30));
             for s in [-1.0f32, 1.0] {
-                let (a, c) = (GAP + s * 0.5, GAP + s * 0.60);
+                let (a, c) = (GAP + s * 0.496, GAP + s * 0.60);
                 g.boxy(v3(a.min(c), 0.0, -t), v3(a.max(c), 2.28, 0.0));
             }
             g.boxy(v3(GAP - 0.60, 2.18, -t), v3(GAP + 0.60, 2.28, 0.0));
@@ -301,12 +301,12 @@ pub fn build() -> World {
         g.mat(SMOOTH, [0.46, 0.39, 0.30]);
         for x in [1.0f32, 4.0, 7.0, 10.0, 13.0, 16.0] {
             for z in [0.0, BACK] {
-                g.bevel(v3(x + 1.5 - 0.09, HIGH - 0.09, z - H), v3(x + 1.5 + 0.09, HIGH + 0.02, z + H), 0.028);
+                g.bevel(v3(x + 1.5 - 0.09, HIGH - 0.09, z - H - 0.01), v3(x + 1.5 + 0.09, HIGH + 0.02, z + H + 0.01), 0.028);
             }
         }
         for k in 0..6 {
             let z = 2.25 + 3.0 * k as f32;
-            g.bevel(v3(i, HIGH - 0.09, z - 0.09), v3(o, HIGH + 0.02, z + 0.09), 0.028);
+            g.bevel(v3(i - 0.01, HIGH - 0.09, z - 0.09), v3(o + 0.01, HIGH + 0.02, z + 0.09), 0.028);
         }
     });
 

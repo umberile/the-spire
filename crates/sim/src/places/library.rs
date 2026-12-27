@@ -186,12 +186,12 @@ fn shell(b: &mut AreaBuilder) {
                     gothic::archivolt(g, o, 0.0, 0.36, 0.16, 26);
                     g.at(v3(o.x, 0.0, -0.5), |g| gothic::tracery(g, Hole { x: 0.0, ..o }, 2, 0.12, 0.24, trim));
                     g.mat(Mat::Carved, trim);
-                    g.bevel(v3(o.x - 1.9, o.sill - 0.18, -0.10), v3(o.x + 1.9, o.sill, 0.18), 0.03);
+                    g.bevel(v3(o.x - 1.9, o.sill - 0.18, -0.10), v3(o.x + 1.9, o.sill + 0.004, 0.18), 0.03);
                 }
                 let (x0, x1) = if s > 0.0 { (-LONG, 0.0) } else { (0.0, LONG) };
                 g.mat(Mat::Carved, trim);
                 let sec: Vec<Vec2> = [v2(0.0, -0.16), v2(-0.10, -0.10), v2(-0.22, 0.0), v2(-0.26, 0.10), v2(-0.26, 0.16), v2(0.0, 0.20)].into_iter().rev().collect();
-                g.sweep(&sec, &[v3(x0, SPRING, 0.0), v3(x1, SPRING, 0.0)], Vec3::Y, false, true);
+                g.sweep(&sec, &[v3(x1, SPRING, 0.0), v3(x0, SPRING, 0.0)], Vec3::Y, false, true);
             });
         }
         // Round the doors.

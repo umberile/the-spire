@@ -306,7 +306,7 @@ fn the_front(s: &mut Site) {
             });
         });
     }
-    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 32.0, 62.0, false, STONE)));
+    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 32.0, 61.95, false, STONE)));
     b.solid("porch", Support::Rests, |g| g.at(sill, |g| front::porch(g, STONE)));
     // Walls either side, running into the rock.
     for x in [-1.0f32, 1.0] {
@@ -340,7 +340,7 @@ fn the_front(s: &mut Site) {
         g.mat(Mat::Ashlar, STONE);
         g.at(mid, |g| tower::tier(g, &ts[0], 0, true));
         // What it all stands on, out of sight.
-        g.boxy(v3(-118.0, PAD - 24.0, mid.z - 118.0), v3(118.0, DOOR_Y, -5.5));
+        g.boxy(v3(-118.0, PAD - 24.0, mid.z - 118.0), v3(118.0, DOOR_Y - 0.03, -5.5));
     });
     let far = b.ghost("the spire", Support::Floats, |g| {
         g.at(mid, |g| {
@@ -758,7 +758,7 @@ fn chapel(s: &mut Site, w: &mut World) {
     b.solid("chapel floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
         g.split = 3.0;
         g.mat(Mat::Tile, [0.52, 0.48, 0.44]);
-        g.boxy(v3(-hx - t, -1.2, -hz - 4.6), v3(hx + t, 0.06, hz + 0.9));
+        g.boxy(v3(-hx - t + 0.02, -1.2, -hz - 4.6), v3(hx + t - 0.02, 0.06, hz + 0.88));
         g.split = 1e9;
         g.mat(Mat::Carved, tint);
         g.boxy(v3(-hx, 0.0, -hz), v3(1.9, 0.22, -5.0));
@@ -836,7 +836,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         g.mat(Mat::Slate, [0.30, 0.31, 0.33]);
         g.place(v3(0.0, h, 0.0), Quat::IDENTITY, |g| {
             g.boxy(v3(x0 - 0.6, 0.0, z0 - 0.6), v3(x1 + 0.6, 0.22, z1 + 0.05));
-            g.boxy(v3(x0 - 0.3, 0.22, z0 - 0.3), v3(x1 + 0.3, 0.42, z1 + 0.05));
+            g.boxy(v3(x0 - 0.28, 0.22, z0 - 0.3), v3(x1 + 0.3, 0.42, z1 + 0.05));
         });
         g.mat(Mat::Wood, wood);
         for k in 0..3 {
@@ -990,7 +990,7 @@ fn camps(s: &mut Site, w: &mut World) {
         g.mat(Mat::Cloth, [0.085, 0.095, 0.150]);
         g.boxy(v3(-0.68, 2.0, 0.055), v3(0.68, 4.35, 0.075));
         g.mat(Mat::Cloth, [0.52, 0.42, 0.20]);
-        g.boxy(v3(-0.68, 2.0, 0.050), v3(0.68, 2.10, 0.085));
+        g.boxy(v3(-0.685, 1.995, 0.050), v3(0.685, 2.10, 0.085));
         g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.70)), |g| emblem::emblem(g, 0.005)));
     });
     let _ = ban;

@@ -172,7 +172,7 @@ fn shell(b: &mut AreaBuilder) {
                     2 => gothic::archivolt(g, CELL, 0.0, 0.30, 0.15, 20),
                     4 | 10 => {
                         gothic::archivolt(g, LEDGE, 0.0, 0.32, 0.16, 20);
-                        g.bevel(v3(-1.55, LEDGE.sill - 0.22, -0.1), v3(1.55, LEDGE.sill, 0.22), 0.05);
+                        g.bevel(v3(-1.55, LEDGE.sill - 0.22, -0.1), v3(1.55, LEDGE.sill + 0.004, 0.22), 0.05);
                         for x in [-1.1f32, 1.1] {
                             g.bevel(v3(x - 0.14, LEDGE.sill - 0.62, -0.1), v3(x + 0.14, LEDGE.sill - 0.20, 0.16), 0.05);
                         }
@@ -184,7 +184,7 @@ fn shell(b: &mut AreaBuilder) {
                             g.mat(Mat::Carved, trim);
                             gothic::archivolt(g, o, 0.0, 0.17, 0.12, 18);
                         }
-                        g.bevel(v3(-2.1, 0.44, -0.1), v3(2.1, 0.62, 0.12), 0.03);
+                        g.bevel(v3(-2.1, 0.44, -0.1), v3(2.1, 0.624, 0.12), 0.03);
                     }
                 }
                 if matches!(k, 2..=4 | 8..=10) {
@@ -192,7 +192,7 @@ fn shell(b: &mut AreaBuilder) {
                     gothic::archivolt(g, LIGHT, 0.0, 0.24, 0.12, 20);
                     g.at(v3(0.0, 0.0, -0.5), |g| gothic::tracery(g, LIGHT, 2, 0.09, 0.18, trim));
                     g.mat(Mat::Carved, trim);
-                    g.bevel(v3(-1.05, LIGHT.sill - 0.16, -0.1), v3(1.05, LIGHT.sill, 0.14), 0.03);
+                    g.bevel(v3(-1.05, LIGHT.sill - 0.16, -0.1), v3(1.05, LIGHT.sill + 0.004, 0.14), 0.03);
                 }
             }));
         }

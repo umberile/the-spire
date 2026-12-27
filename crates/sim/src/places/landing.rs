@@ -460,7 +460,7 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         papered(g, -half, half, high, &[(-0.61, 0.61)]);
         // Its edges and back: studs, laths, and plaster squeezed between them.
         g.mat(Mat::Plaster, [0.66, 0.63, 0.57]);
-        g.boxy(v3(-half + 0.01, 2.10, -0.13), v3(half - 0.01, high, 0.001));
+        g.boxy(v3(-half + 0.01, 2.105, -0.13), v3(half - 0.01, high, 0.001));
         for s in [-1.0f32, 1.0] {
             g.boxy(v3((s * 0.50).min(s * (half - 0.01)), 0.0, -0.13), v3((s * 0.50).max(s * (half - 0.01)), 2.14, 0.001));
         }

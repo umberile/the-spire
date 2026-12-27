@@ -46,8 +46,8 @@ fn wardrobe(g: &mut Geo) {
         g.bevel(v3((s * w).min(s * (w - 0.035)), 0.14, -d), v3((s * w).max(s * (w - 0.035)), h + 0.02, d), 0.006);
     }
     g.mat(Mat::Panel, shade(c, 0.6));
-    g.boxy(v3(-w, 0.14, -d), v3(w, h + 0.02, -d + 0.02));
-    g.boxy(v3(-w, 0.14, -d), v3(w, 0.17, d - 0.02));
+    g.boxy(v3(-w + 0.01, 0.14, -d + 0.003), v3(w - 0.01, h + 0.01, -d + 0.02));
+    g.boxy(v3(-w + 0.01, 0.14, -d + 0.003), v3(w - 0.01, 0.17, d - 0.02));
     // One door shut, one standing open.
     let door = |g: &mut Geo| {
         g.mat(Mat::Panel, shade(c, 1.12));
@@ -291,10 +291,10 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
             let (x, y0, y1) = (WINDOW.w * 0.5, WINDOW.sill, WINDOW.spring);
             g.mat(CREAM.0, shade(CREAM.1, 1.04));
             for s in [-1.0f32, 1.0] {
-                g.bevel(v3((s * (x - 0.03)).min(s * (x + 0.10)), y0 - 0.04, -0.15), v3((s * (x - 0.03)).max(s * (x + 0.10)), y1 + 0.06, 0.035), 0.010);
+                g.bevel(v3((s * (x - 0.03)).min(s * (x + 0.10)), y0 - 0.04, -0.146), v3((s * (x - 0.03)).max(s * (x + 0.10)), y1 + 0.06, 0.035), 0.010);
             }
-            g.bevel(v3(-x - 0.10, y1 - 0.03, -0.15), v3(x + 0.10, y1 + 0.10, 0.040), 0.010);
-            g.bevel(v3(-x - 0.15, y0 - 0.06, -0.15), v3(x + 0.15, y0 + 0.01, 0.13), 0.014);
+            g.bevel(v3(-x - 0.10, y1 - 0.03, -0.146), v3(x + 0.10, y1 + 0.10, 0.040), 0.010);
+            g.bevel(v3(-x - 0.15, y0 - 0.06, -0.146), v3(x + 0.15, y0 + 0.01, 0.13), 0.014);
             // Sashes: two lights over two.
             let mid = (y0 + y1) * 0.5;
             for (a, b, z) in [(y0, mid + 0.02, -0.055f32), (mid - 0.02, y1, -0.10)] {
