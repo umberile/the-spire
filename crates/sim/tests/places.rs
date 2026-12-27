@@ -1,12 +1,12 @@
 //! The mistakes from last time, looked for by machine in every place.
 use spire_sim::bvh::{Bvh, Tri};
 use spire_sim::geo::{v3, Mat};
-use spire_sim::glam::{Vec2, Vec3};
-use spire_sim::level::{Area, Drive, Iso, Motion, Support, Verb};
+use spire_sim::glam::{Quat, Vec2, Vec3};
+use spire_sim::level::{Area, Drive, Interact, Iso, Motion, Support, Verb};
 use spire_sim::places::{self, approach};
 use spire_sim::player::Input;
 use spire_sim::rng::Rng;
-use spire_sim::sim::Sim;
+use spire_sim::sim::{Focus, Sim};
 use spire_sim::words;
 use spire_sim::world::World;
 use std::collections::{BTreeMap, HashMap};
@@ -1001,4 +1001,62 @@ fn tumble(w: &Arc<World>, area: usize, at: Vec3, seed: u64) -> Result<(), String
         }
     }
     if falls > 0 { Ok(()) } else { Err("no slate ever answered".into()) }
+}
+
+/// A shut door says what it does wherever on it you look, from anywhere in front of it.
+/// Nobody aims at the handle: a player stood at 712 and was only ever offered a look at the
+/// back of the wall, which is on the far side.
+#[test]
+fn a_door_answers_wherever_you_look_at_it() {
+    let w = &worlds()[1];
+    let mut bad = vec![];
+    let mut doors = 0;
+    for (ai, a) in w.areas.iter().enumerate() {
+        for (ti, t) in a.interacts.iter().enumerate().filter(|(_, t)| t.side != Vec3::ZERO && t.size == Interact::on_door("", "", Verb::Set(""), &Iso::ID).size) {
+            let mut sim = Sim::new(w.clone());
+            if !t.when.is_empty() {
+                sim.flags.insert(t.when.to_string());
+            }
+            // Some of these doors are upside down.
+            let wall = t.side;
+            let up = if a.bvh.ray(t.pos + wall * 0.6, Vec3::NEG_Y, 1.3, true).is_some() { Vec3::Y } else { Vec3::NEG_Y };
+            let along = up.cross(wall);
+            let (floor, _) = a.bvh.ray(t.pos + wall * 0.6, -up, 1.3, true).unwrap_or_else(|| panic!("no floor before {}", t.id));
+            doors += 1;
+            for (back, off) in [(0.8f32, 0.0f32), (1.2, 0.0), (1.2, -0.5), (1.2, 0.5), (1.6, 0.0), (1.6, 0.3)] {
+                sim.player.area = ai;
+                sim.player.frame = if up.y > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_z(std::f32::consts::PI) };
+                sim.player.pos = t.pos + wall * back + along * off - up * floor;
+                for (x, y) in [(0.0, 1.1), (-0.35, 1.1), (0.35, 1.1), (0.0, 1.55), (0.0, 0.7), (-0.3, 0.8), (0.3, 1.5)] {
+                    // The middle of the door is a hand's breadth from the middle of the words.
+                    let at = t.pos + along * x + up * (y - floor);
+                    let l = sim.player.frame.inverse() * (at - sim.player.eye()).normalize();
+                    sim.player.yaw = (-l.x).atan2(-l.z);
+                    sim.player.pitch = l.y.asin();
+                    let f = sim.find_focus().map(|f| f.0);
+                    if f != Some(Focus::Thing(ti)) {
+                        let other = match f {
+                            Some(Focus::Thing(i)) => w.areas.iter().map(|a| a.interacts.get(i).map_or("?", |t| t.id)).nth(ai).unwrap().to_string(),
+                            f => format!("{f:?}"),
+                        };
+                        bad.push(format!("{}/{} from {back} m, {off} to the side, looking {x}, {y}: {other}", a.name, t.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(doors >= 17, "only {doors} doors were tried");
+    // And the back of the wall is still there to be read, from the back.
+    let ai = w.areas.iter().position(|a| a.name == "landing").unwrap();
+    let ti = w.areas[ai].interacts.iter().position(|t| t.id == "back-of-door").unwrap();
+    let t = &w.areas[ai].interacts[ti];
+    let mut sim = Sim::new(w.clone());
+    for (side, seen) in [(1.0, true), (-1.0, false)] {
+        sim.player.area = ai;
+        sim.player.pos = t.pos + t.side * side * 1.5 - Vec3::Y * 1.4;
+        let l = (t.pos - sim.player.eye()).normalize();
+        (sim.player.yaw, sim.player.pitch) = ((-l.x).atan2(-l.z), l.y.asin());
+        assert_eq!(sim.find_focus().is_some_and(|f| f.0 == Focus::Thing(ti)), seen, "the back of the wall, from side {side}");
+    }
+    report("doors do not answer", bad);
 }

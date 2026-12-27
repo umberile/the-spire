@@ -515,11 +515,11 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         });
     });
     w.wicks.push(WickDef { part: None, id: "landing-lamp".into(), area: 4, pos: flame, body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
-    b.interact(Interact::new("seven-twelve", "Try the handle", Verb::Read("seven-twelve"), at.point(v3(0.36, 1.045, 0.0)), 0.24, 2.0).until("room-ready"));
+    b.interact(Interact::on_door("seven-twelve", "Try the handle", Verb::Read("seven-twelve"), &at).until("room-ready"));
     w.rules.push(Rule { flag: "room-ready", when: vec![When::Read("seven-twelve")], text: "The steps go round the bed once more, and stop. Somebody says \"There.\" The card has been turned over.", keeps: true });
-    b.interact(Interact::new("open-712", "Open the door", Verb::Set("door-712"), at.point(v3(0.36, 1.045, 0.0)), 0.24, 2.0).after("room-ready").until("door-712"));
+    b.interact(Interact::on_door("open-712", "Open the door", Verb::Set("door-712"), &at).after("room-ready").until("door-712"));
     w.rules.push(Rule { flag: "came-in", when: vec![When::Flag("door-712")], text: "There is nobody in there. The bed has been turned down, and the soup is hot.", keeps: true });
-    b.interact(Interact::new("back-of-door", "Look at the back of it", Verb::Listen(&["Lath and plaster. Low down there is a line of pencil, in a hand you have read before: \"I looked round here first too. O.\""]), at.point(v3(0.0, 1.4, -0.24)), 0.7, 2.6));
+    b.interact(Interact::new("back-of-door", "Look at the back of it", Verb::Listen(&["Lath and plaster. Low down there is a line of pencil, in a hand you have read before: \"I looked round here first too. O.\""]), at.point(v3(0.0, 1.4, -0.24)), 0.7, 2.6).facing(at.dir(Vec3::NEG_Z)));
     b.interact(Interact::new("slippers", "Look at the slippers", Verb::Listen(&["Set side by side, heels to the wall, so that you could step straight into them. They are your size."]), at.point(v3(0.58, 0.08, 0.42)), 0.20, 2.3));
 
     // A table with a card on it, a chair, and a pot with something alive in it.

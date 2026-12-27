@@ -288,6 +288,7 @@ struct Pipes {
     leaf_clip: RenderPipeline,
     sky: RenderPipeline,
     open: RenderPipeline,
+    brink: RenderPipeline,
     wipe: RenderPipeline,
     close: RenderPipeline,
     fx: RenderPipeline,
@@ -308,6 +309,8 @@ struct View {
     kids: Vec<usize>,
     /// Its doorway's triangles in the shared buffer.
     gate: (u32, u32),
+    /// The eye is all but in the opening.
+    brink: bool,
     shadow: i32,
     scissor: [u32; 4],
     lights: (u32, u32),
@@ -484,11 +487,11 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: false,
         })
     };
-    let gate = |name: &str, vs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
+    let gate = |name: &str, vs: &str, fs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
         world_pipe(d, &pl, samples, PipeSpec {
             name,
             vs: (&sky, vs),
-            fs: Some((&sky, "fs_none")),
+            fs: Some((&sky, fs)),
             buffers: bufs,
             cull: None,
             write,
@@ -550,9 +553,10 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             blend: None,
             color: true,
         }),
-        open: gate("open", "vs_gate", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
-        wipe: gate("wipe", "vs_sky", &[], true, CompareFunction::Always, keep),
-        close: gate("close", "vs_gate", &gb, true, CompareFunction::Always, StencilOperation::DecrementClamp),
+        open: gate("open", "vs_gate", "fs_gate", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
+        brink: gate("brink", "vs_brink", "fs_brink", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
+        wipe: gate("wipe", "vs_sky", "fs_none", &[], true, CompareFunction::Always, keep),
+        close: gate("close", "vs_brink", "fs_none", &gb, false, CompareFunction::Always, StencilOperation::DecrementClamp),
         fx: soft("fx", "vs_fx", "fs_fx", &fb, premul),
         mote: soft("motes", "vs_mote", "fs_mote", &[], premul),
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
@@ -910,7 +914,7 @@ impl Renderer {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
-                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(13.0, 11.0, 13.0) } else { Vec3::new(26.0, 90.0, 26.0) };
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(6.5, 5.5, 6.5) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
                     // Coloured glass is dealt with where the light lands.
                     let m = a.mesh.verts[t[0] as usize].mat;
@@ -1203,7 +1207,8 @@ impl Renderer {
             planes: frustum(&f.cam.pose, tx, ty),
             level: 0,
             kids: vec![],
-                    gate: (0, 0),
+            gate: (0, 0),
+            brink: false,
             shadow: -1,
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
@@ -1268,6 +1273,8 @@ impl Renderer {
                     level: level + 1,
                     kids: vec![],
                     gate: (0, 0),
+                    // Out to the corners of a very wide view.
+                    brink: l.z < NEAR * 5.0,
                     shadow: -1,
                     scissor: sc,
                     lights: (0, 0),
@@ -1275,9 +1282,6 @@ impl Renderer {
                     sung: (0, 0),
             told: (0, 0),
                 });
-                // The doorway's shape, with a shallow box behind it so that it
-                // still fills the view when the eye is right in the opening.
-                let deep = -p.normal() * if close { 0.32 } else { 0.0 };
                 let mut c = p.outline();
                 let n = c.len();
                 // A shade too big, tucked in behind the stone all round, or
@@ -1287,19 +1291,8 @@ impl Renderer {
                     *v += (*v - mid).normalize_or_zero() * 0.008;
                 }
                 let first = gate_verts.len() as u32;
-                for off in [Vec3::ZERO, deep] {
-                    for k in 1..n - 1 {
-                        gate_verts.extend([c[0], c[k], c[k + 1]].map(|v| (v + off).to_array()));
-                    }
-                    if !close {
-                        break;
-                    }
-                }
-                if close {
-                    for k in 0..n {
-                        let (a, b) = (c[k], c[(k + 1) % n]);
-                        gate_verts.extend([a, b, b + deep, a, b + deep, a + deep].map(|v| v.to_array()));
-                    }
+                for k in 1..n - 1 {
+                    gate_verts.extend([c[0], c[k], c[k + 1]].map(|v| v.to_array()));
                 }
                 views.last_mut().unwrap().gate = (first, gate_verts.len() as u32);
             }
@@ -1332,13 +1325,16 @@ impl Renderer {
         }
         self.from = Some((f.cam.area, f.cam.pose, tx, ty));
 
-        // Sun shadows for the first two places that have a sun.
+        // Sun shadows for the two places with a sun that fill the most of the picture.
         let mut slots: Vec<ViewU> = vec![];
         let mut sun_sets: Vec<(usize, [Mat4; 4], Vec4, Vec4)> = vec![];
         self.frame = self.frame.wrapping_add(1);
         // Which slices of the shadow map must be drawn again.
         let mut stale = [[true; 4]; 2];
-        for v in views.iter_mut() {
+        let mut order: Vec<usize> = (0..views.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 { u64::MAX } else { views[*i].scissor[2] as u64 * views[*i].scissor[3] as u64 }));
+        for i in order {
+            let v = &mut views[i];
             let env = &w.areas[v.area].env;
             if env.sun == Vec3::ZERO || env.sun_dir.y <= 0.0 {
                 continue;
@@ -1509,7 +1505,9 @@ impl Renderer {
             u.back = rz.extend(NEAR);
             u.clip = v.clip;
             u.sun_dir = e.sun_dir.extend(e.shafts);
-            u.sun_col = e.sun.extend(v.shadow as f32);
+            // Without shadows the sun would come through the roof.
+            let shone_on = v.shadow >= 0 || a.open_sky;
+            u.sun_col = (e.sun * shone_on as u8 as f32).extend(v.shadow as f32);
             u.zenith = e.zenith.extend(e.cloud_cover);
             u.horizon = e.horizon.extend(e.weather);
             u.glow = e.glow.extend(e.wind);
@@ -1574,7 +1572,7 @@ impl Renderer {
                     u: (p.pose.q * Vec3::Y).extend(p.h),
                     n: p.normal().extend(if p.rise > 0.9 { p.spring } else { 0.0 }),
                     o: p.pose.p.extend(p.w * 0.25 * (1.0 + p.rise * p.rise)),
-                    sun_dir: back.dir(o.env.sun_dir).extend(0.0),
+                    sun_dir: back.dir(o.env.sun_dir).extend((p.to_area == v.area) as u8 as f32),
                     sun_col: (o.env.sun * lit).extend(if lit > 0.0 { 1.0 } else { 0.0 }),
                 };
                 // Rays towards the far sun leave through the front of the door
@@ -1588,7 +1586,8 @@ impl Renderer {
                 }
                 let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };
                 let mid = p.pose.point(Vec3::new(0.0, p.h * 0.55, -0.35));
-                if !shut {
+                // A place joined to itself already has all of its own light.
+                if !shut && p.to_area != v.area {
                     push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
                 }
                 ng += 1;
@@ -2129,7 +2128,7 @@ impl Draw<'_> {
             p.set_stencil_reference(v.level);
             p.set_bind_group(0, self.bind, &[slot]);
             p.set_vertex_buffer(0, self.r.gate_buf.slice(..));
-            p.set_pipeline(&pipes.open);
+            p.set_pipeline(if kid.brink { &pipes.brink } else { &pipes.open });
             p.draw(verts.clone(), 0..1);
             p.set_stencil_reference(v.level + 1);
             p.set_pipeline(&pipes.wipe);

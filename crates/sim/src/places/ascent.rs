@@ -376,6 +376,11 @@ pub fn carpet(g: &mut Geo, lo: Vec2, hi: Vec2, y: f32, round: Option<f32>) {
 
 /// The corridor's paper, and what is under and over it, on a wall facing +z.
 pub fn papered(g: &mut Geo, x0: f32, x1: f32, h: f32, gaps: &[(f32, f32)]) {
+    papered_on(g, x0, x1, h, gaps, [0.0; 2]);
+}
+/// The same, running on past its ends by this much, for a wall that carries
+/// on in another place and must not look as if it stopped here.
+pub fn papered_on(g: &mut Geo, x0: f32, x1: f32, h: f32, gaps: &[(f32, f32)], on: [f32; 2]) {
     // Runs of wall between the doors.
     let mut runs = vec![];
     let mut at = x0;
@@ -386,9 +391,10 @@ pub fn papered(g: &mut Geo, x0: f32, x1: f32, h: f32, gaps: &[(f32, f32)]) {
     runs.push((at, x1));
     for (a, b) in runs.into_iter().filter(|r| r.1 - r.0 > 0.02) {
         g.mat(Mat::Panel, shade(OAK, 0.42));
-        g.boxy(v3(a, 0.0, -0.02), v3(b, 1.06, 0.016));
-        g.bevel(v3(a, 0.0, 0.0), v3(b, 0.17, 0.034), 0.008);
-        g.bevel(v3(a, 1.02, 0.0), v3(b, 1.10, 0.045), 0.012);
+        let (s, e) = (if a == x0 { a - on[0] } else { a }, if b == x1 { b + on[1] } else { b });
+        g.boxy(v3(s, 0.0, -0.02), v3(e, 1.06, 0.016));
+        g.bevel(v3(s, 0.0, 0.0), v3(e, 0.17, 0.034), 0.008);
+        g.bevel(v3(s, 1.02, 0.0), v3(e, 1.10, 0.045), 0.012);
         let n = ((b - a) / 0.62).round().max(1.0) as usize;
         for k in 0..n {
             let (p, q) = (a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32);
@@ -397,6 +403,7 @@ pub fn papered(g: &mut Geo, x0: f32, x1: f32, h: f32, gaps: &[(f32, f32)]) {
         }
     }
     g.mat(Mat::Brocade, PAPER);
+    let (x0, x1) = (x0 - on[0], x1 + on[1]);
     let mut x = x0;
     for &(a, b) in gaps.iter().chain([&(x1, x1)]) {
         for (p, q, y) in [(x, a, 1.05), (a, b, 2.18)] {

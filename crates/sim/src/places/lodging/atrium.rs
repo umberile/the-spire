@@ -909,16 +909,16 @@ pub fn build() -> World {
             _ => &["There was a name over this one. The paint is newer where it was. The door is locked, and there is no keyhole."],
         };
         if k > 0 {
-            b.interact(Interact::new(id, "Try the door", Verb::Listen(lines), at.point(v3(0.36, 1.045, 0.0)), 0.24, 2.1));
+            b.interact(Interact::on_door(id, "Try the door", Verb::Listen(lines), &at));
         }
     }
     let way = under(DOOR_X, W);
     b.portal("exchange", way, DOORWAY);
-    b.interact(Interact::new("exchange-shut", "Try the door", Verb::Listen(&[
+    b.interact(Interact::on_door("exchange-shut", "Try the door", Verb::Listen(&[
         "Locked. There is water coming from under it, and running up the wall. Up is the wrong word. It runs towards the desk.",
         "The key has a hook of its own, downstairs. The hook is empty.",
-    ]), way.point(v3(0.36, 1.045, 0.0)), 0.24, 2.1).until("exchange-key"));
-    b.interact(Interact::new("exchange-open", "Unlock the door", Verb::Set("exchange-door"), way.point(v3(0.36, 1.045, 0.0)), 0.24, 2.1).after("exchange-key").until("exchange-door"));
+    ]), &way).until("exchange-key"));
+    b.interact(Interact::on_door("exchange-open", "Unlock the door", Verb::Set("exchange-door"), &way).after("exchange-key").until("exchange-door"));
     // The plate up here has been put away under a sheet.
     let plate = v3(end + HALF, UNDER - 0.006, high + 2.0);
     plate_at(&mut w, &mut b, 0, "plate under the roof", Iso::new(plate, Quat::from_rotation_x(FRAC_PI_2)), 0.80);

@@ -164,6 +164,7 @@ pub fn build() -> World {
         dark: true,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
 
     // The plumb strip: floor, bend, wall, bend, ceiling, in one ribbon.
@@ -225,6 +226,7 @@ pub fn build() -> World {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
 
     // The freestanding doorway. From behind it is only a doorway.
@@ -248,6 +250,7 @@ pub fn build() -> World {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
     // A tall candle stand by the cell, unlit.
     let stand = v3(-3.8, 0.0, 4.2);

@@ -156,9 +156,44 @@ impl Gpu {
         if !data.is_empty() {
             let mut d = data.to_vec();
             d.resize(d.len().next_multiple_of(4), 0);
-            self.queue.write_buffer(&b, 0, &d);
+            // Microsoft's software driver.
+            if self.info.device_type == DeviceType::Cpu && self.info.backend == Backend::Dx12 {
+                self.load_wide(&b, &d);
+            } else {
+                self.queue.write_buffer(&b, 0, &d);
+            }
         }
         b
+    }
+
+    /// Fill a buffer by way of a texture. Without a graphics card, DirectX copies
+    /// a buffer one byte at a time out of memory that is not cached. On AMD
+    /// processors that is 7 MB a second, and the tower is 600 MB. Textures go a
+    /// texel at a time, just as many a second, so these are the widest there are.
+    fn load_wide(&self, b: &Buffer, data: &[u8]) {
+        const ACROSS: usize = 2048;
+        const ROW: usize = ACROSS * 16;
+        let high = (data.len() / ROW).min(1024);
+        if high > 0 {
+            let t = self.target("on its way", ACROSS as u32, high as u32, 1, 1, TextureFormat::Rgba32Uint, TextureUsages::COPY_DST | TextureUsages::COPY_SRC);
+            for (i, part) in data.chunks(ROW * high).enumerate() {
+                let rows = part.len() / ROW;
+                if rows == 0 {
+                    break;
+                }
+                let size = Extent3d { width: ACROSS as u32, height: rows as u32, depth_or_array_layers: 1 };
+                let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(ROW as u32), rows_per_image: None };
+                self.queue.write_texture(t.as_image_copy(), &part[..rows * ROW], layout, size);
+                let mut enc = self.device.create_command_encoder(&Default::default());
+                let to = TexelCopyBufferInfo { buffer: b, layout: TexelCopyBufferLayout { offset: (i * ROW * high) as u64, ..layout } };
+                enc.copy_texture_to_buffer(t.as_image_copy(), to, size);
+                self.queue.submit([enc.finish()]);
+            }
+        }
+        let rest = data.len() / ROW * ROW;
+        if rest < data.len() {
+            self.queue.write_buffer(b, rest as u64, &data[rest..]);
+        }
     }
 
     /// Fill a buffer from its start. What does not fit is left out and written in
@@ -184,5 +219,33 @@ impl Gpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_way_round_by_texture_loses_nothing() {
+        let gpu = [false, true].into_iter().find_map(|soft| Gpu::new(instance(Backends::PRIMARY), Backends::PRIMARY, None, soft).ok());
+        let gpu = match gpu {
+            Some(g) => g,
+            None if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here"),
+            None => panic!("no graphics here (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        const ROW: usize = 2048 * 16;
+        for size in [4, ROW - 4, ROW, ROW + 4, 5 * ROW + 1000, 1024 * ROW, 1024 * ROW + 8, 2600 * ROW + 12] {
+            let data: Vec<u8> = (0..size as u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+            let make = |usage| gpu.device.create_buffer(&BufferDescriptor { label: None, size: size as u64, usage, mapped_at_creation: false });
+            let (b, back) = (make(BufferUsages::COPY_DST | BufferUsages::COPY_SRC), make(BufferUsages::COPY_DST | BufferUsages::MAP_READ));
+            gpu.load_wide(&b, &data);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            enc.copy_buffer_to_buffer(&b, 0, &back, 0, size as u64);
+            gpu.queue.submit([enc.finish()]);
+            back.map_async(MapMode::Read, .., |r| r.unwrap());
+            gpu.device.poll(PollType::Wait { submission_index: None, timeout: None }).unwrap();
+            assert!(back.get_mapped_range(..).unwrap()[..] == data[..], "{size} bytes came out different");
+        }
     }
 }

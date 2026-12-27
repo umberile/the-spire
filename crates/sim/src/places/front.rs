@@ -327,6 +327,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
     let lamp = on(v3(0.72, 1.05, -0.12));
     b.solid("desk candle", Support::Rests, |g| g.at(lamp, |g| {
@@ -381,6 +382,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
     // A bed, made up.
     b.solid("bed", Support::Rests, |g| g.at(v3(7.3, 0.0, -16.2), |g| {
@@ -407,6 +409,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
     // A bell board and a row of empty hooks.
     b.solid("key board", Support::Fixed, |g| g.place(v3(hx - 0.02, 1.75, -14.0), Quat::from_rotation_y(-FRAC_PI_2), |g| {
@@ -434,6 +437,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         dark: false,
         when: "",
         until: "",
+        side: Vec3::ZERO,
     });
     b.solid("broom", Support::Rests, |g| {
         g.mat(Mat::Wood, props::OAK);

@@ -43,6 +43,10 @@ pub struct Field {
     spots: Vec<Spot>,
     /// Probes that ended up inside something borrow from their neighbours.
     lend: Vec<Option<usize>>,
+    /// Where a place is joined to itself, a probe at the join and the one that
+    /// hangs in the same spot at the other end, and how to turn from that one's
+    /// directions into this one's. They must agree, or the join shows.
+    same: Vec<(usize, usize, Quat)>,
     dirs: Vec<Vec3>,
     /// First layer in the shared texture.
     pub z0: u32,
@@ -134,7 +138,21 @@ impl Field {
                 (0..n).filter(|k| !inside[*k]).min_by(|a, b| at(dims, *a).distance_squared(p).total_cmp(&at(dims, *b).distance_squared(p)))
             })
             .collect();
-        Some(Field { lo, step, dims, spots, lend, dirs, z0 })
+        let mut same = vec![];
+        for p in a.portals.iter().filter(|p| p.to_area == area) {
+            for i in 0..n {
+                let o = lo + step * at(dims, i);
+                let l = p.local(o);
+                if l.z.abs() > 0.05 || !p.inside(l, 0.0) {
+                    continue;
+                }
+                let there = p.xf.point(o);
+                if let Some(k) = (0..n).find(|k| (lo + step * at(dims, *k)).distance(there) < 0.1) {
+                    same.push((i, k, p.xf.q.inverse()));
+                }
+            }
+        }
+        Some(Field { lo, step, dims, spots, lend, same, dirs, z0 })
     }
 
     fn count(&self) -> usize {
@@ -448,6 +466,13 @@ fn work(fields: &[Option<Field>], w: &World, desk: &(Mutex<Desk>, Condvar), send
                 for (p, from) in f.lend.iter().enumerate() {
                     if let Some(k) = from {
                         new[p] = new[*k];
+                    }
+                }
+                let own = new.clone();
+                for (p, k, turn) in &f.same {
+                    for (c, there) in own[*k].iter().enumerate() {
+                        let lean = *turn * Vec3::new(there.y, there.z, there.w);
+                        new[*p][c] = (own[*p][c] + Vec4::new(there.x, lean.x, lean.y, lean.z)) * 0.5;
                     }
                 }
                 now[*a] = new;

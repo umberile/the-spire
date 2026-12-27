@@ -15,7 +15,16 @@ The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DE
 ## Standing rules for places
 Everything rests on something, hangs from something, or is meant to float. Every room is sealed. Every opening is clear. Every solid thing is solid. Text always fits. Silhouette first, surface detail second. Never answer the questions listed in the brief under "Leave these open".
 
+Each floor is longer and more layered than the one before, and its puzzles need the earlier disciplines used together. This starts with the Drowned Exchange. The Lodging stays as it is: the user likes it as "a strange intermediary floor".
+
 A scripted player must finish each area with the real controls. Setting flags proves nothing.
+
+## What the user has changed since the brief
+- **Eeriness is welcome.** The brief says no horror outside one late floor; places may now be uncanny, lonely or quietly wrong for the mood of it. Still no jump scares and no deaths.
+- **Who Vael is:** someone who has seen and conquered every world, and kept things from them. A villain still, and never solemn about it.
+- **Easter eggs come from fantasy fiction all over the world,** not only cultivation novels. The user's example is Guts's sword from *Berserk*, forgotten in one of his storerooms. Recognisable to whoever knows it and an odd object to whoever doesn't: no names, no quoted lines, no copied emblems.
+- **More to read.** Books to take down and open with a page or two worth reading, loose letters, notes in margins. The user named a private study as the place for it, and the brief puts his in the Provost's House. Until then every new floor gets a few. Same writing as before: short, specific, dry, in somebody's own voice, and never an answer to what the brief leaves open.
+- **A liminal floor is wanted.** See `docs/FLOOR_IDEAS.md`.
 
 ## Commands
 - Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).

@@ -13,5 +13,5 @@ struct Post { proj: vec4f, size: vec4f, look: vec4f, misc: vec4f }
     let n = (vec2f(q) + 0.5) / P.size.xy * 2.0 - 1.0;
     let r = V.right.xyz * (n.x * P.proj.x) - V.up.xyz * (n.y * P.proj.y) - V.back.xyz;
     let l = length(r);
-    return vec4f(beams(r / l, min(z * l, 1e6), c.xy, P.misc.w), min(z, 2000.0));
+    return vec4f(beams(r / l, min(z * l, min(way_out(r / l), 1e6)), c.xy, P.misc.w), min(z, 2000.0));
 }

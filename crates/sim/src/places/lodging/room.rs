@@ -260,7 +260,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     b.portal("door", Iso::ID, DOORWAY);
     b.door(id);
     if day {
-        b.interact(Interact::new("out", "Open the door", Verb::Set("morning-door"), v3(0.41, 1.045, DEEP + 0.03), 0.24, 2.0).until("morning-door"));
+        b.interact(Interact::on_door("out", "Open the door", Verb::Set("morning-door"), &Iso::new(v3(0.0, 0.0, DEEP), Quat::IDENTITY)).until("morning-door"));
     }
     if !day {
         // A card on a loop of string, over the handle.

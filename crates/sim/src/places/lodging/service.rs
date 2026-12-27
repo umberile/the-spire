@@ -432,7 +432,7 @@ pub fn build() -> World {
     b.a.signs.push(Sign { text: "SMILE", pose: Iso::new(v3(DW * 0.5, 1.62, -0.0052), Quat::IDENTITY), w: 0.32, h: 0.11, size: 0.085, ink: [0.10, 0.08, 0.07], on: Some(leaf), ..Default::default() });
     b.portal("hall", out, DOORWAY);
     b.door("baize-door");
-    b.interact(Interact::new("baize", "Pull the door", Verb::Set("baize"), out.point(v3(0.36, 1.10, DEEP + 0.03)), 0.26, 2.0).until("baize"));
+    b.interact(Interact::on_door("baize", "Pull the door", Verb::Set("baize"), &Iso::new(out.point(v3(0.0, 0.0, DEEP)), out.q)).until("baize"));
     b.portal("corridor", Iso::ID, Hole { x: 0.0, ..up });
 
     let lamp = Iso::yaw(v3(1.45, 1.90, ULO.z), 0.0);

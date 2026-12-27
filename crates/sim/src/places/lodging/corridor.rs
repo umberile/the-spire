@@ -19,6 +19,9 @@ const HIGH: f32 = 3.0;
 /// at the far end of it, `FAR` along; the way back is `BACK` over.
 const FAR: f32 = 20.0;
 const BACK: f32 = 19.5;
+/// How far the join reaches into the walls, floor and ceiling all round it, so
+/// that light from beyond is never cut off by its edge.
+const OVER: f32 = 0.12;
 /// Where along the short way a lamp is missing.
 pub const GAP: f32 = 9.75;
 const JIB: Hole = Hole { x: GAP, w: 1.0, sill: 0.0, spring: 2.18, rise: 0.0 };
@@ -235,7 +238,8 @@ pub fn build() -> World {
     let mut w = World { name: "corridor", ..Default::default() };
     let mut b = AreaBuilder::new("seventh-floor", "The Seventh Floor");
     b.a.env = Env { ambient_up: v3(0.060, 0.045, 0.031), ambient_down: v3(0.048, 0.029, 0.021), exposure: 2.7, echo: 0.10, motes: 0.15, ..Default::default() };
-    b.a.probes = Some((v3(0.25, 0.3, -H + 0.25), v3(FAR + H - 0.25, HIGH - 0.35, BACK + H - 0.25), 1.55));
+    // Right up to the join, where one end's light has to match the other's.
+    b.a.probes = Some((v3(0.01, 0.3, -H + 0.25), v3(FAR + H - 0.25, HIGH - 0.35, BACK + H - 0.25), 1.55));
     let (o, i, z0, z1) = (FAR + H, FAR - H, BACK - H, BACK + H);
     let t = 0.17;
 
@@ -263,7 +267,9 @@ pub fn build() -> World {
                 gaps.push((JIB.x - 0.5, JIB.x + 0.5));
             }
             gaps.sort_by(|p, q| p.0.total_cmp(&q.0));
-            g.place(at.p, at.q, |g| ascent::papered(g, a, c, HIGH, &gaps));
+            // Run on through the join: nothing may look as if it ends there.
+            let on = [a, c].map(|x| if x == 0.0 { OVER } else { 0.0 });
+            g.place(at.p, at.q, |g| ascent::papered_on(g, a, c, HIGH, &gaps, on));
         }
         // The two corners that stick out, bound in oak.
         for z in [H, z0] {
@@ -330,11 +336,13 @@ pub fn build() -> World {
         }
     }
     b.portal("712", along(0, 4.0, 0.0), DOORWAY);
-    b.portal("on", Iso::yaw(v3(0.0, 0.0, BACK), FRAC_PI_2), Hole { x: 0.0, w: 2.0 * H, sill: 0.0, spring: HIGH, rise: 0.0 });
-    b.portal("round", Iso::yaw(v3(0.0, 0.0, 0.0), FRAC_PI_2), Hole { x: 0.0, w: 2.0 * H, sill: 0.0, spring: HIGH, rise: 0.0 });
+    // The place is joined to itself here, and must not look it.
+    let join = Hole { x: 0.0, w: 2.0 * (H + OVER), sill: 0.0, spring: HIGH + 2.0 * OVER, rise: 0.0 };
+    b.portal("on", Iso::yaw(v3(0.0, -OVER, BACK), FRAC_PI_2), join);
+    b.portal("round", Iso::yaw(v3(0.0, -OVER, 0.0), FRAC_PI_2), join);
     let listen = |id: &'static str, door: usize, prompt: &'static str, lines: &'static [&'static str]| {
         let (k, x, _) = DOORS[door];
-        Interact::new(id, prompt, Verb::Listen(lines), along(k, x, 1.30).point(v3(0.0, 0.0, -0.06)), 0.42, 2.1)
+        Interact::on_door(id, prompt, Verb::Listen(lines), &along(k, x, 0.0))
     };
     b.interact(listen("door-716", 4, "Listen at the door", &[
         "A waltz. There is room in there for forty couples, by the sound of the feet, and the door is an ordinary door.",

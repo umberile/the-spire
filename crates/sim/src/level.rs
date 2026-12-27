@@ -294,11 +294,22 @@ pub struct Interact {
     pub when: &'static str,
     /// ... and only until this one is.
     pub until: &'static str,
+    /// Offered only from this side of it (from anywhere, if zero).
+    pub side: Vec3,
 }
 
 impl Interact {
     pub fn new(id: &'static str, prompt: &'static str, verb: Verb, pos: Vec3, size: f32, reach: f32) -> Interact {
-        Interact { id, verb, prompt, pos, size, reach, dark: false, when: "", until: "" }
+        Interact { id, verb, prompt, pos, size, reach, dark: false, when: "", until: "", side: Vec3::ZERO }
+    }
+    /// On a shut door that faces +z of `at`. Looking anywhere at the door will do: nobody
+    /// aims for the handle.
+    pub fn on_door(id: &'static str, prompt: &'static str, verb: Verb, at: &Iso) -> Interact {
+        Interact::new(id, prompt, verb, at.point(Vec3::new(0.10, 1.10, 0.0)), 0.72, 2.1).facing(at.dir(Vec3::Z))
+    }
+    pub fn facing(mut self, side: Vec3) -> Interact {
+        self.side = side;
+        self
     }
     pub fn after(self, when: &'static str) -> Interact {
         Interact { when, ..self }

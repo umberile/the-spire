@@ -322,7 +322,7 @@ impl Sim {
     }
 
     /// The one thing being looked at closely enough to act on.
-    fn find_focus(&self) -> Option<(Focus, Vec3, Iso)> {
+    pub fn find_focus(&self) -> Option<(Focus, Vec3, Iso)> {
         let w = &self.world;
         let p = &self.player;
         let (eye, dir) = (p.eye(), p.look());
@@ -355,14 +355,20 @@ impl Sim {
             }
         };
         let there = |f: &str, u: &str| (f.is_empty() || self.flags.contains(f)) && (u.is_empty() || !self.flags.contains(u));
+        let hidden = |t: &Interact, from: Vec3| t.side != Vec3::ZERO && (from - t.pos).dot(t.side) <= 0.0;
         if path.area != p.area {
             for (i, t) in w.areas[p.area].interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
+                // Not what is behind the doorway, on this side of the wall it is in.
+                let near = t.pos - (t.pos - eye).normalize_or_zero() * 0.1;
+                if hidden(t, eye) || w.first_crossing(p.area, eye, near).is_some() {
+                    continue;
+                }
                 offer_by((eye, dir, Iso::ID), Focus::Thing(i), t.pos, t.size, t.reach);
             }
         }
         let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| offer_by((from, d2, path.via), f, at, size, reach);
         let a = &w.areas[path.area];
-        for (i, t) in a.interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until)) {
+        for (i, t) in a.interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until) && !hidden(t, from)) {
             offer(Focus::Thing(i), t.pos, t.size, t.reach);
         }
         if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.dist < 2.4) {

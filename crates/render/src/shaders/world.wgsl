@@ -391,7 +391,13 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let weather = V.horizon.w;
     // Large slow variation, so nothing repeats at a distance.
     let hue = textureSampleLevel(tex_noise, samp, (i.pos.xz + i.pos.y * vec2f(0.61, 0.37)) * 0.013, 0.0);
-    base *= 0.80 + 0.40 * hue.r;
+    // It goes by where things are, so where a place is joined to itself it has to die away.
+    var drift = 1.0;
+    for (var g = 0u; g < V.counts.y; g++) {
+        let ga = V.gates[g];
+        if (ga.sun_dir.w > 0.5) { drift = min(drift, smoothstep(0.0, 5.0, abs(dot(i.pos - ga.o.xyz, ga.n.xyz)))); }
+    }
+    base *= 0.80 + 0.40 * mix(0.5, hue.r, drift);
     if (stone > 0.0 && weather > 0.0) {
         let wall = 1.0 - abs(geo_n.y);
         // On a curved shape the direction along the wall turns with it, which

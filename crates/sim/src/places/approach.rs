@@ -151,10 +151,10 @@ impl Site {
         (x - axis(z)).abs() > r + 3.4 && self.taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > q + r)
     }
     fn say(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, lines: &'static [&'static str]) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "" });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "", side: Vec3::ZERO });
     }
     fn read(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, dark: bool) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "" });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "", side: Vec3::ZERO });
     }
     fn sign(&mut self, text: &'static str, pose: Iso, w: f32, h: f32, size: f32) {
         self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], ..Default::default() });
@@ -405,7 +405,7 @@ fn the_front(s: &mut Site) {
             g.quad(v3(-0.20, y - 0.014, 0.2075), v3(0.24 - 0.12 * i as f32, y - 0.008, 0.2075), v3(0.24 - 0.12 * i as f32, y + 0.006, 0.2075), v3(-0.20, y, 0.2075));
         }
     }));
-    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "", side: Vec3::ZERO });
     b.solid("fallen blocks", Support::Rests, |g| {
         g.at(v3(-14.0, DOOR_Y, 8.0), |g| front::fallen_blocks(g, 5, 7, 2.6, STONE));
         g.at(v3(15.0, DOOR_Y, 15.0), |g| front::fallen_blocks(g, 8, 5, 2.2, STONE));
@@ -876,7 +876,7 @@ fn chapel(s: &mut Site, w: &mut World) {
             g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.09, 0.06), v2(0.082, 0.06), v2(0.045, 0.015), v2(0.0, 0.015)], 14);
         });
     }));
-    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "", side: Vec3::ZERO });
 
     // Altar and its three candles.
     b.solid("altar", Support::Rests, |g| g.place(at.point(v3(-0.9, 0.22, -6.9)), at.q, |g| {
@@ -931,8 +931,8 @@ fn chapel(s: &mut Site, w: &mut World) {
     let pivot = at.point(bell_at + v3(0.0, 2.43, 0.0));
     w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 196.0 });
     let mouth = pivot - Vec3::Y * 0.65;
-    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "" });
-    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
+    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
     b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], ..Default::default() });
 
     // Pews and a roof beam that came down.

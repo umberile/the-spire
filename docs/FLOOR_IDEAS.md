@@ -2,9 +2,12 @@
 
 The brief's own floors come first: the seven cities, the Provost's House, the Unlit Stair
 and the Other Spire. The two approved floors below are built after those are finished, not
-before.
+before. The user wants to see every place named on the key board in the Lodging, one way or
+another: the Exchange, the Greenwood, the Quarter, the Glasshouse, Bells, Salt and the one
+marked with a question mark. Those are the brief's seven cities, so none of them is to be
+dropped or folded into another.
 
-Each has a look, one idea it teaches, and one thing it changes elsewhere in the tower.
+Each floor below has a look, one idea it teaches, and one thing it changes elsewhere in the tower.
 None of them answers the questions the brief leaves open.
 
 The brief says later disciplines grow out of the first four: time, matter, space,
@@ -46,6 +49,41 @@ years ago, by you, badly.
 
 **Needs.** Parts and objects that take their state from where they are. The Lodging's
 corridor already changes with each lap, which is most of the way there.
+
+# Wanted, not yet settled
+
+## A liminal floor
+
+The user "definitely" wants one, somewhere in the tower, and eeriness is allowed there. What
+it is hasn't been chosen. The proposal below is waiting for a yes or a no.
+
+**Proposal: the Baths.**
+
+**Look.** Public swimming baths, after hours, with no way to tell which hours. White tile,
+warm water to the ankle, lamps that hum. Every room is clean and lit and in order. Someone
+is swimming lengths, always one room further on. The towels are dry and still folded.
+
+**The idea.** A distance lasts for as long as you watch the end of it. Keep your eyes on the
+far door and it stays far. Look at the water, or walk backwards, and you have arrived. A
+trolley of towels shows it first: it will not come nearer until you look away. Later there
+are things best kept at a distance, and those have to be watched.
+
+**Vael.** Every other world gave in to him. This one had nobody in it to do so. The register
+at the desk has his signature going in, eleven times, and the pencil getting shorter.
+
+**What changes.** One long walk lower down the tower becomes short for whoever doesn't look
+where they are going.
+
+**Needs.** Rooms that lengthen while they are out of sight. The Lodging already changes
+things behind your back.
+
+# A room to find
+
+**The storeroom.** What he brought home from the worlds he conquered, put away and mostly
+forgotten: no plinths, no labels, dust sheets, a bucket under a leak. A slab of iron far too
+large for anyone to swing leans in the corner with a coat hung on it. Each thing nods to a
+different book from a different country. It belongs in a floor still to be built, not in one
+the user has already played.
 
 # Put to the user, and not wanted
 

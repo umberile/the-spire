@@ -1,4 +1,5 @@
 struct Zone { c: vec4f, h: vec4f, p: vec4f, fill: vec4f }
+// A doorway. sun_dir.w: 1 where it leads back into the same place.
 struct Gate { r: vec4f, u: vec4f, n: vec4f, o: vec4f, sun_dir: vec4f, sun_col: vec4f }
 struct View {
     vp: mat4x4f,
@@ -342,8 +343,10 @@ fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f {
 
 fn gate_hit(g: Gate, p: vec3f, d: vec3f, soft: f32) -> f32 {
     let dn = dot(d, g.n.xyz);
-    let t = dot(g.o.xyz - p, g.n.xyz) / select(dn, 1e-6, abs(dn) < 1e-6);
-    if (t <= 0.0) { return 0.0; }
+    let past = dot(g.o.xyz - p, g.n.xyz);
+    var t = past / select(dn, 1e-6, abs(dn) < 1e-6);
+    // A hair past the sill still counts as on it, or it shows as a dark line.
+    if (past > 0.0 && past < 0.03 && dn < 0.0) { t = 0.0; } else if (t <= 0.0) { return 0.0; }
     let q = p + d * t - g.o.xyz;
     let x = abs(dot(q, g.r.xyz));
     let y = dot(q, g.u.xyz);
@@ -351,4 +354,16 @@ fn gate_hit(g: Gate, p: vec3f, d: vec3f, soft: f32) -> f32 {
     // Pointed head: each side is an arc centred beyond the middle.
     if (g.n.w > 0.0 && y > g.n.w) { e = min(e, g.o.w - length(vec2f(x + g.o.w - g.r.w, y - g.n.w))); }
     return smoothstep(-soft, soft, e);
+}
+/// How far off an open doorway stands, looking this way: whatever is in this
+/// place but further than that is hidden by what shows through it.
+fn way_out(d: vec3f) -> f32 {
+    var far = 1e9;
+    for (var i = 0u; i < V.counts.y; i++) {
+        let g = V.gates[i];
+        let h = dot(V.cam.xyz - g.o.xyz, g.n.xyz);
+        let t = h / max(-dot(d, g.n.xyz), 1e-6);
+        if (h > 0.0 && t < far && gate_hit(g, V.cam.xyz, d, 0.001) > 0.5) { far = t; }
+    }
+    return far;
 }

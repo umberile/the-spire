@@ -246,13 +246,14 @@ mod tests {
         assert!(!spot((20, 20), 64, 64, 60, &line));
     }
 
+    /// One at a time: each holds the whole tower and all its pictures.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Draw a world from many places and look for faults a person would see at once:
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
         listen();
-        // One at a time: each holds the whole tower and all its pictures.
-        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
@@ -323,6 +324,62 @@ mod tests {
             }
         }
         bad.extend(complaints(r.gpu.info.backend));
+        assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
+    }
+
+    /// Two millimetres before a doorway and two after it the same picture is to be seen,
+    /// whichever way one looks: no wall flashing up, and no light changing its mind.
+    #[test]
+    fn nothing_flashes_up_in_a_doorway() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("approach").unwrap());
+        let mut r = match renderer(Quality { mirrors: false, ..Quality::level(1) }) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for p in world.areas.iter().flat_map(|a| &a.portals).filter(|p| !p.door.is_empty()) {
+            sim.put_part(world.part(p.door).unwrap(), 1.0);
+        }
+        sim.shine();
+        let (w, h) = (192, 108);
+        let mut shoot = |area: usize, pose: Iso, exposure: Option<f32>| {
+            let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
+            f.cam = Camera { area, pose, fov: 80f32.to_radians() };
+            f.exposure = exposure.unwrap_or_else(|| f.meter());
+            (r.snapshot(w, h, Some(&f)), f.exposure)
+        };
+        let mut bad = vec![];
+        for (ai, a) in world.areas.iter().enumerate() {
+            // The forest is only ever seen from the lift.
+            for p in a.portals.iter().filter(|p| p.to_area != usize::MAX && !p.name.contains("side") && !p.name.contains("ahead")) {
+                for yaw in [90f32, -40.0] {
+                    let q = p.pose.q * Quat::from_rotation_y(yaw.to_radians());
+                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, p.h.min(1.64), z));
+                    let (one, e) = shoot(ai, Iso::new(stand(0.002), q), None);
+                    let there = p.to_area;
+                    let (two, _) = shoot(there, Iso::new(p.xf.point(stand(-0.002)), p.xf.q * q), Some(e));
+                    let off = one.chunks(4).zip(two.chunks(4)).filter(|(a, b)| (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > 100).count();
+                    let part = 100.0 * off as f32 / (w * h) as f32;
+                    println!("{} / {} looking {yaw}: {part:.1}% differs", a.name, p.name);
+                    if part > 4.0 {
+                        bad.push(format!("{} / {} looking {yaw}: {part:.0}% of the picture changes", a.name, p.name));
+                    }
+                }
+            }
+        }
+        // Where the seventh floor is joined to itself, straight overhead: one ceiling, no line.
+        let up = Quat::from_rotation_y(90f32.to_radians()) * Quat::from_rotation_x(60f32.to_radians());
+        let (px, _) = shoot(13, Iso::new(Vec3::new(0.6, 1.64, 0.0), up), None);
+        let row = |y: u32| (w * 3 / 8..w * 5 / 8).map(|x| px[((y * w + x) * 4 + 1) as usize] as f32).sum::<f32>() / (w / 4) as f32;
+        let steps: Vec<f32> = (h / 4..h * 3 / 4).map(|y| (row(y) - row(y + 1)).abs()).collect();
+        let worst = steps.iter().copied().fold(0.0, f32::max);
+        println!("the seventh floor's join: the ceiling changes by {worst:.2} from one row to the next at most");
+        if worst > 1.2 {
+            bad.push(format!("the seventh floor's join shows: a step of {worst:.1}"));
+        }
         assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
     }
 
