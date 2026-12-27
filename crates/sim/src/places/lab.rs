@@ -152,7 +152,7 @@ pub fn build() -> World {
         h: 0.52,
         size: 0.115,
         ink: [0.74, 0.62, 0.36],
-        sung: false,
+        ..Default::default()
     });
     b.a.interacts.push(Interact {
         id: "cell-plaque",

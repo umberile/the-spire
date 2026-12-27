@@ -481,7 +481,7 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
     }));
     b.solid("seven hundred and twelve", Support::Fixed, |g| g.place(at.p, at.q, |g| door(g, (Mat::Wood, [0.40, 0.56, 0.50]), (Mat::Wood, [0.86, 0.83, 0.74]))));
     let plate = Iso::new(v3(0.0, 1.59, 0.0195), Quat::IDENTITY).then(&at);
-    b.a.signs.push(Sign { text: "712", pose: plate, w: 0.26, h: 0.13, size: 0.115, ink: [0.10, 0.06, 0.04], sung: false });
+    b.a.signs.push(Sign { text: "712", pose: plate, w: 0.26, h: 0.13, size: 0.115, ink: [0.10, 0.06, 0.04], ..Default::default() });
     b.solid("a piece of floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Panel, shade(OAK, 0.55));
         for k in 0..14 {
@@ -571,7 +571,7 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         });
     }));
     for (text, y, size) in [("FIRST LANDING", 0.075f32, 0.080f32), ("GUESTS ARE ASKED NOT", -0.015, 0.048), ("TO LOOK FOR THE GROUND", -0.085, 0.048)] {
-        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.06, 0.0) + tip * v3(0.0, y, 0.0135), tip), w: 0.76, h: 0.11, size, ink: [0.10, 0.07, 0.05], sung: false });
+        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.06, 0.0) + tip * v3(0.0, y, 0.0135), tip), w: 0.76, h: 0.11, size, ink: [0.10, 0.07, 0.05], ..Default::default() });
     }
 }
 

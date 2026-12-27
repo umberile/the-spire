@@ -6,7 +6,8 @@ use crate::body::Body;
 use crate::bvh::Tri;
 use crate::geo::Mat;
 use crate::level::*;
-use crate::sim::{Event, Sim, DT};
+use crate::player::Player;
+use crate::sim::{Event, Sim, ABED, DT, RISING};
 use crate::world::{Hit, World};
 use glam::{Vec2, Vec3};
 
@@ -17,6 +18,8 @@ pub const HEAVY: f32 = 45.0;
 /// How far Manus reaches, and how far a voice carries.
 pub const REACH: f32 = 14.0;
 pub const EARSHOT: f32 = 26.0;
+/// How far off a plumb plate can still be made out.
+pub const PLUMB: f32 = 70.0;
 /// Weight of the traveller, boots and all.
 pub const TRAVELLER: f32 = 80.0;
 
@@ -72,6 +75,8 @@ pub enum Aim {
     Body(usize),
     Part(usize),
     Node(usize),
+    /// A plumb plate: which of `World::roses`, or none in particular.
+    Rose(Option<usize>),
     Nothing,
 }
 
@@ -90,7 +95,7 @@ pub fn shapes(w: &World) -> Vec<Shape> {
                 let m = &w.meshes[p.hull.unwrap_or(p.mesh)];
                 for t in m.idx.chunks_exact(3) {
                     let v = [t[0], t[1], t[2]].map(|i| m.verts[i as usize]);
-                    base.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), u32::MAX, v[0].mat as u8, false));
+                    base.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), u32::MAX, v[0].mat as u8, p.plumb && v[0].mat as u8 == Mat::Slate as u8));
                 }
             }
             Shape { now: base.clone(), base, lo: Vec3::ZERO, hi: Vec3::ZERO }
@@ -124,6 +129,8 @@ impl Sim {
                 }
                 (_, Drive::Plate(id)) => self.flags.extend(w.plates.iter().filter(|q| q.id == id).map(|q| q.flag.to_string())),
                 (_, Drive::Eye(id)) => self.flags.extend(w.eyes.iter().filter(|q| q.id == id).map(|q| q.flag.to_string())),
+                // What comes and goes by itself is not a door.
+                (Motion::Here, _) => continue,
                 _ => {}
             }
             (self.parts[k].x, self.parts[k].to) = (1.0, 1.0);
@@ -156,7 +163,11 @@ impl Sim {
     /// Put a part's triangles where the part is.
     pub(crate) fn reshape(&mut self, k: usize) {
         let iso = self.poses[k];
-        let gone = matches!(self.world.parts[k].motion, Motion::Burn { .. }) && self.parts[k].x > 0.5;
+        let gone = match self.world.parts[k].motion {
+            Motion::Burn { .. } => self.parts[k].x > 0.5,
+            Motion::Here => self.parts[k].x < 0.5,
+            _ => false,
+        };
         let s = &mut self.shapes[k];
         s.now.clear();
         (s.lo, s.hi) = (Vec3::MAX, Vec3::MIN);
@@ -244,6 +255,7 @@ impl Sim {
                         m.to = self.gaze[i];
                     }
                 }
+                Drive::While(a, b) => m.to = ((a.is_empty() || self.flags.contains(a)) && (b.is_empty() || !self.flags.contains(b))) as u8 as f32,
                 Drive::Hand | Drive::Heat => {}
             }
             match p.motion {
@@ -256,6 +268,13 @@ impl Sim {
                         m.x = (m.x + p.speed * DT).min(1.0);
                     }
                     m.v = (m.x - was.x) / DT;
+                }
+                Motion::Here => {
+                    if m.x != m.to {
+                        m.x = m.to;
+                        self.reshape(k);
+                    }
+                    continue;
                 }
                 _ => {
                     m.x += (m.to - m.x).clamp(-p.speed * DT, p.speed * DT);
@@ -565,7 +584,7 @@ impl Sim {
             }
             Aim::Part(k) => self.turn_part(k, hit.unwrap().pos, d),
             Aim::Node(i) => self.swings[i].vel += 3.2,
-            Aim::Nothing => {}
+            Aim::Rose(_) | Aim::Nothing => {}
         }
         // Small flames do not stand up to it.
         let from = path.via.point(p.eye());
@@ -577,6 +596,170 @@ impl Sim {
                 self.wicks[i].lit = false;
                 self.wicks[i].heat = 0.0;
                 self.events.push(Event::Snuffed { area: a, pos: at });
+            }
+        }
+    }
+
+    // ---- The plumb line ----
+
+    /// The plumb plate being looked at, where on it, and which way it faces,
+    /// all as seen from here.
+    pub fn sight(&self) -> Option<(Option<usize>, Vec3, Vec3)> {
+        let p = &self.player;
+        let (o, d) = (p.eye(), p.look());
+        let straight = |d: Vec3| self.cast(p.area, o, d, PLUMB, true).filter(|h| h.plumb);
+        let named = |h: &Hit| {
+            (0..self.world.roses.len()).find(|&i| {
+                let r = &self.world.roses[i];
+                r.area == h.area && self.rose(i).p.distance(h.pos) < r.r * 1.3
+            })
+        };
+        let answer = |h: Hit| {
+            let back = h.via.inv();
+            (named(&h), back.point(h.pos), back.dir(h.normal))
+        };
+        if let Some(h) = straight(d) {
+            return Some(answer(h));
+        }
+        // Near enough counts, as long as it is really in view.
+        let mut best = 0.045f32;
+        let mut out = None;
+        for (i, r) in self.world.roses.iter().enumerate().filter(|r| r.1.area == p.area) {
+            let to = self.rose(i).p - o;
+            let l = to.length();
+            let off = ((to.normalize_or(d) - d).length() - r.r * 0.7 / l.max(0.1)).max(0.0);
+            if l > PLUMB || off >= best {
+                continue;
+            }
+            if let Some(h) = straight(to / l).filter(|h| (h.dist - l).abs() < 0.3) {
+                best = off;
+                out = Some(answer(h));
+            }
+        }
+        out
+    }
+
+    /// Where plate `i` is now.
+    pub fn rose(&self, i: usize) -> Iso {
+        let r = &self.world.roses[i];
+        r.part.map_or(r.pose, |k| r.pose.then(&self.poses[k]))
+    }
+
+    /// Everything solid close enough to be in the way of turning over.
+    fn close_by(&self) -> Vec<Tri> {
+        let p = &self.player;
+        let mid = p.pos + p.up() * (p.height() * 0.5);
+        let r = Vec3::splat(2.2);
+        let mut tris = vec![];
+        self.world.gather(p.area, mid, mid - r, mid + r, &mut tris);
+        self.parts_near(p.area, mid - r, mid + r, &mut tris);
+        tris
+    }
+
+    fn tip_to(&mut self, up: Vec3) -> bool {
+        let tris = self.close_by();
+        if !self.player.upend(up, &tris) {
+            self.events.push(Event::Fizzle);
+            self.events.push(Event::Say("There isn't the room here to stand that way up."));
+            return false;
+        }
+        // It happened between one moment and the next; the camera makes up
+        // the difference.
+        self.prev = self.player;
+        self.events.push(Event::Tipped);
+        true
+    }
+
+    /// Make the surface looked at the floor.
+    pub(crate) fn plumb(&mut self) {
+        let p = self.player;
+        match self.sight() {
+            Some((_, _, n)) if p.up().dot(n) > 0.9999 => {
+                self.events.push(Event::Fizzle);
+                self.events.push(Event::Say("That is your floor already."));
+            }
+            Some((_, at, n)) => {
+                let from = p.eye() + p.look_rot() * Vec3::new(0.16, -0.22, -0.3);
+                if self.tip_to(n) {
+                    self.line = Some((p.area, from, at, 0.0));
+                }
+            }
+            None => {
+                self.events.push(Event::Fizzle);
+                if std::mem::take(&mut self.puzzled) > 4.0 {
+                    self.events.push(Event::Say("Nothing over there has an opinion about which way is down. It wants a slate with a brass rose in it."));
+                }
+            }
+        }
+    }
+
+    /// Go back to the down that everybody else uses.
+    pub(crate) fn right_way_up(&mut self) {
+        if self.player.up().y > 0.9999 {
+            self.events.push(Event::Fizzle);
+        } else {
+            self.tip_to(Vec3::Y);
+        }
+    }
+
+    // ---- Sleep, and what happens meanwhile ----
+
+    pub(crate) fn lie_down(&mut self, id: &str) {
+        if let Some(i) = self.world.beds.iter().position(|b| b.id == id) {
+            if self.held.is_some() {
+                self.drop_held(Vec3::ZERO);
+            }
+            self.asleep = Some((i, 0.0));
+            self.events.push(Event::Lay);
+        }
+    }
+
+    pub(crate) fn doze(&mut self) {
+        let Some((i, t)) = self.asleep else { return };
+        let to = t + DT;
+        if t < ABED && to >= ABED {
+            let w = self.world.clone();
+            let from = &w.beds[i];
+            if let Some(j) = w.beds.iter().position(|b| b.id == from.wakes) {
+                let b = &w.beds[j];
+                self.player = Player::new(b.area, b.stand);
+                self.prev = self.player;
+                self.wisp = None;
+                self.embers.clear();
+                self.pulses.clear();
+                self.asleep = Some((j, to));
+                self.events.push(Event::Woke);
+                if !from.text.is_empty() {
+                    self.events.push(Event::Say(from.text));
+                }
+                self.events.push(Event::Checkpoint);
+                return;
+            }
+        }
+        self.asleep = (to < ABED + RISING).then_some((i, to));
+    }
+
+    /// How dark it is behind the eyes, 0 to 1, and how far onto the pillow.
+    pub fn drowse(&self) -> (f32, f32) {
+        let Some((_, t)) = self.asleep else { return (0.0, 0.0) };
+        let s = |a: f32, b: f32| {
+            let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        (s(1.1, 2.3) * (1.0 - s(ABED + 0.3, ABED + 1.7)), s(0.0, 1.3) * (1.0 - s(ABED + 1.6, ABED + RISING)))
+    }
+
+    /// Notice having come round to the far end of somewhere.
+    pub(crate) fn go_round(&mut self) {
+        let w = self.world.clone();
+        for r in w.rounds.iter().filter(|r| r.area == self.player.area) {
+            let n = self.talk.get(r.id).copied().unwrap_or(0);
+            let (mid, half) = r.ends[(n + 1) % 2];
+            if (self.player.pos + self.player.up() - mid).abs().cmple(half).all() {
+                self.talk.insert(r.id.into(), n + 1);
+                if let Some(f) = r.flags.get(n) {
+                    self.flags.insert(f.to_string());
+                }
             }
         }
     }

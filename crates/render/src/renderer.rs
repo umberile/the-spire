@@ -285,6 +285,7 @@ struct View {
     lights: (u32, u32),
     fx: (u32, u32),
     sung: (u32, u32),
+    told: (u32, u32),
 }
 
 pub struct Renderer {
@@ -941,7 +942,7 @@ impl Renderer {
                     let q = [v(x0, y1, u0, w1), v(x1, y1, u1, w1), v(x1, y0, u1, w0), v(x0, y0, u0, w0)];
                     one.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
                 });
-                if s.sung {
+                if s.sung || s.loose() {
                     sung.push((si, one));
                 } else {
                     sv.extend(one);
@@ -1174,6 +1175,7 @@ impl Renderer {
             lights: (0, 0),
             fx: (0, 0),
             sung: (0, 0),
+            told: (0, 0),
         }];
         let mut gate_verts: Vec<[f32; 3]> = vec![];
         let mut i = 0;
@@ -1237,6 +1239,7 @@ impl Renderer {
                     lights: (0, 0),
                     fx: (0, 0),
                     sung: (0, 0),
+            told: (0, 0),
                 });
                 // The doorway's shape, with a shallow box behind it so that it
                 // still fills the view when the eye is right in the opening.
@@ -1613,6 +1616,14 @@ impl Renderer {
                 }
             }
             v.sung.1 = sung.len() as u32;
+            for &(_, i, at) in f.told.iter().filter(|s| s.0 == v.area) {
+                if let Some((_, vs)) = gw.areas[v.area].sung.iter().find(|s| s.0 == i) {
+                    if sung.len() + vs.len() <= 6 * 1024 {
+                        sung.extend(vs.iter().map(|q| SignV { pos: at.point(q.pos.into()).into(), ..*q }));
+                    }
+                }
+            }
+            v.told = (v.sung.1, sung.len() as u32);
             slots.push(u);
         }
         self.stats.views = views.len() as u32;
@@ -2069,6 +2080,12 @@ impl Draw<'_> {
             p.set_pipeline(&pipes.sign);
             p.set_vertex_buffer(0, b.slice(..));
             p.draw(0..*n, 0..1);
+            st.draws += 1;
+        }
+        if v.told.1 > v.told.0 {
+            p.set_pipeline(&pipes.sign);
+            p.set_vertex_buffer(0, self.r.sung_buf.slice(..));
+            p.draw(v.told.0..v.told.1, 0..1);
             st.draws += 1;
         }
         if v.sung.1 > v.sung.0 {

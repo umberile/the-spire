@@ -22,7 +22,7 @@ const CONTROLS: &[(&str, &str)] = &[
     ("E", "Read, pick up, put down, light, ring"),
     ("Left button", "Use the discipline in hand, once you have one"),
     ("Right button or F", "Its second use, or throw what you carry"),
-    ("1 2 3, Q or wheel", "Choose a discipline"),
+    ("1 to 4, Q or wheel", "Choose a discipline"),
     ("J", "Journal"),
     ("Esc", "Pause"),
     ("F5", "Save"),
@@ -187,7 +187,7 @@ fn disciplines(g: &Game, s: &Sim, p: &mut Pen) {
     for m in mine {
         let on = s.chosen == Some(m);
         let (k, n) = word(p, m);
-        p.ui.text(Face::Bold, px * 0.72, at, y + px * 1.02, Align::Left, faded(if on { WARM } else { DIM }, a), ["1", "2", "3"][m as usize]);
+        p.ui.text(Face::Bold, px * 0.72, at, y + px * 1.02, Align::Left, faded(if on { WARM } else { DIM }, a), ["1", "2", "3", "4"][m as usize]);
         p.ui.text(Face::Regular, px, at + k, y + px * 1.02, Align::Left, faded(if on { WORDS } else { DIM }, a), m.name());
         at += k + n + gap;
     }

@@ -243,6 +243,55 @@ impl Bot {
         }
         Ok(())
     }
+    /// Let the plumb line down at a point, fall, and land.
+    pub fn plumb(&mut self, at: Vec3) -> Res {
+        self.choose(Art::Gravitas)?;
+        self.look_at(at)?;
+        self.tick(Input::default());
+        let up = self.sim.player.up();
+        self.press_cast();
+        if self.sim.player.up().dot(up) > 0.999 {
+            return Err(format!("no plate answered at {at:.2}: {}, aiming at {:?}, {:?}", self.place(), self.sim.aimed, self.seen.last()));
+        }
+        self.land()
+    }
+    /// The same at a named number of plate.
+    pub fn plumb_to(&mut self, rose: usize) -> Res {
+        self.plumb(self.sim.rose(rose).p)
+    }
+    /// Let go of it again.
+    pub fn upright(&mut self) -> Res {
+        self.choose(Art::Gravitas)?;
+        self.press_throw();
+        if self.sim.player.up().y < 0.999 {
+            return Err(format!("could not turn back: {}", self.place()));
+        }
+        self.land()
+    }
+    pub fn land(&mut self) -> Res {
+        for _ in 0..420 {
+            self.tick(Input::default());
+            if self.sim.player.grounded && self.sim.player.tip >= 1.0 {
+                return Ok(());
+            }
+        }
+        Err(format!("never landed: {}", self.place()))
+    }
+    /// Lie down, and wait to be up again.
+    pub fn sleep(&mut self, bed: &str) -> Res {
+        self.use_thing(bed)?;
+        if self.sim.asleep.is_none() {
+            return Err(format!("could not lie down in {bed}"));
+        }
+        for _ in 0..600 {
+            self.tick(Input::default());
+            if self.sim.asleep.is_none() {
+                self.wait(0.3);
+                return Ok(());
+            }
+        }
+        Err(format!("never woke up in {bed}"))
+    }
     pub fn sing(&mut self) -> Res {
         self.choose(Art::Vox)?;
         self.press_cast();

@@ -274,6 +274,8 @@ pub enum Verb {
     Set(&'static str),
     /// Sit down in a learning circle.
     Sit(&'static str),
+    /// Lie down in this bed.
+    Sleep(&'static str),
 }
 
 /// Something you can look at and press E on.
@@ -315,16 +317,17 @@ pub enum Art {
     Ignis,
     Manus,
     Vox,
+    Gravitas,
 }
 
 impl Art {
-    pub const ALL: [Art; 3] = [Art::Ignis, Art::Manus, Art::Vox];
+    pub const ALL: [Art; 4] = [Art::Ignis, Art::Manus, Art::Vox, Art::Gravitas];
     pub fn name(self) -> &'static str {
-        ["Ignis", "Manus", "Vox"][self as usize]
+        ["Ignis", "Manus", "Vox", "Gravitas"][self as usize]
     }
     /// The flag that says it has been learned.
     pub fn flag(self) -> &'static str {
-        ["knows:ignis", "knows:manus", "knows:vox"][self as usize]
+        ["knows:ignis", "knows:manus", "knows:vox", "knows:gravitas"][self as usize]
     }
 }
 
@@ -356,6 +359,9 @@ pub enum Motion {
     /// A hanging cloth of this half-width and half-height, facing +z. It burns
     /// away from wherever it catches.
     Burn { half: Vec2 },
+    /// There or not there, and nothing between. For things that are different
+    /// when you come back.
+    Here,
 }
 
 /// What a part answers to.
@@ -371,6 +377,8 @@ pub enum Drive {
     Hand,
     /// Heat.
     Heat,
+    /// While the first flag is set (always, if empty) and the second is not.
+    While(&'static str, &'static str),
 }
 
 /// What a moving part sounds like.
@@ -400,6 +408,8 @@ pub struct Part {
     /// How much of its journey it covers in a second.
     pub speed: f32,
     pub noise: Noise,
+    /// The slate on it is a plumb plate, and goes on being one as it moves.
+    pub plumb: bool,
 }
 
 impl Part {
@@ -427,7 +437,7 @@ impl Part {
                 };
                 Iso::new(self.pose.p + by * d, q)
             }
-            Motion::Burn { .. } => self.pose,
+            Motion::Burn { .. } | Motion::Here => self.pose,
         }
     }
 }
@@ -502,6 +512,57 @@ pub struct Echo {
     pub lines: &'static [&'static str],
 }
 
+/// A plumb plate: where it is and which way it faces, for whoever is aiming at
+/// it. What makes it one is its stone, not this.
+#[derive(Clone, Debug)]
+pub struct Rose {
+    pub area: usize,
+    pub part: Option<usize>,
+    /// Middle of its face, facing +z; on the part, if it has one.
+    pub pose: Iso,
+    pub r: f32,
+}
+
+/// Somewhere to sleep, and where you are when you wake up.
+#[derive(Clone, Debug)]
+pub struct Bed {
+    pub id: &'static str,
+    pub area: usize,
+    /// Your eyes, with your head on the pillow.
+    pub head: Iso,
+    /// Your feet, once you are out of it again.
+    pub stand: Iso,
+    /// The bed you wake up in.
+    pub wakes: &'static str,
+    /// What comes to you on waking in that one.
+    pub text: &'static str,
+}
+
+/// Two ends of a place, neither in sight of the other. Coming to one having
+/// last been at the other is one more time round: the `n`th sets `id:n`, which
+/// may change whatever is at the end you have just left.
+#[derive(Clone, Debug)]
+pub struct Round {
+    pub id: &'static str,
+    pub area: usize,
+    /// Middle and half-size of each. You begin at the first.
+    pub ends: [(Vec3, Vec3); 2],
+    /// What the last few set, once it has nothing new to do.
+    pub flags: &'static [&'static str],
+}
+
+/// A band playing somewhere, for as long as `when` is set and `until` is not.
+#[derive(Clone, Debug)]
+pub struct Tune {
+    pub area: usize,
+    pub pos: Vec3,
+    /// How far off it is half as loud, and how much wall is in the way.
+    pub near: f32,
+    pub wall: f32,
+    pub when: &'static str,
+    pub until: &'static str,
+}
+
 /// One thing that can be so or not.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum When {
@@ -515,6 +576,8 @@ pub enum When {
     At(&'static str, f32),
     /// This part is on the move.
     Moves(&'static str),
+    /// The flag has been set for this many seconds.
+    Since(&'static str, f32),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.
@@ -534,6 +597,8 @@ pub struct Beacon {
     pub pos: Vec3,
     pub size: f32,
     pub color: Vec3,
+    /// How far off it lights things up: 0 for one that is only seen.
+    pub reach: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -655,10 +720,12 @@ pub struct Veil {
 pub struct Opening {
     pub name: String,
     pub path: Vec<Vec3>,
+    /// Which way up whoever uses it is.
+    pub up: Vec3,
 }
 
 /// Writing on something in the world: checked to fit its plate.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Sign {
     pub text: &'static str,
     /// Middle of the face it is written on, facing +z of the pose.
@@ -669,6 +736,19 @@ pub struct Sign {
     pub ink: [f32; 3],
     /// Not there to be seen until a voice has passed over it.
     pub sung: bool,
+    /// There only once this flag is set (always, if empty) ...
+    pub when: &'static str,
+    /// ... and only until this one is.
+    pub until: &'static str,
+    /// Fixed to this part, `pose` being where on it.
+    pub on: Option<usize>,
+}
+
+impl Sign {
+    /// Not always there, or not always in the same place.
+    pub fn loose(&self) -> bool {
+        !self.when.is_empty() || !self.until.is_empty() || self.on.is_some()
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -794,7 +874,12 @@ impl AreaBuilder {
     }
 
     pub fn opening(&mut self, name: &str, path: &[Vec3]) {
-        self.a.openings.push(Opening { name: name.into(), path: path.to_vec() });
+        self.opening_up(name, Vec3::Y, path);
+    }
+
+    /// The same, for somebody who is some other way up.
+    pub fn opening_up(&mut self, name: &str, up: Vec3, path: &[Vec3]) {
+        self.a.openings.push(Opening { name: name.into(), path: path.to_vec(), up });
     }
 
     pub fn finish(mut self) -> Area {

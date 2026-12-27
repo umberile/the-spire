@@ -157,7 +157,7 @@ impl Site {
         self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "" });
     }
     fn sign(&mut self, text: &'static str, pose: Iso, w: f32, h: f32, size: f32) {
-        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], sung: false });
+        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], ..Default::default() });
     }
 }
 
@@ -425,7 +425,7 @@ fn the_front(s: &mut Site) {
         let round = v3(mid.z, r, (tower::radius(h - DOOR_Y + 40.0) - r) / 40.0);
         b.a.veils.push(Veil { center: v3(x, h, 30.0 + h * 0.05), round, size, yaw, density: d, seed });
     }
-    b.a.beacons.push(Beacon { flag: "chapel-lit", pos: v3(17.0, 815.0, -12.0), size: 15.0, color: v3(1.0, 0.62, 0.26) * 1.3 });
+    b.a.beacons.push(Beacon { flag: "chapel-lit", pos: v3(17.0, 815.0, -12.0), size: 15.0, color: v3(1.0, 0.62, 0.26) * 1.3, reach: 0.0 });
 }
 
 /// The sun that heads each colossus's rod.
@@ -862,7 +862,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         (0.02, 0.066, "HAD NOT HEARD IT\nNOBODY HAS OILED THEM\nSINCE THEY WERE HUNG"),
         (-0.30, 0.066, "ON HIS SIDE\nTHE FLOOR HAD BEEN SWEPT"),
     ] {
-        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], sung: false });
+        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], ..Default::default() });
     }
     b.solid("sexton's shelf", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, wood);
@@ -933,7 +933,7 @@ fn chapel(s: &mut Site, w: &mut World) {
     let mouth = pivot - Vec3::Y * 0.65;
     b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "" });
     b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "" });
-    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], sung: false });
+    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], ..Default::default() });
 
     // Pews and a roof beam that came down.
     for (i, (x, zz, yaw)) in [(2.55f32, 5.6f32, 0.0f32), (2.5, 4.1, 0.05), (2.6, 2.5, -0.08), (-2.6, 1.0, 0.03), (2.45, 0.8, 0.22), (-2.5, -0.8, -0.04)].into_iter().enumerate() {

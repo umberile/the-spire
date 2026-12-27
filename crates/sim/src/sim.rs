@@ -56,6 +56,11 @@ pub enum Event {
     Sat,
     Think(&'static str),
     Learned(Art),
+    /// "Up" has changed.
+    Tipped,
+    /// Lies down, and is somewhere else on waking.
+    Lay,
+    Woke,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -148,6 +153,10 @@ pub struct Sim {
     pub chosen: Option<Art>,
     /// Sitting in a circle, and for how long.
     pub rapt: Option<(usize, f32)>,
+    /// In a bed, and for how long. After `ABED` seconds it is the other bed.
+    pub asleep: Option<(usize, f32)>,
+    /// The line from the hand to the last plate that answered, and its age.
+    pub line: Option<(usize, Vec3, Vec3, f32)>,
     /// What Manus would take hold of now.
     pub aimed: works::Aim,
     pub flags: BTreeSet<String>,
@@ -159,7 +168,19 @@ pub struct Sim {
     last: Input,
     touched: f32,
     second: Second,
+    /// Where the traveller last stood firmly.
+    firm: Player,
+    /// Seconds on the ground so far; below nothing, seconds off it.
+    footing: f32,
+    /// How long flags that something is waiting on have been set.
+    ages: BTreeMap<&'static str, f32>,
+    /// How long since something last did not know which way is down.
+    pub(crate) puzzled: f32,
 }
+
+/// Seconds from lying down to waking up, and from then to being on your feet.
+pub const ABED: f32 = 3.0;
+pub const RISING: f32 = 3.4;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
@@ -214,6 +235,8 @@ impl Sim {
             speaking: None,
             chosen: world.known.first().copied(),
             rapt: None,
+            asleep: None,
+            line: None,
             aimed: works::Aim::Nothing,
             player,
             prev: player,
@@ -232,6 +255,10 @@ impl Sim {
             last: Input::default(),
             touched: 0.0,
             second: Second::default(),
+            firm: player,
+            footing: 0.0,
+            ages: BTreeMap::new(),
+            puzzled: 9.0,
             world,
         };
         for k in 0..sim.parts.len() {
@@ -373,7 +400,7 @@ impl Sim {
         best.map(|(_, f, at, via)| (f, at, via))
     }
 
-    fn drop_held(&mut self, push: Vec3) {
+    pub(crate) fn drop_held(&mut self, push: Vec3) {
         self.mind = None;
         if let Some((b, via)) = self.held.take() {
             self.bodies[b].vel = self.bodies[b].vel * 0.35 + via.dir(push);
@@ -460,6 +487,7 @@ impl Sim {
                         self.flags.insert(flag.to_string());
                     }
                     Verb::Sit(id) => self.sit(id),
+                    Verb::Sleep(id) => self.lie_down(id),
                     Verb::Finish(doc) => {
                         self.note(doc);
                         self.events.push(Event::Read(doc));
@@ -529,7 +557,8 @@ impl Sim {
     pub fn tick(&mut self, inp: &Input) {
         // Nobody walks off in the middle of a thought.
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
-        let inp = if self.rapt.is_some() { &quiet } else { inp };
+        let still = Input::default();
+        let inp = if self.asleep.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
         let w = self.world.clone();
         self.time += DT as f64;
         self.prev = self.player;
@@ -695,6 +724,13 @@ impl Sim {
                 }
             }
         }
+        for f in w.rules.iter().flat_map(|r| &r.when).filter_map(|c| if let When::Since(f, _) = c { Some(*f) } else { None }).collect::<std::collections::BTreeSet<_>>() {
+            if self.flags.contains(f) {
+                *self.ages.entry(f).or_default() += DT;
+            } else {
+                self.ages.remove(f);
+            }
+        }
         for v in &w.rules {
             let lit = |id: &str| w.wicks.iter().zip(&self.wicks).any(|(d, s)| d.id == id && s.lit);
             let so = v.when.iter().all(|c| match *c {
@@ -705,6 +741,7 @@ impl Sim {
                 When::Read(d) => self.journal.iter().any(|j| j == d),
                 When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
                 When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
+                When::Since(f, t) => self.ages.get(f).is_some_and(|a| *a >= t),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {
@@ -724,6 +761,10 @@ impl Sim {
         self.resound();
         self.tend_wisp();
         self.dream();
+        self.doze();
+        self.go_round();
+        self.puzzled += DT;
+        self.line = self.line.map(|l| (l.0, l.1, l.2, l.3 + DT)).filter(|l| l.3 < 0.7);
         self.sensed = self.sensed.map(|t| t + DT).filter(|t| *t < 6.0);
         let mut embers = std::mem::take(&mut self.embers);
         embers.retain_mut(|e| {
@@ -750,12 +791,20 @@ impl Sim {
             s.angle += s.vel * DT;
         }
 
-        // Fallen out of the world: set back, not punished.
-        if self.player.pos.y < w.areas[self.player.area].floor {
-            let a = self.player.area;
-            let at = w.areas[a].spawn;
-            self.player = Player::new(a, at);
+        // Fallen out of the world, or falling along it for ever: set back a
+        // short way, not punished.
+        let p = &self.player;
+        let more = if p.grounded { DT } else { -DT };
+        self.footing = more + if (self.footing > 0.0) == p.grounded { self.footing } else { 0.0 };
+        if self.footing > 0.5 && p.on == u32::MAX && p.tip >= 1.0 {
+            self.firm = Player { vel: Vec3::ZERO, ..*p };
+        }
+        let upright = p.up().y > 0.999;
+        if p.pos.y < w.areas[p.area].floor || (!upright && self.footing < -4.5) {
+            let a = p.area;
+            self.player = if self.firm.area == a && self.firm.pos.y > w.areas[a].floor { self.firm } else { Player::new(a, w.areas[a].spawn) };
             self.prev = self.player;
+            self.footing = 0.0;
             self.say("The ground thinks better of it, and puts you back.");
         }
 
@@ -792,9 +841,14 @@ impl Sim {
                 self.events.push(Event::Chose(to));
             }
         }
-        self.aimed = if self.chosen == Some(Art::Manus) && self.held.is_none() { self.aim().0 } else { works::Aim::Nothing };
-        let cast = inp.cast && !self.last.cast && self.rapt.is_none();
-        let other = inp.throw && !self.last.throw && self.rapt.is_none();
+        self.aimed = match self.chosen {
+            Some(Art::Manus) if self.held.is_none() => self.aim().0,
+            Some(Art::Gravitas) => self.sight().map_or(works::Aim::Nothing, |s| works::Aim::Rose(s.0)),
+            _ => works::Aim::Nothing,
+        };
+        let up = self.rapt.is_none() && self.asleep.is_none();
+        let cast = inp.cast && !self.last.cast && up;
+        let other = inp.throw && !self.last.throw && up;
         if other && self.held.is_some() {
             let dir = self.player.look();
             let mass = w.bodies[self.held.unwrap().0].mass;
@@ -815,12 +869,15 @@ impl Sim {
                     self.sensed = Some(0.0);
                     self.events.push(Event::Sensed);
                 }
+                Some(Art::Gravitas) => self.right_way_up(),
                 None => {}
             }
         } else if cast && self.chosen == Some(Art::Manus) && self.held.is_none() {
             self.take_hold();
         } else if cast && self.chosen == Some(Art::Vox) {
             self.sing();
+        } else if cast && self.chosen == Some(Art::Gravitas) {
+            self.plumb();
         } else if cast && self.chosen == Some(Art::Ignis) && self.embers.len() < 12 {
             let p = &self.player;
             let from = p.eye() + p.look_rot() * Vec3::new(0.12, -0.12, -0.15);
@@ -873,6 +930,7 @@ impl Sim {
         sim.player = s.player;
         sim.player.area = area;
         sim.prev = sim.player;
+        sim.firm = sim.player;
         for (id, (an, b)) in &s.bodies {
             let (Some(i), Some(a)) = (world.bodies.iter().position(|d| d.id == id), world.area_named(an)) else {
                 continue;

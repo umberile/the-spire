@@ -54,6 +54,8 @@ pub struct Frame<'a> {
     pub fx: Vec<(usize, Vec3, Fx)>,
     /// Sung writing on show: place, number, how clearly.
     pub sung: Vec<(usize, usize, f32)>,
+    /// Writing that is there for the time being: place and number.
+    pub told: Vec<(usize, usize, Iso)>,
     /// A note spreading through a place: from where, how far, how loud.
     pub pulse: Option<(usize, Vec3, f32, f32)>,
     /// Doorways covered from this side, by place and number.
@@ -86,7 +88,7 @@ fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
 
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
-        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
+        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
                 let k = 1.0 + (wobble(time, i as f32) - 1.0) * l.flicker;
@@ -174,13 +176,32 @@ impl<'a> Frame<'a> {
         let up = p.up().lerp(q.up(), t).normalize_or(q.up());
         let feet = p.pos.lerp(q.pos, t);
         let h = (p.height() + p.ease) * (1.0 - t) + (q.height() + q.ease) * t - 0.14;
-        let rot = q.sway * q.look_rot();
-        let want = feet + up * h + rot * bob;
+        let ((sa, la), (sb, lb)) = (p.behind(), q.behind());
+        let rot = sa.slerp(sb, t) * q.look_rot();
+        let want = feet + up * h + la.lerp(lb, t) + rot * bob;
         // The eye may still be on the near side of a doorway just crossed.
         let path = world.trace(q.area, q.eye(), want);
-        let cam = Camera { area: path.area, pose: Iso::new(path.pos, (path.via.q * rot).normalize()), fov };
+        let mut cam = Camera { area: path.area, pose: Iso::new(path.pos, (path.via.q * rot).normalize()), fov };
+        // On the way down to a pillow, or up from one.
+        let (shut, down) = sim.drowse();
+        if let (Some((i, _)), true) = (sim.asleep, down > 0.0) {
+            let b = &world.beds[i].head;
+            cam.pose = Iso::new(cam.pose.p.lerp(b.p, down), cam.pose.q.slerp(b.q, down));
+        }
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
+        f.fade = shut;
+        for (area, a) in world.areas.iter().enumerate() {
+            for (i, s) in a.signs.iter().enumerate().filter(|(_, s)| !s.sung && s.loose()) {
+                if (s.when.is_empty() || sim.flags.contains(s.when)) && (s.until.is_empty() || !sim.flags.contains(s.until)) {
+                    let at = s.on.map_or(Iso::ID, |k| {
+                        let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
+                        Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t))
+                    });
+                    f.told.push((area, i, at));
+                }
+            }
+        }
         let mix = |i: usize| {
             let (a, b) = (&sim.prev_bodies[i], &sim.bodies[i]);
             if a.area != b.area { b.iso() } else { Iso::new(a.pos.lerp(b.pos, t), a.rot.slerp(b.rot, t)) }
@@ -212,6 +233,9 @@ impl<'a> Frame<'a> {
             let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
             let iso = Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t));
             let m = &sim.parts[k];
+            if p.motion == Motion::Here && m.x < 0.5 {
+                continue;
+            }
             let mut burn = None;
             if let Motion::Burn { half } = p.motion {
                 if m.x >= 1.0 {
@@ -276,6 +300,9 @@ impl<'a> Frame<'a> {
                 if sim.flags.contains(b.flag) {
                     let k = 0.85 + 0.15 * (time * 0.9).sin() * (time * 0.37).cos();
                     f.fx.push((area, b.pos, Fx::Glow { size: b.size, color: b.color * k, floor: None }));
+                    if b.reach > 0.0 {
+                        f.lights.push(DynLight { area, pos: b.pos, color: b.color * k * 8.0, steady: b.color * 8.0, radius: b.reach, shadow: false });
+                    }
                 }
             }
         }
@@ -306,6 +333,11 @@ impl<'a> Frame<'a> {
         match (sim.held, sim.mind, sim.aimed) {
             (Some((i, _)), Some(_), _) => hold(i, 0.11, &mut f),
             (None, _, Aim::Body(i)) => hold(i, 0.035, &mut f),
+            (_, _, Aim::Rose(Some(i))) => {
+                // The plate that would answer shows that it has noticed.
+                let (r, at) = (&world.roses[i], sim.rose(i));
+                f.fx.push((r.area, at.point(Vec3::Z * 0.06), Fx::Glow { size: r.r * 2.1, color: Vec3::new(1.0, 0.72, 0.34) * 0.10, floor: None }));
+            }
             _ => {}
         }
         if let Some(age) = sim.sensed {
@@ -342,6 +374,16 @@ impl<'a> Frame<'a> {
             for q in &world.echoes {
                 mark(q.area, q.pos, green * 0.7);
             }
+            for (i, r) in world.roses.iter().enumerate() {
+                mark(r.area, sim.rose(i).point(Vec3::Z * 0.05), Vec3::new(0.78, 0.44, 1.0));
+            }
+        }
+        if let Some((area, a, b, age)) = sim.line {
+            // A plumb line, drawn tight, and then not there.
+            let k = (1.0 - age / 0.7).powi(2);
+            let c = Vec3::new(1.0, 0.80, 0.46);
+            f.fx.push((area, a, Fx::Beam { to: b, width: 0.03, color: c * 0.9 * k }));
+            f.fx.push((area, b, Fx::Glow { size: 1.5, color: c * 0.35 * k, floor: None }));
         }
         for e in &sim.embers {
             f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false });

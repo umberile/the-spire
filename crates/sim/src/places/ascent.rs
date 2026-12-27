@@ -240,7 +240,7 @@ fn stonework(w: &mut World, b: &mut AreaBuilder) {
             w.meshes.push(g.mesh);
             let mesh = w.meshes.len() - 1;
             let id = [["works-0", "works-1", "works-2", "works-3"][i], ["works-4", "works-5", "works-6", "works-7"][i]][j];
-            w.parts.push(Part { on: None, id, area: 1, pose: Iso::new(p.point(c + Vec3::Y * y), p.q), mesh, hull: None, solid: false, motion: Motion::Spin { axis: Vec3::Z, rate }, by: Drive::Flag("engine"), speed: 0.3, noise: Noise::None });
+            w.parts.push(Part { on: None, id, area: 1, pose: Iso::new(p.point(c + Vec3::Y * y), p.q), mesh, hull: None, solid: false, motion: Motion::Spin { axis: Vec3::Z, rate }, by: Drive::Flag("engine"), speed: 0.3, noise: Noise::None, plumb: false });
         }
     }
 }
@@ -482,7 +482,7 @@ fn hall(w: &mut World, b: &mut AreaBuilder) {
         for (j, side) in [left, right].into_iter().enumerate() {
             let at = Iso::new(side.p + v3(0.0, 0.012, at_door(i)), side.q);
             let at = Iso::new(at.point(v3(0.0, 1.59, 0.0315)), at.q).then(&on_end);
-            b.a.signs.push(Sign { text: NUMBERS[i * 2 + j], pose: at, w: 0.26, h: 0.13, size: 0.115, ink: [0.10, 0.06, 0.04], sung: false });
+            b.a.signs.push(Sign { text: NUMBERS[i * 2 + j], pose: at, w: 0.26, h: 0.13, size: 0.115, ink: [0.10, 0.06, 0.04], ..Default::default() });
         }
     }
     // A lamp to a bay, first one side and then the other.
@@ -1115,7 +1115,7 @@ pub fn stars(w: &mut World) -> AreaBuilder {
         f(&mut g);
         w.meshes.push(g.mesh);
         let mesh = w.meshes.len() - 1;
-        w.parts.push(Part { on: None, id, area: 3, pose: Iso::new(at, q), mesh, hull: None, solid: false, motion, by: Drive::Flag("ascend"), speed: 1.0 / chamber::RIDE, noise: Noise::None });
+        w.parts.push(Part { on: None, id, area: 3, pose: Iso::new(at, q), mesh, hull: None, solid: false, motion, by: Drive::Flag("ascend"), speed: 1.0 / chamber::RIDE, noise: Noise::None, plumb: false });
         w.parts.len() - 1
     };
     // Open sides towards the car as it goes by, two thirds of the way up.

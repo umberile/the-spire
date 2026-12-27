@@ -274,7 +274,7 @@ pub fn handbills(b: &mut AreaBuilder, at: Vec3) {
         });
     }));
     let flat = Iso::new(at + Quat::from_rotation_y(turn(8)) * v3(0.0, 0.0292, -0.070), Quat::from_rotation_y(turn(8)) * Quat::from_rotation_x(-FRAC_PI_2));
-    b.a.signs.push(Sign { text: "ARE YOU AS GOOD\nAS YOU COULD BE?", pose: flat, w: 0.145, h: 0.046, size: 0.0145, ink: [0.16, 0.10, 0.09], sung: false });
+    b.a.signs.push(Sign { text: "ARE YOU AS GOOD\nAS YOU COULD BE?", pose: flat, w: 0.145, h: 0.046, size: 0.0145, ink: [0.16, 0.10, 0.09], ..Default::default() });
     b.interact(Interact::new("improve", "Read a handbill", Verb::Read("improve"), at + Vec3::Y * 0.03, 0.15, 2.4).dark());
 }
 
@@ -462,7 +462,7 @@ pub fn exchanges(b: &mut AreaBuilder, wall: Iso) {
             });
         }
     }));
-    b.a.signs.push(Sign { text: "EXCHANGES", pose: Iso::new(wall.point(v3(0.0, 0.3775, 0.0350)), wall.q), w: 0.56, h: 0.09, size: 0.064, ink: [0.12, 0.09, 0.08], sung: false });
+    b.a.signs.push(Sign { text: "EXCHANGES", pose: Iso::new(wall.point(v3(0.0, 0.3775, 0.0350)), wall.q), w: 0.56, h: 0.09, size: 0.064, ink: [0.12, 0.09, 0.08], ..Default::default() });
     b.interact(Interact::new("exchanges", "Read the board", Verb::Read("exchanges"), wall.point(v3(0.0, 0.0, 0.06)), 0.48, 2.8));
 }
 
@@ -625,7 +625,7 @@ pub fn seclusion(b: &mut AreaBuilder, wall: Iso, o: Hole) {
         g.boxy(v3(o.x - 0.155, slot - 0.215, 0.030), v3(o.x + 0.155, slot - 0.030, 0.0455));
     }));
     let card = Iso::new(wall.point(v3(o.x, slot - 0.122, 0.0465)), wall.q);
-    b.a.signs.push(Sign { text: "IN SECLUSION\nBACK IN 300 YEARS", pose: card, w: 0.27, h: 0.13, size: 0.030, ink: [0.12, 0.09, 0.08], sung: false });
+    b.a.signs.push(Sign { text: "IN SECLUSION\nBACK IN 300 YEARS", pose: card, w: 0.27, h: 0.13, size: 0.030, ink: [0.12, 0.09, 0.08], ..Default::default() });
     b.solid("milk bottles", Support::Rests, |g| g.place(wall.p, wall.q, |g| {
         for (x, z) in [(0.30f32, 0.080f32), (0.40, 0.080), (0.505, 0.080), (0.70, 0.080)] {
             g.at(v3(o.x + x - 0.62, 0.62, z), |g| {
@@ -688,7 +688,7 @@ pub fn sword(w: &mut World, b: &mut AreaBuilder, area: usize, foot: Vec3, rail: 
         g.bar(v3(0.02, LONG - 0.10, 0.028), v3(0.028, LONG - 0.24, 0.036), 0.007, 0.017, 8);
     });
     w.meshes.push(g.mesh);
-    w.parts.push(Part { on: None, id: "sword", area, pose: Iso::new(pin, Quat::IDENTITY), mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: side, angle: -turn }, by: Drive::Flag("sword"), speed: 0.55, noise: Noise::None });
+    w.parts.push(Part { on: None, id: "sword", area, pose: Iso::new(pin, Quat::IDENTITY), mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: side, angle: -turn }, by: Drive::Flag("sword"), speed: 0.55, noise: Noise::None, plumb: false });
     let mid = foot + lean * 0.62;
     w.tuned.push(Tuned { id: "sword", area, pos: foot + Vec3::Y * 0.7, note: 523.25, flag: "sword", toggles: false, when: "", deaf: "", within: 2.6 });
     b.interact(Interact::new("sword-leaning", "Look at the sword", Verb::Listen(&[

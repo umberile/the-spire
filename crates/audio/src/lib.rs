@@ -3,6 +3,7 @@
 //! The mixer needs no sound card: it fills a buffer of stereo samples when
 //! asked, so the same code runs on a speaker's thread and in a test.
 
+mod band;
 mod synth;
 
 pub use synth::Bank;
@@ -54,6 +55,10 @@ pub enum Cue {
     /// Understanding.
     Learn,
     Tick,
+    /// Down goes somewhere else.
+    Plumb,
+    /// Bedclothes.
+    Sheets,
 }
 
 /// Where a sound comes from, worked out by whoever knows where the ears are.
@@ -82,13 +87,17 @@ pub struct Scene {
     pub grind: f32,
     pub chain: f32,
     pub engine: f32,
+    /// Music in another room: how loud, from which side, through how much wall.
+    pub waltz: f32,
+    pub waltz_pan: f32,
+    pub waltz_dull: f32,
     /// Master volume, 0..1.
     pub volume: f32,
     pub paused: bool,
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, volume: 0.8, paused: false }
+        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, volume: 0.8, paused: false }
     }
 }
 
@@ -120,6 +129,8 @@ pub struct Mixer {
     wind: [Wind; 2],
     fire: Fire,
     works: Works,
+    band: band::Band,
+    wall: [f32; 2],
     hall: Hall,
     duck: f32,
     settle_in: f32,
@@ -318,6 +329,8 @@ impl Mixer {
             wind: [Wind::new(5), Wind::new(91)],
             fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
             works: Works { stone: Default::default(), slip: 0.0, links: Svf::default(), link: 0.0, due: 0.0, ph: [0.0; 5], breath: Svf::default(), rng: Rng::new(303) },
+            band: band::Band::new(),
+            wall: [0.0; 2],
             hall: Hall::new(r),
             duck: 1.0,
             settle_in: 22.0,
@@ -383,6 +396,9 @@ impl Mixer {
             n.grind += (s.grind - n.grind) * k * 3.0;
             n.chain += (s.chain - n.chain) * k * 4.0;
             n.engine += (s.engine - n.engine) * k * 0.7;
+            n.waltz += (s.waltz - n.waltz) * k * 2.0;
+            n.waltz_pan += (s.waltz_pan - n.waltz_pan) * k * 3.0;
+            n.waltz_dull += (s.waltz_dull - n.waltz_dull) * k * 3.0;
             n.volume += (s.volume - n.volume) * dt * 12.0;
             self.duck += (if s.paused { 0.12 } else { 1.0 } - self.duck) * dt * 7.0;
             let now = *n;
@@ -404,6 +420,18 @@ impl Mixer {
                 l += x;
                 r += x;
                 echo += x * 0.45;
+            }
+            let x = self.band.next(if now.waltz > 1e-4 { now.waltz } else { 0.0 }, self.rate);
+            if x != 0.0 {
+                // Walls keep the top of it for themselves.
+                let hz = 9000.0 * 0.045f32.powf(now.waltz_dull.clamp(0.0, 1.0));
+                let c = (std::f32::consts::TAU * hz * dt).min(0.9);
+                self.wall[0] += (x - self.wall[0]) * c;
+                self.wall[1] += (self.wall[0] - self.wall[1]) * c;
+                let y = self.wall[1];
+                l += y * (1.0 - now.waltz_pan * 0.7);
+                r += y * (1.0 + now.waltz_pan * 0.7);
+                echo += y * 0.6;
             }
             for v in &mut self.voices {
                 let c = &self.bank.clips[v.clip];

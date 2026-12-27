@@ -551,7 +551,7 @@ fn his_notes_are_paragraphs_of_their_own() {
 fn all_writing_is_in_plain_view() {
     let (mut bad, mut n) = (vec![], 0);
     for (w, a) in areas() {
-        for s in &a.signs {
+        for s in a.signs.iter().filter(|s| s.on.is_none()) {
             n += 1;
             let out = s.pose.dir(Vec3::Z);
             let far = if a.name == "approach" { 0.5 } else { 1.0 };
