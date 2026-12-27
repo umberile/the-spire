@@ -5,6 +5,7 @@ pub mod above;
 pub mod bell;
 pub mod clerk;
 pub mod custom;
+pub mod edges;
 pub mod hall;
 pub mod people;
 pub mod store;

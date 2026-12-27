@@ -611,7 +611,7 @@ Took soundings at the bar. Twelve fathoms. Ten. Eight. Five. None.
 
 I should like to be exact about this. We did not run aground. The ground was where it always was. It was the other thing that left.
 
-We came down quite slowly, and upright, between the chandler's and a public house. A gentleman on the second floor passed us in through his window.
+We came down quite slowly, and upright, and lay over afterwards, between the chandler's and a public house. A gentleman on the second floor passed us in through his window.
 
 Mate asks what to enter for our position. Have entered, Fish Street.
 
@@ -874,6 +874,30 @@ pub const CLERK_THREE: &[&str] = &[
     "She writes: \"Two!\" and underlines it, and goes over the line again.",
     "She writes: \"Custom House, right side, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
 ];
+/// The same, for whoever went about it in some other order.
+pub const CLERK_OURS_FIRST: &[&str] = &[
+    "She has both hands flat on the counter. She writes: \"That was OURS. Under my own window. Don't tell me it wasn't.\"",
+    "She writes: \"Two more. The market's has a net on it, right side, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"The other's in the Custom House, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
+];
+pub const CLERK_CUSTOM_FIRST: &[&str] = &[
+    "She writes: \"That was the Custom House.\" She looks at it, and adds: \"You were meant to leave that one till last. It's the hard one.\"",
+    "She writes: \"The market's has a net on it, right side, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"Ours is in his store, the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it. Bring it back to the frame and it will know what to do.\"",
+];
+pub const CLERK_OURS_LEFT: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"That leaves ours. His store is the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
+];
+pub const CLERK_MARKET_LEFT: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"That leaves the market's, right side, under the big roof. It has a net on it, and they keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+];
+pub const CLERK_HUNG: &[&str] = &[
+    "She points past your shoulder with the chalk. She writes: \"I had to sign for that. Go and lean on it.\"",
+    "She writes: \"I'd do it myself, but then there'd be nobody at the counter.\"",
+];
 pub const CLERK_FOUR: &[&str] = &[
     "She writes: \"The vault's at the back of the Exchange. Anselm Quay signed it. I witnessed it. I thought it was about the fishing.\"",
     "She writes: \"If it says what I think it says, you've already done it.\"",
@@ -905,6 +929,8 @@ pub const CRATE: &[&str] = &[
     "It is dark in there. It seems to be asleep.",
     "There is a small sound of chewing. You could swear there is; there are no sounds here.",
 ];
+/// The same crate, once there are sounds again.
+pub const CRATE_HEARD: &[&str] = &["There is a small sound of chewing. It stops when you listen."];
 pub const TRUNK: &[&str] = &[
     "Fourteen bare feet. One of them moves a little to the left.",
     "You put the sheet back down. All the feet have turned to point at you.",
@@ -914,9 +940,10 @@ pub const SPARE_DOOR: &[&str] = &[
     "Blue: rain. Yellow: a hillside, by the smell. You leave it on black for a moment and then you turn it back rather quickly.",
 ];
 pub const NEEDLE: &[&str] = &[
-    "You take hold of it between finger and thumb and lift. The table creaks. The building creaks. The needle stays where it is.",
+    "You take hold of it between finger and thumb and lift. The table bows. A plank in the floor bows. The needle stays where it is.",
     "It is a gold-tipped needle that weighs about as much as the ship. You wonder what it is like when it is not being a needle.",
 ];
+pub const SLATS: &[&str] = &["Oak slats, shut tight, and bronze behind them. You rap one with a knuckle, and all six of them shiver."];
 pub const VAULT_SHUT: &[&str] = &[
     "Three bolts, each as thick as your wrist, each with the name of a bell on it. There is no keyhole. There is nowhere there has ever been a keyhole.",
     "You turn the wheel. It turns very easily and does nothing, like most of the things he leaves out for people.",

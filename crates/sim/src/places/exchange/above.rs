@@ -45,6 +45,8 @@ pub fn build() -> AreaBuilder {
         shadow_range: 40.0,
         shafts: 0.0,
         shaft_range: 40.0,
+        wind: 0.5,
+        water: 0.8,
         echo: 0.0,
         motes: 0.3,
         weather: 0.5,
@@ -235,6 +237,11 @@ pub fn build() -> AreaBuilder {
     b.a.triggers.push(Trigger { id: "high-water", center: v3(0.0, 1.2, 0.8), half: v3(2.8, 1.6, 2.2), text: "Air. You had stopped noticing you were not breathing any. Behind you, a long way down, somebody is shouting about herring.", checkpoint: true });
     b.a.spawn = Iso::yaw(v3(0.0, 0.02, 0.0), std::f32::consts::PI);
     b.a.floor = WATER - 30.0;
+    // Nobody walks to the Greenwood: above the waves, below the boards of the
+    // boat, and everywhere but in the stair, which goes down past them.
+    let (top, far, out) = (WATER + 0.06, 1000.0, HALF + 0.03);
+    b.a.beyond = vec![(v3(-far, -far, out), v3(far, top, far)), (v3(-far, -far, -far), v3(far, top, -out)), (v3(-far, -far, -far), v3(-out, top, far)), (v3(out, -far, -far), v3(far, top, far))];
+    b.a.turned = "It bears you for a moment, out of manners. You are where you last stood.";
     b
 }
 

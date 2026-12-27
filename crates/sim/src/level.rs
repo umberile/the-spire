@@ -169,6 +169,8 @@ pub struct Env {
     /// How far sun shadows reach.
     pub shadow_range: f32,
     pub wind: f32,
+    /// Water moving against something near by, 0..1.
+    pub water: f32,
     /// Echo of the place: 0 open field, 1 cathedral.
     pub echo: f32,
     /// How much rain, soot and moss the stone has taken.
@@ -209,6 +211,7 @@ impl Default for Env {
             exposure: 1.0,
             shadow_range: 60.0,
             wind: 0.0,
+            water: 0.0,
             echo: 0.2,
             weather: 0.0,
             motes: 0.3,
@@ -916,6 +919,11 @@ pub struct Area {
     pub deep: f32,
     /// Whoever comes in standing on their head is stood on their feet.
     pub upright: bool,
+    /// Boxes, from one corner to the other, where nobody is meant to stand:
+    /// roofs, and the backs of things. Whoever stands up there is put back.
+    pub beyond: Vec<(Vec3, Vec3)>,
+    /// And what is said about it.
+    pub turned: &'static str,
     /// Roofless places let rays escape upwards.
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.

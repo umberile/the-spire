@@ -14,6 +14,7 @@ use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
 use crate::rng::Rng;
 use crate::watch::VOICE;
+use crate::words;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -99,7 +100,7 @@ pub fn pair(w: &mut World, area: usize, at: Iso, o: Hole, ids: [&'static str; 2]
     }
 }
 
-fn sign(b: &mut AreaBuilder, name: &str, at: Iso, w: f32, h: f32, size: f32, text: &'static str) {
+pub(super) fn sign(b: &mut AreaBuilder, name: &str, at: Iso, w: f32, h: f32, size: f32, text: &'static str) {
     b.solid(name, Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, [0.70, 0.70, 0.62]);
         g.bevel(v3(-w * 0.5 - 0.05, -h * 0.5 - 0.05, -0.012), v3(w * 0.5 + 0.05, h * 0.5 + 0.05, 0.028), 0.008);
@@ -125,6 +126,7 @@ pub fn build(w: &mut World, b: &mut AreaBuilder) {
     store(w, b);
     custom(w, b);
     exchange(w, b);
+    super::edges::build(b);
     living(w, b);
 }
 
@@ -490,28 +492,44 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
         g.mat(Mat::Wood, [0.40, 0.30, 0.19]);
         g.bevel(v3(slate.p.x + 0.02, top_y - 0.001, slate.p.z - 0.12), v3(slate.p.x + 0.16, top_y + 0.06, slate.p.z + 0.12), 0.01);
     });
-    let steps: [(&'static str, &'static str, &'static str); 8] = [
-        ("", "met-clerk", "TIDES\nenquire within"),
-        ("met-clerk", "bell-1", "3 bells.\nNet on the 1st.\nIt drips."),
-        ("bell-1", "tide-hung", "I felt that in\nthe counter.\nThat's ONE."),
-        ("tide-hung", "bell-2", "THERE she is.\nGo on. Ring it."),
-        ("bell-2", "bell-3", "TWO. My cup\nwalked off the\nshelf."),
-        ("bell-3", "vault-open", "THREE.\nGo and see what\nhe signed."),
-        ("vault-open", VOICE, "Read it ALL.\nHe writes small."),
-        (VOICE, "", "HIGH WATER\n(I heard that)"),
+    // What she has to say goes by which bells have been heard, in whatever order
+    // that was, and the first line here that is so is the only one. Each has a
+    // flag for the slate, and one for herself, who has to be spoken to first.
+    let (one, two, three) = (When::Flag("bell-1"), When::Flag("bell-2"), When::Flag("bell-3"));
+    let she_says: [(&str, &str, Vec<When>, &str, &str, &[&str]); 11] = [
+        ("slate:voice", "clerk:voice", vec![When::Flag(VOICE)], "HIGH WATER\n(I heard that)", "clerk-4", words::CLERK_FIVE),
+        ("slate:open", "clerk:open", vec![When::Flag("vault-open")], "Read it ALL.\nHe writes small.", "clerk-3", words::CLERK_FOUR),
+        ("slate:hung", "clerk:hung", vec![When::Flag("tide-hung"), When::Not("bell-2")], "THERE she is.\nGo on. Ring it.", "clerk-hung", words::CLERK_HUNG),
+        ("slate:three", "clerk:three", vec![one, two, three], "THREE.\nGo and see what\nhe signed.", "clerk-3", words::CLERK_FOUR),
+        ("slate:12", "clerk:12", vec![one, two], TWO, "clerk-2", words::CLERK_THREE),
+        ("slate:13", "clerk:13", vec![one, three], TWO, "clerk-2-ours", words::CLERK_OURS_LEFT),
+        ("slate:23", "clerk:23", vec![two, three], TWO, "clerk-2-market", words::CLERK_MARKET_LEFT),
+        ("slate:1", "clerk:1", vec![one], ONE, "clerk-1", words::CLERK_TWO),
+        ("slate:2", "clerk:2", vec![two], ONE, "clerk-1-ours", words::CLERK_OURS_FIRST),
+        ("slate:3", "clerk:3", vec![three], ONE, "clerk-1-custom", words::CLERK_CUSTOM_FIRST),
+        ("slate:none", "clerk:none", vec![When::Flag("met-clerk")], "3 bells.\nNet on the 1st.\nIt drips.", "clerk-0", words::CLERK_ONE),
     ];
-    for (when, until, text) in steps {
-        b.a.signs.push(Sign { text, pose: slate.then_z(0.0032), w: 0.56, h: 0.27, size: 0.058, ink: [4.2, 4.2, 4.0], when, until, ..Default::default() });
-    }
+    const ONE: &str = "I felt that in\nthe counter.\nThat's ONE.";
+    const TWO: &str = "TWO. My cup\nwalked off the\nshelf.";
     let her = CLERK + v3(-0.02, 1.52, 0.0);
-    let talk = |id, when, until, lines| Interact::new(id, "Ask the clerk", Verb::Listen(lines), her, 0.34, 3.2).after(when).until(until);
+    let mut chalk = |text, when| b.a.signs.push(Sign { text, pose: slate.then_z(0.0032), w: 0.56, h: 0.27, size: 0.058, ink: [4.2, 4.2, 4.0], when, ..Default::default() });
+    // Once everybody can be heard she does not wait for a good morning.
+    w.rules.push(Rule { flag: "met-clerk", when: vec![When::Flag(VOICE)], text: "", keeps: true });
+    let mut earlier = vec![];
+    for (slate, says, so, text, ..) in &she_says {
+        let so: Vec<When> = so.iter().chain(&earlier).copied().collect();
+        w.rules.push(Rule { flag: says, when: so.iter().copied().chain([When::Flag("met-clerk")]).collect(), text: "", keeps: false });
+        w.rules.push(Rule { flag: slate, when: so, text: "", keeps: false });
+        earlier.push(When::Not(slate));
+        chalk(text, *slate);
+    }
+    w.rules.push(Rule { flag: "slate:new", when: earlier, text: "", keeps: false });
+    chalk("TIDES\nenquire within", "slate:new");
     b.interact(Interact::new("clerk-hello", "Say good morning", Verb::Set("met-clerk"), her, 0.34, 3.2).until("met-clerk"));
-    b.interact(talk("clerk-0", "met-clerk", "bell-1", crate::words::CLERK_ONE));
-    b.interact(talk("clerk-1", "bell-1", "bell-2", crate::words::CLERK_TWO));
-    b.interact(talk("clerk-2", "bell-2", "bell-3", crate::words::CLERK_THREE));
-    b.interact(talk("clerk-3", "bell-3", VOICE, crate::words::CLERK_FOUR));
-    b.interact(talk("clerk-4", VOICE, "", crate::words::CLERK_FIVE));
-    w.rules.push(Rule { flag: "clerk-waves", when: vec![When::Flag("met-clerk")], text: "Your mouth moves and nothing comes of it. The clerk nods as if you had said something sensible, and reaches for a slate.", keeps: true });
+    for (_, says, _, _, id, lines) in she_says {
+        b.interact(Interact::new(id, "Ask the clerk", Verb::Listen(lines), her, 0.34, 3.2).after(says));
+    }
+    w.rules.push(Rule { flag: "clerk-waves", when: vec![When::Flag("met-clerk"), When::Not(VOICE)], text: "Your mouth moves and nothing comes of it. The clerk nods as if you had said something sensible, and reaches for a slate.", keeps: true });
     // Her book, on the counter, turned round for whoever is asking.
     let book = v3(counter.x + 0.30, top_y, 7.08);
     b.solid("tide book", Support::Rests, |g| g.place(book, Quat::from_rotation_y(-FRAC_PI_2 - 0.12), |g| props::open_book(g, 0.40, [0.08, 0.13, 0.12], 14)));
@@ -577,7 +595,10 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
             let mut z = 4.0;
             while z < 170.0 {
                 let wide = r.range(7.0, 13.0);
-                let (h, x) = (r.range(9.0, 19.0), s * r.range(25.0, 31.0));
+                let (h, x) = (r.range(9.0, 19.0), r.range(25.0, 31.0));
+                // Clear of the net loft, and of the wall behind the market.
+                let by = |z0: f32, z1: f32| z < z1 && z + wide > z0;
+                let x = s * x.max(if by(0.0, 16.0) { 26.2 } else if s > 0.0 && by(56.0, 78.5) { 27.3 } else { 0.0 });
                 g.mat(Mat::Rubble, shade([0.40, 0.40, 0.37], r.range(0.7, 1.1)));
                 let (a, c, t) = (wide * 0.5 - 0.2, 5.0f32, h + r.range(2.5, 5.0));
                 g.at(v3(x, BED - 1.0, z + wide * 0.5), |g| {
@@ -663,15 +684,49 @@ fn lamps() -> Vec<(f32, f32)> {
     (0..9).map(|k| (if k % 2 == 0 { -7.4 } else { 7.4 }, 18.5 + 12.4 * k as f32)).collect()
 }
 
-fn wreck(w: &mut World, b: &mut AreaBuilder) {
-    b.solid("ship in the street", Support::Rests, |g| {
-        g.place(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40), ship);
+/// A lantern with a cage round it, and the chain it is on: from `hook`, down to
+/// where its light is.
+fn lantern(g: &mut Geo, hook: Vec3, at: Vec3) {
+    hanger(g, hook, at + Vec3::Y * 0.33);
+    g.at(at, |g| {
+        g.mat(Mat::Iron, IRON);
+        g.lathe(&[v2(0.0, -0.25), v2(0.06, -0.25), v2(0.15, -0.21), v2(0.15, -0.17), v2(0.0, -0.17)], 14);
+        g.lathe(&[v2(0.0, 0.18), v2(0.17, 0.18), v2(0.16, 0.21), v2(0.06, 0.29), v2(0.05, 0.33), v2(0.0, 0.34)], 14);
+        for k in 0..6 {
+            let q = Vec2::from_angle(TAU * k as f32 / 6.0) * 0.138;
+            g.bar(v3(q.x, -0.18, q.y), v3(q.x, 0.19, q.y), 0.008, 0.008, 5);
+        }
+        g.mat(Mat::Glow, [0.150, 0.098, 0.040]);
+        g.with(Affine3A::from_scale(v3(0.105, 0.155, 0.105)), |g| ball(g, 12));
     });
+}
+
+fn wreck(w: &mut World, b: &mut AreaBuilder) {
+    let lies = Iso::new(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40));
+    b.solid("ship in the street", Support::Rests, |g| g.place(lies.p, lies.q, ship));
+    // The master's lamps, bow and stern. She lies over, and they hang straight.
+    let ends = [1.0f32, -1.0].map(|e| {
+        let (post, out) = (lies.point(v3(e * 11.10, 4.95, 0.0)), lies.dir(Vec3::X * e).with_y(0.0).normalize());
+        (post, post + Vec3::Y * 0.62 + out * 0.62)
+    });
+    b.solid("ship's lamps", Support::Hangs, |g| {
+        for (post, hook) in ends {
+            g.mat(Mat::Iron, IRON);
+            let bend = post.with_y(hook.y - 0.04) + (hook - post).with_y(0.0) * 0.25;
+            g.sweep(&ngon(7, 0.024, 0.0), &[post - Vec3::Y * 0.10, post.lerp(bend, 0.7), bend, hook], Vec3::X, false, true);
+            lantern(g, hook, hook - Vec3::Y * 0.62);
+        }
+    }).shadowless = true;
+    for (_, hook) in ends {
+        b.a.lights.push(Light { pos: hook - Vec3::Y * 0.62, color: v3(1.0, 0.68, 0.32) * 1.25, radius: 9.0, shadow: false, flicker: 0.0 });
+    }
     // Props under her: somebody meant to do something about it.
     b.solid("ship's shores", Support::Rests, |g| {
         g.mat(Mat::Wood, TIMBER);
-        for z in [33.5f32, 37.5, 42.0] {
-            g.bar(v3(-7.3, ground(-7.3, z) - 0.1, z), v3(-4.6, BED + 2.0, z), 0.10, 0.09, 8);
+        // Each to where her side is at that height, and a little way into the planks.
+        for (z, x) in [(33.5f32, -2.24f32), (37.5, -3.42), (42.0, -4.23)] {
+            let foot = x - 2.7;
+            g.bar(v3(foot, ground(foot, z) - 0.1, z), v3(x, BED + 2.0, z), 0.10, 0.09, 8);
         }
     });
     b.solid("boats", Support::Rests, |g| {
@@ -808,6 +863,26 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
             g.quad(f(a, l1 - 0.03), f(d, l1 - 0.03), f(s, l1 + 1.14), f(p, l1 + 1.14));
         }
     });
+    // Lamps on the ties, one to either side of the bell. The porter says how hot they are.
+    let lamps = [(1.0f32, -2.1f32), (-1.0, 2.1)].map(|(x, z)| v3(MARKET.x + x * 1.05, BED + 3.42, MARKET.z + z));
+    b.solid("market lamps", Support::Hangs, |g| {
+        for at in lamps {
+            g.mat(Mat::Iron, IRON);
+            hanger(g, at.with_y(eaves), at + Vec3::Y * 0.30);
+            g.at(at, |g| {
+                // A tin shade, white inside, and the globe under it.
+                g.mat(Mat::Wood, [0.10, 0.18, 0.16]);
+                g.lathe(&[v2(0.36, 0.0), v2(0.30, 0.07), v2(0.10, 0.20), v2(0.07, 0.30), v2(0.0, 0.31)], 22);
+                g.mat(Mat::Plaster, [0.70, 0.68, 0.60]);
+                g.lathe(&[v2(0.0, 0.17), v2(0.09, 0.17), v2(0.29, 0.055), v2(0.352, -0.004), v2(0.36, 0.0)], 22);
+                g.mat(Mat::Glow, [0.190, 0.124, 0.052]);
+                g.at(Vec3::Y * 0.045, |g| g.with(Affine3A::from_scale(v3(0.095, 0.12, 0.095)), |g| ball(g, 12)));
+            });
+        }
+    }).shadowless = true;
+    for at in lamps {
+        b.a.lights.push(Light { pos: at - Vec3::Y * 0.05, color: v3(1.0, 0.70, 0.36) * 1.7, radius: 9.0, shadow: false, flicker: 0.0 });
+    }
     let throat = y1 + 1.7 + 1.2;
     // Where the sea gets in.
     let mut drip = |id: &'static str, y0: f32, y1: f32, by: Drive, motion: Motion| {
