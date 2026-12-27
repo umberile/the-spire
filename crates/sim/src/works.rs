@@ -313,7 +313,7 @@ impl Sim {
             let rides = matches!(p.motion, Motion::Climb { .. });
             let aboard = |area: usize, q: Vec3| rides && area == p.area && q.cmpge(lo).all() && q.x <= hi.x && q.z <= hi.z && q.y <= hi.y + 2.5;
             let step = |q: Vec3| new.point(old.inv().point(q)) - q;
-            if rides {
+            if rides && (hi - lo).x.min((hi - lo).z) > 3.0 {
                 // The draught of something that size puts out lamps as it goes
                 // by. They are seen to again once it is home.
                 let (mid, home) = ((lo + hi) * 0.5, m.x == 0.0);

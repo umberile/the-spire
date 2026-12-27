@@ -46,7 +46,7 @@ pub fn tide_bell() -> Mesh {
 
 pub fn build(w: &mut World) -> AreaBuilder {
     let area = 1;
-    let mut b = AreaBuilder::new("bonded-store", "The Drowned Exchange");
+    let mut b = AreaBuilder::new("bonded-store", "The Bonded Store");
     b.a.env = Env { echo: 0.25, exposure: 1.9, ambient_up: v3(0.030, 0.040, 0.042), ambient_down: v3(0.014, 0.018, 0.018), motes: 0.8, ..Default::default() };
     b.a.probes = Some((v3(-X, 0.0, BACK), v3(X, TOP, FRONT), 1.5));
     let t = WALL * 0.5;

@@ -173,6 +173,12 @@ pub fn store(b: &mut Bot) -> Result<(), String> {
     b.burn(at)?;
     b.wait(5.0);
     b.need("cage-up")?;
+    // A cage is not a lift, and has no draught to put the lamps out with.
+    for l in ["store-lamp", "store-lamp-2"] {
+        if !b.sim.wicks[b.wick(l)].lit {
+            return Err(format!("{l} went out when the cage went up"));
+        }
+    }
     b.walk_to(v3(-2.2, 0.0, -6.4), 0.3)?;
     let r = b.use_thing("store-bar");
     r?;

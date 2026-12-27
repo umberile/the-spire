@@ -8,6 +8,8 @@ A first-person game about climbing a tower. It is written in Rust on its own eng
 
 ![The Atrium of the Lodging](docs/pictures/11-the-atrium.jpg)
 
+![The harbour of the Drowned Exchange](docs/pictures/13-the-drowned-exchange.jpg)
+
 ## Play on Windows
 
 Get `TheSpire-windows` from the newest run of the [Windows workflow](../../actions/workflows/windows.yml), unpack it, and double-click **The Spire.exe**.

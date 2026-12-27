@@ -37,7 +37,7 @@ const OAK: Tint = [0.33, 0.22, 0.13];
 
 pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
     let area = 2;
-    let mut b = AreaBuilder::new("custom-house", "The Drowned Exchange");
+    let mut b = AreaBuilder::new("custom-house", "The Custom House");
     b.a.env = Env { echo: 0.6, exposure: 1.9, ambient_up: v3(0.045, 0.062, 0.062), ambient_down: v3(0.020, 0.027, 0.026), motes: 0.8, ..Default::default() };
     b.a.probes = Some((v3(-X, 0.0, BACK), v3(X, TOP, FRONT), 1.6));
     let t = WALL * 0.5;
