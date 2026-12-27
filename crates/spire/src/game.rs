@@ -146,6 +146,10 @@ pub struct Game {
     pub fresh: f32,
     acc: f32,
     bob: f32,
+    /// How far the knees have given on landing: a tick ago, now, and how fast.
+    dip: [f32; 3],
+    /// Seconds since the game last said that it had saved itself.
+    told: f32,
     clock: f32,
     taught: u32,
     from: Vec3,
@@ -155,6 +159,8 @@ pub struct Game {
 }
 
 pub const HOME: &str = "approach";
+/// How quickly knees give and straighten, per second.
+const KNEES: f32 = 14.0;
 const LAB: &str = "lab";
 
 fn ask(title: &str, text: String, rows: &[(&str, Act)]) -> Page {
@@ -209,6 +215,8 @@ impl Game {
             fresh: 9.0,
             acc: 0.0,
             bob: 0.0,
+            dip: [0.0; 3],
+            told: 1e3,
             clock: 0.0,
             taught: 0,
             from: Vec3::ZERO,
@@ -304,7 +312,7 @@ impl Game {
                 self.hint = None;
                 self.ending = None;
                 self.fade = 1.0;
-                (self.acc, self.look, self.bob) = (0.0, Vec2::ZERO, 0.0);
+                (self.acc, self.look, self.bob, self.dip) = (0.0, Vec2::ZERO, 0.0, [0.0; 3]);
                 self.settle_keys();
             }
             Err(why) => {
@@ -818,6 +826,7 @@ impl Game {
             l.left > 0.0
         };
         self.fresh += dt;
+        self.told += dt;
         if !self.playing || hand {
             self.lines.retain_mut(step);
             for o in [&mut self.card, &mut self.hint] {
@@ -849,6 +858,13 @@ impl Game {
         let events = std::mem::take(&mut s.events);
         let going = if s.player.grounded { (s.player.vel.length() / 3.2).min(1.3) } else { 0.0 };
         self.bob += (going - self.bob) * 0.12;
+        // Knees give on landing, the more the further it was, and straighten.
+        if let Some(speed) = events.iter().find_map(|e| if let Event::Land { speed, .. } = e { Some(*speed) } else { None }) {
+            self.dip[2] -= ((speed - 1.5) * 0.011).clamp(0.0, 0.22) * KNEES * std::f32::consts::E;
+        }
+        let ([_, x, v], k) = (self.dip, (-KNEES * DT).exp());
+        let v = v + KNEES * x;
+        self.dip = [x, (x + v * DT) * k, (v - KNEES * (x + v * DT)) * k];
         if !self.playing {
             return;
         }
@@ -885,7 +901,9 @@ impl Game {
                 }
                 Event::Found(_) => self.toast("Kept in your journal"),
                 Event::Checkpoint => {
-                    if self.save(false) {
+                    // Not every time: they can come one on the heels of another.
+                    if self.save(false) && self.told > 30.0 {
+                        self.told = 0.0;
                         self.toast("Saved");
                     }
                 }
@@ -928,6 +946,9 @@ impl Game {
             let k = s.prev.stride + (s.player.stride - s.prev.stride) * t;
             let a = k * std::f32::consts::PI;
             let bob = Vec3::new(a.sin() * 0.030, (a.sin().abs() - 0.6) * 0.050, 0.0) * self.bob * self.set.bob * 1.6;
+            // The same setting quiets both.
+            let dip = (self.dip[0] + (self.dip[1] - self.dip[0]) * t) * (self.set.bob * 2.5).min(1.5);
+            let bob = bob + s.player.look_rot().inverse() * s.player.up() * dip;
             f = Frame::of(s, t, self.fov(), bob, self.look);
         } else {
             // The title looks up the valley, breathing a little.
@@ -1069,6 +1090,56 @@ mod tests {
         tap(&mut g, K::Escape);
         pick(&mut g, "Save and leave");
         assert_eq!(g.wants.last(), Some(&Want::Quit));
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// The view gives a little on landing, and the world knows nothing of it.
+    #[test]
+    fn landing_has_some_weight() {
+        let mut g = game("land");
+        pick(&mut g, "The test room");
+        settle(&mut g);
+        run(&mut g, 0.5);
+        g.press(Btn::Key(K::Space), false);
+        let (mut low, mut most) = (0.0f32, 0.0f32);
+        for n in 0..120 {
+            if n == 3 {
+                g.release(Btn::Key(K::Space));
+            }
+            let was = g.dip[1];
+            g.update(1.0 / 60.0);
+            (low, most) = (low.min(g.dip[1]), most.max((g.dip[1] - was).abs()));
+        }
+        assert!((-0.08..-0.02).contains(&low), "knees gave {low} m");
+        assert!(most < 0.02, "and {most} m of it in one go");
+        assert!(g.dip[1].abs() < 1e-3);
+        std::fs::remove_dir_all(&g.store.dir).unwrap();
+    }
+
+    /// One save on the heels of another is made, and not announced.
+    #[test]
+    fn saving_is_mentioned_now_and_then() {
+        let mut g = game("said");
+        pick(&mut g, "The test room");
+        settle(&mut g);
+        run(&mut g, 0.5);
+        let mut told = 0;
+        for n in 0..9 {
+            g.sim.as_mut().unwrap().events.push(Event::Checkpoint);
+            for f in std::fs::read_dir(&g.store.dir).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains("lab")) {
+                std::fs::remove_file(f.path()).unwrap();
+            }
+            g.toasts.clear();
+            run(&mut g, 0.1);
+            told += g.toasts.iter().any(|t| t.text == "Saved") as u32;
+            assert!(g.store.has_save("lab"), "the {n}th was not kept");
+            run(&mut g, 2.9);
+        }
+        assert_eq!(told, 1);
+        run(&mut g, 10.0);
+        g.sim.as_mut().unwrap().events.push(Event::Checkpoint);
+        run(&mut g, 0.1);
+        assert!(g.toasts.iter().any(|t| t.text == "Saved"));
         std::fs::remove_dir_all(&g.store.dir).unwrap();
     }
 

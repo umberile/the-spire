@@ -17,7 +17,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Rules, not scripts.** A place lists its moving parts, and each part says what drives it: a flag, a weight on a plate, light falling on an eye, heat, or a push (`Drive`). Parts can ride on other parts. A `Rule` turns a state of the world into a flag and a line of text: this lit, that out, a part standing somewhere, something read (`When`). So no puzzle knows about any particular spell. Anything that burns carries fire, anything heavy presses, and any beam opens an eye. `Rule::keeps` makes the result permanent, which is how nothing already done can be undone by accident.
 
-**The disciplines.** Ignis looses embers and leads a small light about. Manus takes hold of loose things within reach of the eye, by force, so they still bump into the world. Vox is a note that spreads through a place at a set speed: `Tuned` things answer it, `Echo`es are heard by it, and sung writing shows for a while. What a player knows is kept with the save. Gravitas looks along the eye for a plumb plate (`Piece::plumb`, or `Part::plumb` for one on something that moves) and makes that plate's face the traveller's floor; a right click stands them up again. Where a place has a drop with nothing under it, `Area::deep` puts a falling traveller back where they last stood firm.
+**The disciplines.** Ignis looses embers and leads a small light about. Manus takes hold of loose things within reach of the eye, by force, so they still bump into the world. Vox is a note that spreads through a place at a set speed: `Tuned` things answer it, `Echo`es are heard by it, and sung writing shows for a while. What a player knows is kept with the save. Gravitas looks along the eye for a plumb plate (`Piece::plumb`, or `Part::plumb` for one on something that moves) and makes that plate's face the traveller's floor; a right click stands them up again. Where a place has a drop with nothing under it, `Area::deep` puts a falling traveller back where they last stood firm. So does hanging in the air in one spot for two seconds. Nothing below `deep` ever counts as firm, and somebody put back who still finds no ground goes to the area's spawn.
 
 **Places that change behind your back.** `Round` counts the times somebody has gone round a loop, one flag a lap. `Motion::Here` with `Drive::While(from, until)` has a thing there only between two flags, and `When::Unseen` waits until the traveller is near but looking the other way. The Lodging's corridor is one room joined to itself; only its trays, boots, pictures and numbers come and go. A `Sign` or a prompt can keep to the same two flags.
 
@@ -25,7 +25,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Silence.** `Zone::hush` says how completely nothing in a place is heard, until `VOICE` is set. The simulation still reports every sound; the mixer keeps it back.
 
-**Bells.** A `Node` is something that swings and rings. A `Cradle` takes a loose thing on to its hook when it is held near enough. `World::great` are the ones that ring by themselves at the end.
+**Bells.** A `Node` is something that swings and rings. A `Cradle` takes a loose thing on to its hook when it is held near enough, and its `keep` says where that thing may be left lying: anywhere else is out of reach, and it goes home. `World::great` are the ones that ring by themselves at the end.
 
 **The sea overhead** is an ordinary flat surface with the mark `OVERHEAD`. From below it is a bright rippling ceiling, and it throws moving light on everything (`dappled` in `common.wgsl`). From above it is open water. `SWIM` bends a fish as it goes; `Shoal`s move them.
 
@@ -47,7 +47,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Sound.** Every sound is synthesised at start-up. Wind, fire and echoes are made live.
 
-**Saves** are written to a new file and swapped in, and the one before is kept. A damaged save is moved aside, reported, and never overwritten.
+**Saves** are written to a new file and swapped in, and the one before is kept. A damaged save is moved aside, reported, and never overwritten. The last firm footing is saved beside the traveller, with its area by name, so a game left in mid-fall is put back like any other; `Sim::load` moves nobody.
 
 ## Commands
 
@@ -85,6 +85,7 @@ Settings for testing: `SPIRE_DATA` moves the data folder, `SPIRE_NO_BOX` stops m
 ## What is checked by itself
 
 - A scripted player finishes the test room and each area with key and mouse input only, and then the whole thing in one sitting, from the pass to the boat at the top of the Drowned Exchange. The Lodging is also finished by a second way up, let go of over the Well, and saved while standing on a wall. The scripts are in `crates/sim/tests/scripts`. The same key presses are then fed through the game itself, with its pages, saves and subtitles, and must give the same world to the last bit.
+- Nobody is trapped (`falling.rs`): falls, turns and letting go, saved and loaded on the way down, and leaping about at random all over the tower. `SPIRE_FUZZ=20` on the same test does twenty times as much. What burned or waited goes on after a load (`left_off.rs`), the tide bell comes home from the roofs (`tide_bell.rs`), and the eye never moves all at once (`eye.rs`).
 - The ride goes both ways, comes when called, and can be saved half-way.
 - The small things off the path can be reached and read on foot.
 - Book stands are turned towards somewhere a reader can stand.

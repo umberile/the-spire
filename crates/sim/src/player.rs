@@ -275,14 +275,24 @@ impl Player {
         // Move in short steps so nothing thin is ever jumped over.
         let was_grounded = self.grounded;
         let fall = -vu;
-        let start_eye = self.eye();
+        let (start, start_eye) = (self.pos, self.eye());
         let dist = self.vel.length() * dt;
         let n = (dist / 0.08).ceil().max(1.0);
         for _ in 0..n as usize {
             self.pos += self.vel * (dt / n);
             self.push_out(&tris, up, &mut out.pushed);
         }
-        self.find_floor(&tris, up, was_grounded, dt);
+        self.find_floor(&tris, up, was_grounded, start, dt);
+        if !self.grounded {
+            // Shouldered up by a corner, and maybe let down again: the eye does
+            // not rattle. It is never left behind up in a ceiling.
+            let shoved = (self.pos - start).dot(up) + fall * dt;
+            if shoved > 0.02 {
+                self.ease = (self.ease - shoved).max(-0.75);
+            } else if shoved < -0.02 && self.ease < 0.0 {
+                self.ease = (self.ease - shoved).min(0.0);
+            }
+        }
         if self.grounded && !was_grounded && fall > 1.5 {
             out.landed = Some(fall);
         }
@@ -355,7 +365,7 @@ impl Player {
         }
     }
 
-    fn find_floor(&mut self, tris: &[Tri], up: Vec3, was: bool, dt: f32) {
+    fn find_floor(&mut self, tris: &[Tri], up: Vec3, was: bool, start: Vec3, dt: f32) {
         let rising = self.vel.dot(up) > 0.05;
         if rising {
             self.grounded = false;
@@ -389,13 +399,13 @@ impl Player {
             return;
         }
         let floor = self.pos + up * (lift - d - PROBE);
-        let rise = (floor - self.pos).dot(up);
+        // From where the feet were, whatever has nudged them in between.
+        let rise = (floor - start).dot(up);
         self.pos = floor;
-        self.ease = (self.ease - rise).clamp(-0.5, 0.5);
-        if !was && rise <= 0.0 {
-            // Down on to it: the eye has come all the way with the feet. Up on
-            // to it, off a jump, is a step like any other.
-            (self.ease, self.ease_v) = (0.0, 0.0);
+        // Down on to it out of the air, the eye has come all the way with the
+        // feet. Up on to it, off a jump, is a step like any other.
+        if was || rise > 0.0 {
+            self.ease = (self.ease - rise).clamp(-0.75, 0.5);
         }
         self.grounded = true;
         self.ground = best.mat;
