@@ -3,7 +3,7 @@
 
 use super::ascent::{carpet, chair, papered};
 use super::lodging::fittings;
-use super::chamber::{hatch, pen, pen_gate, rails, C, HATCH, SH, TOP};
+use super::chamber::{hatch, pen, pen_gate, rails, sill, C, HATCH, SH, TOP};
 use super::gothic::{shade, Tint};
 use super::stacks::{self, OAK};
 use super::{figures, props, tower};
@@ -434,6 +434,7 @@ fn terrace(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     b.solid("landing railing", Support::Rests, |g| pen(g, TOP));
+    sill(b, TOP);
     pen_gate(w, "landing-gate", 4, TOP, "car-top");
     b.solid("wheelhead", Support::Fixed, |g| g.at(C + Vec3::Y * TOP, |g| {
         let r = 2.03;

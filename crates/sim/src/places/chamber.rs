@@ -710,11 +710,23 @@ pub fn rails(g: &mut Geo, y0: f32, y1: f32) {
     }
 }
 
+/// Half as wide as the way through the railing.
+const WAY_IN: f32 = 0.74;
+
+/// The sill of it, bolted to the edge of the floor: without one a foot fits
+/// between that and the rim of the car.
+pub fn sill(b: &mut AreaBuilder, y: f32) {
+    b.solid("sill", Support::Fixed, |g| {
+        g.mat(Mat::Iron, BLACK);
+        g.at(C + Vec3::Y * y, |g| g.bevel(v3(-WAY_IN, -0.06, CAGE + 0.12), v3(WAY_IN, 0.004, SH + 0.10), 0.004));
+    });
+}
+
 /// The square railing the car stops inside, with a way in facing +z.
 pub fn pen(g: &mut Geo, y: f32) {
     let e = SH + 0.10;
     let brass = shade(props::BRASS, 0.8);
-    let gap = 0.74;
+    let gap = WAY_IN;
     for k in 0..4 {
         g.at(C + Vec3::Y * y, |g| g.turn(FRAC_PI_2 * k as f32, |g| {
             let runs: &[(f32, f32)] = if k == 0 { &[(-e, -gap), (gap, e)] } else { &[(-e, e)] };
@@ -735,9 +747,6 @@ pub fn pen(g: &mut Geo, y: f32) {
                 }
             }
             if k == 0 {
-                // A foot fits between the floor and the rim of the car.
-                g.mat(Mat::Iron, BLACK);
-                g.bevel(v3(-gap, -0.06, CAGE + 0.12), v3(gap, 0.004, e), 0.004);
                 for s in [-1.0f32, 1.0] {
                     g.mat(Mat::Gilt, brass);
                     g.at(v3(s * gap, 0.0, e), |g| g.lathe(&[v2(0.07, 0.13), v2(0.05, 0.18), v2(0.035, 0.30), v2(0.035, 1.40), v2(0.060, 1.45), v2(0.030, 1.50), v2(0.065, 1.57), v2(0.065, 1.63), v2(0.0, 1.69)], 14));
@@ -767,6 +776,7 @@ pub fn pen_gate(w: &mut World, id: &'static str, area: usize, y: f32, by: &'stat
 fn furniture(w: &mut World, b: &mut AreaBuilder) {
     b.solid("guide rails", Support::Rests, |g| rails(g, 0.0, NECK));
     b.solid("car railing", Support::Rests, |g| pen(g, 0.0));
+    sill(b, 0.0);
     pen_gate(w, "pen-gate", 0, 0.0, "car-home");
     // The rhyme, let into the floor where nobody can say they missed it.
     for (text, z) in [("THREE FIRES TO WAKE IT", -4.05f32), ("THREE STONES TO STEADY IT", -4.85), ("ONE VOICE TO TELL IT WHERE", -5.65)] {
