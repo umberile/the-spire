@@ -513,7 +513,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // Out of doors most of what a curved piece of metal would show is off the
     // screen, and what is on it ends in hard steps. The sky does better there.
     var seen = vec4f(0.0);
-    if (V.probe_o.w > 0.5 || s.metal < 0.5) { seen = mirrored(i.pos, r, s.rough, i.clip.xy); }
+    if (V.probe_o.w > 0.5 || s.metal < 0.5 || z.sky < 0.5) { seen = mirrored(i.pos, r, s.rough, i.clip.xy); }
     // What stands round about is darker than the sky.
     else { shine *= mix(0.30, 1.0, smoothstep(-0.10, 0.55, r.y)); }
     // Four dots look for it, each from a little further on, and share what they find.
@@ -539,7 +539,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
         direct += brdf(s, V.sun_dir.xyz, tone);
         // Light comes through a dry blade as well as off it.
-        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.24 * max(-ndl, 0.0) + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
+        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {

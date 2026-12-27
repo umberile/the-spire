@@ -254,7 +254,9 @@ fn sea_of_cloud(d: vec3f) -> Sea {
 /// sun. `over`: 0 while in it, 1 once out of the top.
 struct Within { white: vec3f, over: f32 }
 fn within(d: vec3f) -> Within {
-    let over = smoothstep(-1.0, 7.0, V.cam.y - V.heaven.y);
+    // It thins overhead first.
+    let up = smoothstep(0.0, 0.40, d.y);
+    let over = smoothstep(-1.0 - 15.0 * up, 7.0 - 8.0 * up, V.cam.y - V.heaven.y);
     if (over >= 1.0) { return Within(vec3f(0.0), 1.0); }
     // Thicker and thinner patches go by, near ones faster than far ones.
     let w = d * d;
