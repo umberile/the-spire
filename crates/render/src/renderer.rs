@@ -124,6 +124,8 @@ struct ViewU {
     pulse: Vec4,
     pulse_c: Vec4,
     heaven: Vec4,
+    deep: Vec4,
+    rings: [Vec4; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -160,6 +162,9 @@ struct PostU {
     look: Vec4,
     misc: Vec4,
 }
+
+/// The place itself, five hundred things, and some fish.
+const INSTANCES: usize = 2048;
 
 fn inst(iso: &Iso, scale: f32, extra: Vec4) -> Inst {
     let m = iso.mat4() * Mat4::from_scale(Vec3::splat(scale));
@@ -817,7 +822,7 @@ impl Renderer {
             view_buf: buf("views", SLOT * SLOTS as u64, BufferUsages::UNIFORM),
             light_buf: buf("lights", (MAX_LIGHTS * size_of::<LightU>()) as u64, BufferUsages::STORAGE),
             cluster_buf: buf("clusters", (MAX_INDEX * 4) as u64, BufferUsages::STORAGE),
-            inst_buf: buf("instances", (512 * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
+            inst_buf: buf("instances", (INSTANCES * size_of::<Inst>()) as u64, BufferUsages::VERTEX),
             sung_buf: buf("sung writing", (6 * 1024 * size_of::<SignV>()) as u64, BufferUsages::VERTEX),
             fx_buf: buf("fx", (2048 * size_of::<FxU>()) as u64, BufferUsages::VERTEX),
             gate_buf: buf("doorways", (MAX_VIEWS * 512 * 12) as u64, BufferUsages::VERTEX),
@@ -1406,6 +1411,10 @@ impl Renderer {
             insts.push(inst(&th.iso, 1.0, th.burn.map_or(Vec4::new(1.0, 1.0, 1.0, 0.0), |(p, r)| p.extend(-r - 0.001))));
         }
         insts.truncate(512);
+        for s in &f.shoals {
+            insts.extend(s.fish.iter().map(|(iso, k)| inst(iso, *k, Vec4::new(1.0, 1.0, 1.0, 0.0))));
+        }
+        insts.truncate(INSTANCES);
         self.gpu.fill(&self.inst_buf, bytemuck::cast_slice(&insts));
 
         // Lamps with shadows: the nearest few that are in sight.
@@ -1514,6 +1523,10 @@ impl Renderer {
             u.mist = e.mist.extend(e.mist_density);
             u.air = Vec4::new(e.mist_height, e.air, e.air_pow, e.motes);
             u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, 0.0);
+            u.deep = Vec4::new(e.under.unwrap_or(0.0), e.under.is_some() as u32 as f32, 0.0, 0.0);
+            for (i, (p, age, hard)) in f.rings.iter().take(4).enumerate() {
+                u.rings[i] = Vec4::new(p.x, p.z, *age, *hard);
+            }
             if v.shadow >= 0 {
                 let s = &sun_sets[v.shadow as usize / 4];
                 u.casc = s.1;
@@ -2052,6 +2065,22 @@ impl Draw<'_> {
                 }
             }
         };
+        let fish = |p: &mut RenderPass<'_>, st: &mut Stats| {
+            let mut at = 1 + self.f.things.len().min(511) as u32;
+            for s in &self.f.shoals {
+                let (from, n) = (at, s.fish.len() as u32);
+                at += n;
+                if s.area != v.area || n == 0 || at as usize > INSTANCES || !sees(&v.planes, s.lo, s.hi) {
+                    continue;
+                }
+                let gm = &self.gw.meshes[s.mesh];
+                p.set_vertex_buffer(0, gm.vb.slice(..));
+                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                p.draw_indexed(0..gm.count, 0, from..at);
+                st.draws += 1;
+                st.tris += (gm.count / 3 * n) as u64;
+            }
+        };
         let leaves = |p: &mut RenderPass<'_>, st: &mut Stats, dense: bool, whole: &RenderPipeline, parted: &RenderPipeline| {
             let mut cut = beyond;
             p.set_pipeline(if beyond { parted } else { whole });
@@ -2091,6 +2120,7 @@ impl Draw<'_> {
             let mut cut = beyond && !lit;
             p.set_pipeline(if lit { &pipes.opaque } else if cut { &pipes.shape_clip } else { &pipes.shape });
             things(p, st, false);
+            fish(p, st);
             p.set_vertex_buffer(0, ga.vb.slice(..));
             p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
             for (_, c) in &order {

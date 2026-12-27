@@ -313,7 +313,7 @@ impl Sim {
             let rides = matches!(p.motion, Motion::Climb { .. });
             let aboard = |area: usize, q: Vec3| rides && area == p.area && q.cmpge(lo).all() && q.x <= hi.x && q.z <= hi.z && q.y <= hi.y + 2.5;
             let step = |q: Vec3| new.point(old.inv().point(q)) - q;
-            if rides {
+            if rides && (hi - lo).x.min((hi - lo).z) > 3.0 {
                 // The draught of something that size puts out lamps as it goes
                 // by. They are seen to again once it is home.
                 let (mid, home) = ((lo + hi) * 0.5, m.x == 0.0);
@@ -519,11 +519,11 @@ impl Sim {
         let (o, d) = (p.eye(), p.look());
         let hit = self.cast(p.area, o, d, REACH, true);
         if let Some(h) = hit.filter(|h| h.body != u32::MAX) {
-            if h.body & PART == 0 {
+            if h.body & PART == 0 && !self.hung(h.body as usize) {
                 return (Aim::Body(h.body as usize), hit);
             }
             let k = (h.body & !PART) as usize;
-            if self.world.parts[k].by == Drive::Hand {
+            if h.body & PART != 0 && self.world.parts[k].by == Drive::Hand {
                 return (Aim::Part(k), hit);
             }
         }
@@ -535,7 +535,7 @@ impl Sim {
         for (i, b) in self.bodies.iter().enumerate() {
             let to = b.pos - from;
             let along = to.dot(d2);
-            if b.area == path.area && along > 0.3 && along < end + 0.6 && self.held.is_none_or(|h| h.0 != i) {
+            if b.area == path.area && !self.hung(i) && along > 0.3 && along < end + 0.6 && self.held.is_none_or(|h| h.0 != i) {
                 let off = ((to - d2 * along).length() - self.world.bodies[i].half.min_element()).max(0.0) / along;
                 if off < best.0 {
                     best = (off, Aim::Body(i));
@@ -583,7 +583,7 @@ impl Sim {
                 b.still = 0.0;
             }
             Aim::Part(k) => self.turn_part(k, hit.unwrap().pos, d),
-            Aim::Node(i) => self.swings[i].vel += 3.2,
+            Aim::Node(i) => self.strike(i, 3.2),
             Aim::Rose(_) | Aim::Nothing => {}
         }
         // Small flames do not stand up to it.

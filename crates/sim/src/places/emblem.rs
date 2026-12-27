@@ -133,6 +133,11 @@ fn hang(g: &mut Geo, s: f32) {
 
 /// One unit tall and standing on y = 0. `cell` is how fine the carving is.
 pub fn emblem(g: &mut Geo, cell: f32) {
+    mask(g, cell, true, (Mat::Wax, [0.008, 0.007, 0.008]));
+}
+
+/// The same, with or without its veils, and with something behind the eyes.
+pub fn mask(g: &mut Geo, cell: f32, veiled: bool, within: (Mat, [f32; 3])) {
     g.place(v3(0.0, CHIN, 0.0), Quat::IDENTITY, |g| {
         g.with(Affine3A::from_scale(Vec3::splat(FACE)), |g| {
             let cell = cell / FACE;
@@ -149,10 +154,16 @@ pub fn emblem(g: &mut Geo, cell: f32) {
                 for (c, (a, b)) in v.color.iter_mut().zip([(0.60 * ivory, 0.20), (0.545 * ivory, 0.050), (0.45 * ivory, 0.024)]) {
                     *c = (mix(mix(a, b, r), 0.012, dark) * 255.0) as u8;
                 }
-                v.mat |= FROM_SIDES;
+                if veiled {
+                    v.mat |= FROM_SIDES;
+                } else {
+                    // Out in all weathers, and never wiped.
+                    v.mat |= DULL;
+                    v.color = [0, 1, 2, 3].map(|k| if k < 3 { (v.color[k] as f32 * [0.60, 0.62, 0.62][k]) as u8 } else { v.color[k] });
+                }
             }
             g.add(&m);
-            g.mat(Mat::Wax, [0.008, 0.007, 0.008]);
+            g.mat(within.0, within.1);
             g.boxy(v3(-0.25, 0.545, 0.06), v3(0.25, 0.62, 0.115));
             g.mat(Mat::Gilt, BRASS);
             let rim = |p: Vec3| {
@@ -161,7 +172,7 @@ pub fn emblem(g: &mut Geo, cell: f32) {
             };
             sculpt_into(g, v3(-0.40, -0.06, -0.02), v3(0.40, 1.0, 0.06), cell * 1.15, &rim);
             g.mat(Mat::Cloth, [0.045, 0.120, 0.082]);
-            for s in [-1.0f32, 1.0] {
+            for s in [-1.0f32, 1.0].into_iter().filter(|_| veiled) {
                 hang(g, s);
             }
             crown(g);

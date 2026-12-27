@@ -26,6 +26,11 @@ fn place(v: VIn) -> vec3f {
         let k = 1.0 - smoothstep(v.extra.w * 0.65, v.extra.w, distance(o, V.cam.xyz));
         p = vec4f(v.pos * k, 1.0);
     }
+    if ((v.mat & 0x1000u) != 0u) {
+        // Something that swims, nose along x: it bends more towards the tail.
+        let back = 0.45 - p.x;
+        p.z += sin(V.cam.w * 7.0 + p.x * 4.2 + o.x * 0.9 + o.z * 1.3 + o.y * 3.0) * back * back * 0.10;
+    }
     var w = vec3f(dot(v.m0, p), dot(v.m1, p), dot(v.m2, p));
     if (v.normal.w > 0.001) {
         let t = V.cam.w;
@@ -300,6 +305,14 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // Blades of grass are lit alike from either side.
     if (!front && m != GRASS) { n = -n; }
 
+    if (m == GLOW && (i.mat & 0x800u) != 0u) {
+        if (dir.y < 0.0) {
+            let g = air(i.pos, dir, dist, sky_soft(dir));
+            return vec4f(open_water(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
+        }
+        let g = air(i.pos, dir, dist * 0.55, sky_soft(dir));
+        return vec4f(overhead(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
+    }
     if (m == GLOW) {
         let g = air(i.pos, dir, dist, sky_soft(dir));
         return vec4f(i.color.rgb * 6.0 * g.through + g.add, 0.0);
@@ -451,7 +464,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
     if (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 && V.sun_col.r > 0.0) {
-        let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk;
+        let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
         var tone = V.sun_col.rgb * sh;
         if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
         direct += brdf(s, V.sun_dir.xyz, tone);

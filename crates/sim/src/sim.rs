@@ -7,6 +7,7 @@ use crate::level::*;
 use crate::player::{Input, Player};
 use crate::rng::Rng;
 use crate::works::{self, Beam, Moving, Pulse, Shape, Wisp, HEAVY, PART};
+use crate::watch::Watcher;
 use crate::world::World;
 use glam::{Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -60,6 +61,13 @@ pub enum Event {
     Learned(Art),
     /// "Up" has changed.
     Tipped,
+    /// An Auditor has seen something, or is coming over, or has remembered
+    /// something it meant to look up.
+    Noticed { area: usize, pos: Vec3 },
+    Coming { area: usize, pos: Vec3 },
+    Lulled { area: usize, pos: Vec3 },
+    /// An arm is offered, and taken.
+    Led,
     /// Lies down, and is somewhere else on waking.
     Lay,
     Woke,
@@ -178,6 +186,13 @@ pub struct Sim {
     ages: BTreeMap<&'static str, f32>,
     /// How long since something last did not know which way is down.
     pub(crate) puzzled: f32,
+    pub watchers: Vec<Watcher>,
+    /// Being shown out, and for how long.
+    pub led: Option<f32>,
+    /// Where the sea last felt a bell, and how long ago.
+    pub tolled: Option<(Vec3, f32)>,
+    /// How long the great bell has been at it.
+    pub(crate) pealing: Option<f32>,
 }
 
 /// Seconds from lying down to waking up, and from then to being on your feet.
@@ -201,9 +216,22 @@ pub struct Saved {
     pub spent: BTreeSet<String>,
     #[serde(default)]
     pub chosen: Option<Art>,
+    #[serde(default)]
+    pub watchers: BTreeMap<String, Watcher>,
+}
+
+/// A bell that only answers the hand that rings it.
+fn only_by_hand(w: &World, node: usize) -> bool {
+    w.nodes[node].ring.is_empty()
 }
 
 impl Sim {
+    /// Where to be put back to, from now on.
+    pub(crate) fn stand_firm(&mut self) {
+        self.firm = self.player;
+        self.footing = 0.0;
+    }
+
     pub fn new(world: Arc<World>) -> Sim {
         let player = Player::new(0, world.areas[0].spawn);
         let bodies: Vec<Body> = world
@@ -261,6 +289,10 @@ impl Sim {
             footing: 0.0,
             ages: BTreeMap::new(),
             puzzled: 9.0,
+            watchers: world.auditors.iter().map(Watcher::new).collect(),
+            led: None,
+            tolled: None,
+            pealing: None,
             world,
         };
         for k in 0..sim.parts.len() {
@@ -305,6 +337,12 @@ impl Sim {
             let l = p.pose.inv().point(at);
             let on = l.truncate().clamp(-half, half);
             if l.distance(on.extend(0.0)) > reach {
+                continue;
+            }
+            if let Some(d) = self.world.damp.iter().find(|d| d.part == p.id && !self.flags.contains(d.dry)) {
+                if std::mem::take(&mut self.puzzled) > 4.0 {
+                    self.events.push(Event::Say(d.text));
+                }
                 continue;
             }
             let m = &mut self.parts[k];
@@ -398,7 +436,7 @@ impl Sim {
         }
         if self.held.is_none() {
             for (i, b) in self.bodies.iter().enumerate() {
-                if b.area == path.area {
+                if b.area == path.area && !self.hung(i) {
                     let h = w.bodies[i].half;
                     let what = if w.bodies[i].mass > HEAVY { Focus::Heavy(i) } else { Focus::Lift(i) };
                     offer(what, b.pos, h.max_element().max(0.14), 2.5);
@@ -486,6 +524,10 @@ impl Sim {
                         self.say(line);
                     }
                     Verb::Ring { node, note } => {
+                        if !only_by_hand(&self.world, node) {
+                            self.strike(node, 2.6);
+                            return;
+                        }
                         self.swings[node].vel += 2.6;
                         let n = &self.world.nodes[node];
                         self.events.push(Event::Bell { area: n.area, pos: n.pose.p, note });
@@ -566,7 +608,7 @@ impl Sim {
         // Nobody walks off in the middle of a thought.
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
         let still = Input::default();
-        let inp = if self.asleep.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
+        let inp = if self.asleep.is_some() || self.led.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
         let w = self.world.clone();
         self.time += DT as f64;
         self.prev = self.player;
@@ -586,6 +628,7 @@ impl Sim {
         }
         let r = Vec3::splat(2.6 + self.player.vel.length() * DT);
         self.parts_near(self.player.area, self.player.pos + self.player.up() * 0.9 - r, self.player.pos + self.player.up() * 0.9 + r, &mut extra);
+        self.watchers_near(&mut extra);
         let m = self.player.tick(&w, inp, &extra, DT);
         for (b, d) in m.pushed {
             if b & PART != 0 {
@@ -694,6 +737,7 @@ impl Sim {
                 self.say("It has gone back to where it was. Things do, here.");
             }
         }
+        self.hang();
         let mut loudest: BTreeMap<usize, f32> = BTreeMap::new();
         for (i, v) in knocks {
             let e = loudest.entry(i).or_insert(0.0);
@@ -770,10 +814,14 @@ impl Sim {
         }
         self.weigh();
         self.shine();
+        self.audit();
         self.resound();
         self.tend_wisp();
         self.dream();
         self.doze();
+        self.see_out();
+        self.peal();
+        self.tolled = self.tolled.map(|t| (t.0, t.1 + DT)).filter(|t| t.1 < 14.0);
         self.go_round();
         self.puzzled += DT;
         self.line = self.line.map(|l| (l.0, l.1, l.2, l.3 + DT)).filter(|l| l.3 < 0.7);
@@ -864,7 +912,7 @@ impl Sim {
             Some(Art::Gravitas) => self.sight().map_or(works::Aim::Nothing, |s| works::Aim::Rose(s.0)),
             _ => works::Aim::Nothing,
         };
-        let up = self.rapt.is_none() && self.asleep.is_none();
+        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none();
         let cast = inp.cast && !self.last.cast && up;
         let other = inp.throw && !self.last.throw && up;
         if other && self.held.is_some() {
@@ -928,9 +976,10 @@ impl Sim {
             journal: self.journal.clone(),
             talk: self.talk.clone(),
             time: self.time,
-            parts: w.parts.iter().zip(&self.parts).map(|(d, m)| (d.id.to_string(), *m)).collect(),
+            parts: part_keys(w).into_iter().zip(&self.parts).map(|(k, m)| (k, *m)).collect(),
             spent: w.wicks.iter().zip(&self.wicks).filter(|x| x.1.spent).map(|x| x.0.id.clone()).collect(),
             chosen: self.chosen,
+            watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
         }
     }
 
@@ -964,8 +1013,9 @@ impl Sim {
             }
             sim.wicks[i].spent = s.spent.contains(&d.id);
         }
+        let keys = part_keys(&world);
         for (k, d) in world.parts.iter().enumerate() {
-            if let Some(m) = s.parts.get(d.id).filter(|m| m.x.is_finite() && m.to.is_finite()) {
+            if let Some(m) = s.parts.get(&keys[k]).filter(|m| m.x.is_finite() && m.to.is_finite()) {
                 sim.parts[k] = Moving { v: 0.0, ..*m };
                 sim.poses[k] = d.pose_at(m.x);
             }
@@ -975,10 +1025,17 @@ impl Sim {
             sim.prev_poses[k] = sim.poses[k];
             sim.reshape(k);
         }
+        for (i, d) in world.auditors.iter().enumerate() {
+            if let Some(a) = s.watchers.get(d.id).filter(|a| a.sound() && a.next < d.round.len()) {
+                sim.watchers[i] = a.clone();
+            }
+        }
         for (i, e) in world.eyes.iter().enumerate() {
             sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;
         }
         sim.flags.extend(s.flags.iter().cloned());
+        // It has said what it had to say.
+        sim.pealing = sim.flags.contains(crate::watch::VOICE).then_some(1e6);
         sim.chosen = s.chosen.filter(|a| sim.knows(*a)).or(sim.chosen);
         sim.journal = s.journal.clone();
         sim.talk = s.talk.clone();
@@ -1010,8 +1067,25 @@ impl Sim {
         for m in &self.parts {
             eat(m.x.to_bits());
         }
+        for a in &self.watchers {
+            eat(a.pos.x.to_bits() ^ a.pos.z.to_bits().rotate_left(7) ^ a.yaw.to_bits().rotate_left(13));
+        }
         h
     }
+}
+
+/// What each part is called in a save. Shutters are all called "shutter", so
+/// after the first of a name the rest are numbered.
+fn part_keys(w: &World) -> Vec<String> {
+    let mut met: BTreeMap<&str, usize> = BTreeMap::new();
+    w.parts
+        .iter()
+        .map(|p| {
+            let n = met.entry(p.id).or_insert(0);
+            *n += 1;
+            if *n == 1 { p.id.to_string() } else { format!("{}#{n}", p.id) }
+        })
+        .collect()
 }
 
 impl Sim {

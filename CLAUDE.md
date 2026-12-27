@@ -24,12 +24,14 @@ A scripted player must finish each area with the real controls. Setting flags pr
 - **Who Vael is:** someone who has seen and conquered every world, and kept things from them. A villain still, and never solemn about it.
 - **Easter eggs come from fantasy fiction all over the world,** not only cultivation novels. The user's example is Guts's sword from *Berserk*, forgotten in one of his storerooms. Recognisable to whoever knows it and an odd object to whoever doesn't: no names, no quoted lines, no copied emblems.
 - **More to read.** Books to take down and open with a page or two worth reading, loose letters, notes in margins. The user named a private study as the place for it, and the brief puts his in the Provost's House. Until then every new floor gets a few. Same writing as before: short, specific, dry, in somebody's own voice, and never an answer to what the brief leaves open.
-- **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met.
+- **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met. The first is the tide clerk of the Exchange. The user turned down a first model of them as low quality: anybody living is seen at arm's length, so look at face, hands and clothes from there before showing them.
 - **A liminal floor is wanted,** and approved: the Baths, in `docs/FLOOR_IDEAS.md`.
+- **An outdoor floor is wanted,** eventually, that makes a player wonder whether they are in the tower at all. Approved: the Allotments, in the same file.
 
 ## Commands
 - Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).
-- See what a player sees: `SPIRE_TOUR=$PWD/out/tour cargo test -p spire whole_tower` plays the whole game by script and takes pictures on the way (about six minutes). Do this after any change to light, words or the HUD.
+- Check one floor's places quickly: `SPIRE_PLACES=porch cargo test -p spire-sim --test places` (a few checks need the whole tower and fail there; run the lot before pushing).
+- See what a player sees: `SPIRE_TOUR=$PWD/out/tour cargo test -p spire whole_tower` plays the whole game by script and takes pictures on the way (about ten minutes). Do this after any change to light, words or the HUD.
 - Draw a view to a file: `cargo run -p spire -- shots approach out 1280x720 name:0:r0,+1.64,470:0:14:80`. The format is explained in `DEVELOPMENT.md`.
 - Play it with real keys: `python3 tools/linux_hands.py target/debug/spire out/hands`. Same steps and checks as `tools/windows_hands.ps1` on Windows; `--cores 2` makes a slow machine. Needs `pwsh`, Xvfb, openbox and xdotool.
 - Windows zip from Linux: see `DEVELOPMENT.md`. Try the `.exe` under Wine with `TMPDIR` unset (Ubuntu's Wine crashes otherwise), and say "Wine", not "Windows".

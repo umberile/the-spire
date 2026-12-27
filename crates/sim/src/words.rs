@@ -492,7 +492,19 @@ A shutter has come loose on the third floor of the nearest house. You watch it s
 
 It takes you a moment to notice that you did not hear it.
 
-You try the gate. It is chained. It does not rattle, either."),
+You try the gate. The chain, when you look into it, goes twice round one leaf and not at all round the other. What holds the two together is a few turns of tarred cord, and a very good knot.
+
+It does not rattle, either."),
+    d("greenwood", "By water", Kind::Letter,
+"You untie it yourself. There is nobody to pay.
+
+The boat knows the way, or the water does. Behind you the tower gets smaller, which you had not seen it do before: one stone roof, a rail, a bench, standing in the sea as if somebody had put them down for a moment.
+
+It rings again while you can still make it out. It does not sound far off. A dog answers it, under the keel, and then a great many people all talking at once.
+
+Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
+
+You can smell hay, and something baking."),
     d("directory", "The Lodging: directory", Kind::Letter,
 "UNDER YOUR FEET, the Well. Please do not.
 
@@ -561,6 +573,255 @@ When you have had enough, let go. The old down has been holding your coat. This 
 Vergers are reminded that the pews are screwed to the walls and the congregation is not.
 
 ~I had the whole nave swing for Easter, with the choir still in it. Nobody was hurt who had been listening. C.V."),
+    // The Drowned Exchange.
+    d("harbour-notice", "Pasted under the notice", Kind::Letter,
+"BY ORDER OF THE CORPORATION
+
+The sea having been put out of reach, harbour dues are suspended, and so are the ships.
+
+Masters may collect their anchors from the sand on any weekday.
+
+Children are not to throw things up at it.
+
+Persons wishing to complain should do so aloud, at the Exchange, between the hours of nine and four.
+
+~That last was not a joke when we printed it. I. Tarrow, for the Harbour."),
+    d("tide-book", "The tide book", Kind::Ledger,
+"High water, 6.12 in the morning. High water, 6.40 in the evening.
+
+High water, 6.58. High water, 7.21.
+
+High water.
+
+High water. It hasn't come down since Tuesday. It hasn't come down on anybody, I mean. It is up there and we are down here and the boats are sitting in the street.
+
+High water. Rang the bell for it as usual. Nothing. Thought it was my ears. Dropped the big inkwell to see.
+
+High water. There is a man come to take the bell away, for its safety. He had a receipt. I signed the receipt. I've thought about that.
+
+High water. High water. High water.
+
+You turn to the end. It is today's date, twice, and the pen is still wet.
+
+~I put it down every day regardless. If it ever does anything else there ought to be somebody who noticed. I.T."),
+    d("ships-log", "The log of the Patient Margit", Kind::Ledger,
+"Nine days out with salt and lamp oil. Light airs. Raised the harbour light at dusk.
+
+Took soundings at the bar. Twelve fathoms. Ten. Eight. Five. None.
+
+I should like to be exact about this. We did not run aground. The ground was where it always was. It was the other thing that left.
+
+We came down quite slowly, and upright, between the chandler's and a public house. A gentleman on the second floor passed us in through his window.
+
+Mate asks what to enter for our position. Have entered, Fish Street.
+
+All hands paid off. The cook will not leave, as he has bread in.
+
+~Hung lamps on her, bow and stern. She's still a hazard to shipping."),
+    d("market-book", "The porter's book", Kind::Ledger,
+"MONDAY. Forty stalls, thirty-eight crying. You could hear us at the lighthouse.
+
+TUESDAY. Forty stalls. Everybody pointing.
+
+WEDNESDAY. Pointing is no good for herring. You point at one and they give you the one next to it.
+
+FRIDAY. Came in and found a net over the bell. Wet through, and a leak let in at the roof to keep it wet. Whoever did it was very thorough and left the place cleaner than he found it.
+
+If the flap up top were shut it would dry in a minute, the lamps are that hot. It used to shut when you called up to it. Any note would do. Old Beck did it with a sneeze.
+
+Well.
+
+~Somebody asked me today, on her fingers, what I missed. I said being interrupted."),
+    d("bond-book", "The bond book", Kind::Ledger,
+"GOODS HELD FOR C.V., NOT TO BE OPENED, SHAKEN OR SPOKEN TO.
+
+In, one bell, bronze, from the harbour. Weight as stated. Dropped it on the stairs to see. Nothing.
+
+In, eleven crates, various. One of them asked for water.
+
+In, one carpet. Will not stay down. Have tied it to the floor.
+
+In, a needle. Six men and a cart.
+
+Out, nothing. Nothing has ever gone out. I raised this with him and he seemed surprised that anybody would want to.
+
+~The bell's cage goes up when the weight comes down, and the weight hangs on a cord, and the cord is in a tin box where nobody can get a knife to it. The lid is one of his. It opens for whoever asks it nicely, he says, and then he looks round at us all, and laughs. J. Orrin, storeman."),
+    d("box-memo", "Pinned over the tin box", Kind::Letter,
+"To the storeman.
+
+You ask what happens if the lid should stick. It will not stick. It listens for one note, and there is not a throat in this city that can give it.
+
+You ask what happens if there should be a fire. There is a cord in there soaked in tar. I should have thought it was obvious what happens.
+
+You ask whether you might have a chair.
+
+C.V.
+
+~No chair came. I bring a crate up from the back, the one that hums. J.O."),
+    d("store-list", "What is up here", Kind::Ledger,
+"In his own hand, very fast, with blots. There are no quantities.
+
+The door from that untidy castle. It still thinks it goes somewhere.
+
+The iron thing. Its owner put it down to sleep and I thought, he'll be so much lighter. He came after it for eleven days. I have never been so well chased.
+
+Somebody's wardrobe. Do not put anything in it that you want warm.
+
+The trunk. It followed me home.
+
+The needle, from the bottom of a sea a good deal larger than this one. I asked the old king for something small.
+
+A mortar, with the broom. She will have flown after it by now, in something else.
+
+The stone. Everyone pulls at it. There was never anything in it but a slot; I had the other part out years ago, to slice a pie.
+
+The box with the sheep. I have not looked. One mustn't.
+
+~I had them all on plinths, once, with cards. It looked like boasting. Now it looks like a man who has not got round to unpacking, and I find people are much more frightened."),
+    d("declarations", "The book of declarations", Kind::Ledger,
+"HAVE YOU ANYTHING TO DECLARE?
+
+A cheese. Duty paid.
+
+Two finches in a cage. Assessed as finches. On inspection, not singing. Reassessed as ornaments.
+
+One cough, brought in by a sailor. Seized.
+
+A quantity of laughter, in a child, undeclared. The child was very polite about it. Seized.
+
+One hundred and six footsteps, being those of the inspecting officer. Seized. He continues to use the feet.
+
+A sneeze. Lost in the post.
+
+~The tall gentlemen came on a Thursday with their own pens. They don't take lunch. They have never once made a mistake, and I've begun leaving them small ones to find, as you would put out crumbs. Under-clerk Moll Pavey."),
+    d("waiting-ticket", "Left on the bench", Kind::Letter,
+"A ticket, number 4,118. On the back, in pencil, small, and going round the edges when it ran out of room:
+
+They're on 9.
+
+I've been watching. When one looks up it's slow. The head comes first and then it just looks for a bit, like somebody trying to remember your name. There's time to get behind something. There's time to finish your sandwich.
+
+They don't hurt you. My sister's been walked to the harbour six times. She says it's quite nice to be taken by the arm.
+
+Noise puts them off. Not that anybody has any. A dog barked in here the first day, one that had only just come ashore, and all three of them sat down and went straight back to page one.
+
+There's a slate on the ceiling. I expect it's damp.
+
+~They're on 10."),
+    d("moon-ledger", "Weights and measures", Kind::Ledger,
+"MOONS, SMALL. To be weighed dry.
+
+One, silver, from over a lake. Four pounds two ounces. A gentleman had written to it every night for thirty years. Letters enclosed. Not weighed.
+
+One, red, from a place with two. They manage.
+
+One, paper, from a theatre. I could not tell until I had it home. Beautiful work. Four ounces.
+
+One, full, stolen by request. The young lady said that nobody could. Eleven pounds, and she had gone to bed.
+
+One, cracked. It was like that.
+
+HARROWMERE, whole sky. See under Harrowmere. The scales were not up to it.
+
+~Whoever is doing these sums, a moon weighs less when it is looked at. Have it done again with their eyes shut. C.V."),
+    d("escort-slip", "A slip of paper", Kind::Letter,
+"It is printed. The gaps have been filled in, in a beautiful hand.
+
+THE AUDITORS PRESENT THEIR COMPLIMENTS
+
+and regret that you were found
+
+in: the street
+
+during: hours
+
+carrying on: walking
+
+You have been returned to the harbour. No charge is made for this. Your visit has been entered under Miscellaneous, and the page has been balanced.
+
+Kindly do not do it again until you do it again."),
+    d("quay-letter", "On Anselm Quay's desk", Kind::Letter,
+"My dear Vael,
+
+I write because I must; you'll appreciate that.
+
+It is all just as you said. The sea has not come over the wall. Nobody has gone out on it and not come back. I had nineteen names in the chapel from the winter before, and I have not had to add one.
+
+You asked what I would give, and I said, anything, we shall hardly need a bell if there is no flood to ring it for. You laughed and said you would take the bell, then, and whatever it was attached to.
+
+I thought you meant the rope.
+
+My granddaughter was born on Sunday. She is well. She opened her mouth, and we all waited.
+
+I am told there is a clause. I have read it so often that I could recite it.
+
+A. Quay
+
+~Not sent. It was on the desk when I called, so I read it. He writes a good plain letter. C.V."),
+    d("jar-labels", "The labels", Kind::Letter,
+"They are all in the one brown hand. The jars are not quite empty, if you hold one to the lamp.
+
+Rain on the Corn Hall roof.
+
+Bells, eleven o'clock, late.
+
+Fish Street, entire, a Saturday.
+
+A man trying not to laugh in church.
+
+The door of number 9.
+
+Gulls. Can't think why I kept these.
+
+Two people who believed the wall was thicker.
+
+Somebody calling a child in, from a long way off, not worried yet.
+
+~One label is newer than the rest and the ink has run. It says, Quay, A. He tried to take it back. It was mostly breath."),
+    d("charter", "The Charter of Sale", Kind::Ledger,
+"BETWEEN the City of the Exchange, by its Master, Anselm Quay, for the one part, AND Casimir Vael, gentleman, for the other.
+
+THE CITY SELLS its voice: to wit, all bells, cries, songs, quarrels, footfalls, shutters, weather, and the sound of its own name; the same to be delivered at once and kept quiet for ever.
+
+THE GENTLEMAN PAYS safety from the sea, in perpetuity.
+
+IN WITNESS, A. Quay. I. Tarrow, for the Harbour.
+
+~Safety from the sea in perpetuity: delivered. They are quite safe. Nothing will ever drown here again. C.V.
+
+You turn it over. There is a clause on the back, in smaller writing, where anybody might have looked.
+
+PROVIDED THAT the silence be kept by the vendor. Should the City be heard three times in one day, by means of its own bells, then it was never properly sold, and the goods revert.
+
+~He asked for that himself, poor man. He wanted there to be a way. I said by all means, put it in; and then I went round and saw to the bells."),
+    d("lookout-book", "The lookout's book", Kind::Ledger,
+"Kept on the bench, for whoever has the watch.
+
+Nothing to report. The sea is where it was put.
+
+Nothing to report. Saw the Greenwood, across the water. Sun low, about four o'clock.
+
+Nothing. Greenwood. About four o'clock.
+
+Came up at midnight, to be sure. Stars on our side. Over there, about four o'clock, and somebody cutting hay.
+
+Took a boat over, for the interest of it. A very nice woman gave me tea and asked if I would be staying until tomorrow, and all the others looked at her.
+
+~Back in time for supper, though I'd had tea eleven times. If you go, take a watch, and don't show it to them."),
+    d("quay-card", "The back of a place card", Kind::Letter,
+"It is a brown hand on the front. On the back it is a different one, large and rather shaken.
+
+I have asked for the salt. Out loud. I should like it known that I said please, and that the whole table put down its forks.
+
+Then I asked for it again, because I could.
+
+Mrs Holt has passed it.
+
+If you are the person who has been ringing our bells: there is a small girl on Fish Street, four months old, and I am told that nobody has had any sleep since. I cannot tell you how well they all look.
+
+A. Quay
+
+~Well, well. Third clause, reverse side. Somebody turned it over. C.V."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {
@@ -595,4 +856,68 @@ pub const COUNTER: &[&str] = &[
 pub const SITTER: &[&str] = &[
     "\"Take a light if you want one. It's only fire. He doesn't own that.\"",
     "\"The sexton's writing is in the back of the chapel, if you can read. Black as a boot in there.\"",
+];
+
+/// What the tide clerk writes. The last line repeats.
+pub const CLERK_ONE: &[&str] = &[
+    "She writes: \"Ines Tarrow, tides. You'll have noticed the quiet. He bought it with the rest.\"",
+    "She writes: \"Three bells. The market's has a net on it. The harbour's is locked in his store. The third is in the Custom House, over their heads.\"",
+    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. If one looks at you, sing. I can't hear it but THEY can.\"",
+    "She rubs the slate with her cuff and writes: \"Nobody has rung anything in years. I only do tides.\"",
+];
+pub const CLERK_TWO: &[&str] = &[
+    "She has her palm flat on the counter. She writes: \"That was a bell. Don't tell me it wasn't.\"",
+    "She writes: \"His store is the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
+];
+pub const CLERK_THREE: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"Custom House, right side, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
+];
+pub const CLERK_FOUR: &[&str] = &[
+    "She writes: \"The vault's at the back of the Exchange. Anselm Quay signed it. I witnessed it. I thought it was about the fishing.\"",
+    "She writes: \"If it says what I think it says, you've already done it.\"",
+];
+pub const CLERK_FIVE: &[&str] = &[
+    "She opens her mouth, shuts it, and looks behind her to see who is listening. \"High,\" she says. \"Water.\" It comes out like a hinge.",
+    "\"Forty years I've had something to say to that man,\" says the clerk, \"and now I've got the voice I can't think how it started.\"",
+    "\"Mind the steps,\" says the clerk, to nobody, for the pleasure of it. \"Mind the steps. Mind the steps.\"",
+    "\"Master Quay's still up at that hotel, at his dinner,\" says the clerk. \"He's sent down to say so. He sent it by shouting.\"",
+];
+pub const STORE_SHUT: &[&str] = &[
+    "It gives a finger's width and stops against something solid on the other side. Whoever locked up here did it from within, and went out some other way.",
+    "Still barred. There is another door, one floor up, and nobody has troubled to shut that.",
+];
+
+/// What stays with you after being shown out, a line for each time.
+pub const COURTESIES: &[&str] = &[
+    "A cold hand under your elbow, a great many streets, and the harbour. It bowed. There is a slip of paper in your pocket.",
+    "The harbour again. It had kept to your pace the whole way.",
+    "It remembered which arm you prefer.",
+    "The harbour. It brushed something off your shoulder before it went.",
+    "The harbour. You are getting to know the paving.",
+];
+pub const WARDROBE: &[&str] = &[
+    "Fur coats. You push in between them, and then between some more, and there is something underfoot that crunches. You come out again with cold hands.",
+    "At the back, a long way off, somebody has left a lamp on.",
+];
+pub const CRATE: &[&str] = &[
+    "It is dark in there. It seems to be asleep.",
+    "There is a small sound of chewing. You could swear there is; there are no sounds here.",
+];
+pub const TRUNK: &[&str] = &[
+    "Fourteen bare feet. One of them moves a little to the left.",
+    "You put the sheet back down. All the feet have turned to point at you.",
+];
+pub const SPARE_DOOR: &[&str] = &[
+    "The pointer goes round to red. Nothing happens, except that the crack underneath now has daylight in it, and part of a street.",
+    "Blue: rain. Yellow: a hillside, by the smell. You leave it on black for a moment and then you turn it back rather quickly.",
+];
+pub const NEEDLE: &[&str] = &[
+    "You take hold of it between finger and thumb and lift. The table creaks. The building creaks. The needle stays where it is.",
+    "It is a gold-tipped needle that weighs about as much as the ship. You wonder what it is like when it is not being a needle.",
+];
+pub const VAULT_SHUT: &[&str] = &[
+    "Three bolts, each as thick as your wrist, each with the name of a bell on it. There is no keyhole. There is nowhere there has ever been a keyhole.",
+    "You turn the wheel. It turns very easily and does nothing, like most of the things he leaves out for people.",
 ];

@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Cloth hanging in `n` rounded folds with sharp valleys between them, as a
 /// carver cuts it. 0 in the valleys, 1 on the crowns. `a` goes once round.
-fn pleats(a: f32, y: f32, n: f32, seed: f32) -> f32 {
+pub fn pleats(a: f32, y: f32, n: f32, seed: f32) -> f32 {
     let w = a + 0.20 * (a * 2.0 + seed).sin() + 0.09 * (a * 5.0 + seed * 2.3 + y * 0.5).sin();
     let t = w * n / TAU + 0.16 * (y * 0.9 + seed).sin();
     let c = 2.0 * (t - t.floor()) - 1.0;

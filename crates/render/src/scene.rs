@@ -73,6 +73,63 @@ pub struct Frame<'a> {
     /// 0 clear, 1 black.
     pub fade: f32,
     pub bob: Vec3,
+    /// Fish, drawn a shoal at a time.
+    pub shoals: Vec<Fish>,
+    /// Where the sea overhead has been struck, how long ago and how hard.
+    pub rings: Vec<(Vec3, f32, f32)>,
+}
+
+/// One shoal: where each of them is and how big, and the box they are all in.
+#[derive(Clone, Debug)]
+pub struct Fish {
+    pub area: usize,
+    pub mesh: usize,
+    pub fish: Vec<(Iso, f32)>,
+    pub lo: Vec3,
+    pub hi: Vec3,
+}
+
+/// A point on a smooth closed way, `u` in stops from the first.
+fn along(way: &[Vec3], u: f32) -> Vec3 {
+    let n = way.len();
+    let k = u.floor();
+    let t = u - k;
+    let p = |i: i32| way[(k as i32 + i).rem_euclid(n as i32) as usize];
+    let (a, b, c, d) = (p(-1), p(0), p(1), p(2));
+    (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t * t + (b * 3.0 - a - c * 3.0 + d) * t * t * t) * 0.5
+}
+
+fn swim(s: &Shoal, time: f32, near: Vec3) -> Fish {
+    let round: f32 = (0..s.path.len()).map(|i| s.path[i].distance(s.path[(i + 1) % s.path.len()])).sum();
+    let each = s.path.len() as f32 / round;
+    let mut r = spire_sim::rng::Rng::new((s.seed * 97.0) as u64 + 5);
+    let mut out = Fish { area: s.area, mesh: s.mesh, fish: Vec::with_capacity(s.count), lo: Vec3::MAX, hi: Vec3::MIN };
+    for _ in 0..s.count {
+        let (behind, a, q, size) = (r.f().powf(1.4) * s.long, r.f() * 6.28, r.f().sqrt() * s.wide, r.range(0.72, 1.25) * s.size);
+        let own = r.f() * 40.0;
+        // Each keeps its own small time, and drifts about its place in the shoal.
+        let lag = (time * 0.23 + own).sin() * 0.35 + (time * 0.11 + own * 2.0).sin() * 0.6;
+        let at = |t: f32| {
+            let u = (t * s.pace - behind + lag) * each;
+            let (p, ahead) = (along(&s.path, u), along(&s.path, u + 0.02));
+            let d = (ahead - p).normalize_or(Vec3::X);
+            let side = d.cross(Vec3::Y).normalize_or(Vec3::Z);
+            let a = a + (t * 0.17 + own).sin() * 0.6;
+            let p = p + side * a.cos() * q + Vec3::Y * a.sin() * q * 0.7;
+            // They make room for people.
+            let off = p - near;
+            let l = off.length();
+            p + off / l.max(0.05) * 0.9 * (1.0 - l / 2.2).max(0.0).powi(2) * 1.6
+        };
+        let p = at(time);
+        let d = (at(time + 0.12) - p).normalize_or(Vec3::X);
+        let z = d.cross(Vec3::Y).normalize_or(Vec3::Z);
+        let q = Quat::from_mat3(&glam::Mat3::from_cols(d, z.cross(d), z));
+        out.lo = out.lo.min(p - size * 1.6);
+        out.hi = out.hi.max(p + size * 1.6);
+        out.fish.push((Iso::new(p, q), size));
+    }
+    out
 }
 
 fn wobble(t: f32, seed: f32) -> f32 {
@@ -97,7 +154,8 @@ fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
 
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
-        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO };
+        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![] };
+        f.shoals = world.shoals.iter().map(|s| swim(s, time, if s.area == cam.area { cam.pose.p } else { Vec3::splat(1e6) })).collect();
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
                 let k = 1.0 + (wobble(time, i as f32) - 1.0) * l.flicker;
@@ -106,6 +164,51 @@ impl<'a> Frame<'a> {
         }
         f.exposure = exposure_at(world, cam.area, cam.pose.p);
         f
+    }
+
+    /// The Auditors, and the light behind their eyes; and whoever else is about.
+    fn watchmen(&mut self, sim: &Sim, time: f32) {
+        let done = sim.flags.contains(spire_sim::watch::VOICE);
+        for (k, (d, a)) in self.world.auditors.iter().zip(&sim.watchers).enumerate() {
+            // They do not so much walk as arrive.
+            let s = a.gone * 2.1;
+            let bob = Vec3::Y * (0.022 * (s * 2.0).cos() - 0.022);
+            let lean = Quat::from_rotation_z(0.012 * s.sin());
+            let at = Iso::new(a.pos + bob, a.iso().q * lean);
+            self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None });
+            let neck = Iso::new(at.point(Vec3::Y * Auditor::NECK), at.q * Quat::from_rotation_y(a.turn) * Quat::from_rotation_x(a.bow));
+            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None });
+            let hot = if done { 0.0 } else if matches!(a.mood, spire_sim::watch::Mood::Ledger(_)) { 0.35 } else { 0.62 + 0.75 * a.sure };
+            let hot = hot * (1.0 + (wobble(time, 4.0 + k as f32) - 1.0) * 0.5);
+            if hot <= 0.0 {
+                continue;
+            }
+            let c = Vec3::new(1.0, 0.66, 0.30);
+            for x in [-1.0f32, 1.0] {
+                let eye = neck.point(Vec3::new(x * 0.098, 0.355, 0.262));
+                self.fx.push((d.area, eye, Fx::Glow { size: 0.050 + 0.035 * hot, color: c * 0.16 * hot, floor: None }));
+            }
+            // What they look at is lit by their looking.
+            let ahead = neck.point(Vec3::new(0.0, 0.05, 1.7));
+            self.lights.push(DynLight { area: d.area, pos: ahead, color: c * 1.1 * hot, steady: c * 0.55, radius: 6.5, shadow: false, shade: false });
+        }
+        for p in &self.world.people {
+            let breath = (time * 1.35).sin();
+            let at = Iso::new(p.pose.p, p.pose.q * Quat::from_rotation_x(0.004 * breath));
+            self.things.push(Thing { area: p.area, iso: at, mesh: p.body, burn: None });
+            let neck = at.point(p.neck);
+            // Looks up from the work when somebody is near, and at them.
+            let to = p.pose.inv().dir(sim.player.eye() - neck);
+            let far = if sim.player.area == p.area { sim.player.eye().distance(neck) } else { 1e9 };
+            // The nearer you are the more it is you being looked at.
+            let k = 1.0 - ((far / p.near - 0.7) / 0.3).clamp(0.0, 1.0);
+            let k = k * k * (3.0 - 2.0 * k);
+            let (mut yaw, mut tip) = (0.05 * (time * 0.31).sin(), 0.30 + 0.03 * (time * 0.23).sin());
+            yaw += (to.x.atan2(to.z).clamp(-1.05, 1.05) - yaw) * k;
+            tip += ((-(to.y) / Vec2::new(to.x, to.z).length().max(0.2)).atan().clamp(-0.35, 0.45) - tip) * k;
+            let q = at.q * Quat::from_rotation_y(yaw) * Quat::from_rotation_x(tip);
+            self.things.push(Thing { area: p.area, iso: Iso::new(neck, q), mesh: p.head, burn: None });
+        }
     }
 
     /// How wide eyes would open on this view: as wide as the place asks for,
@@ -199,7 +302,15 @@ impl<'a> Frame<'a> {
         }
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
-        f.fade = shut;
+        f.fade = shut.max(sim.led_away());
+        f.watchmen(sim, time);
+        for t in world.tolls.iter().filter(|t| sim.flags.contains(t.flag)) {
+            // It goes on feeling them, more faintly.
+            f.rings.push((t.over, time.rem_euclid(9.0), 0.45));
+        }
+        if let Some((p, age)) = sim.tolled {
+            f.rings.insert(0, (p, age, 1.6));
+        }
         for (area, a) in world.areas.iter().enumerate() {
             for (i, s) in a.signs.iter().enumerate().filter(|(_, s)| !s.sung && s.loose()) {
                 if (s.when.is_empty() || sim.flags.contains(s.when)) && (s.until.is_empty() || !sim.flags.contains(s.until)) {

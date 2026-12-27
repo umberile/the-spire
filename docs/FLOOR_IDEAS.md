@@ -1,7 +1,7 @@
 # Floors beyond the brief
 
 The brief's own floors come first: the seven cities, the Provost's House, the Unlit Stair
-and the Other Spire. The three approved floors below are built after those are finished, not
+and the Other Spire. The four approved floors below are built after those are finished, not
 before. The user wants to see every place named on the key board in the Lodging, one way or
 another: the Exchange, the Greenwood, the Quarter, the Glasshouse, Bells, Salt and the one
 marked with a question mark. Those are the brief's seven cities, so none of them is to be
@@ -72,13 +72,25 @@ where they are going.
 **Needs.** Rooms that lengthen while they are out of sight. The Lodging already changes
 things behind your back.
 
-# A room to find
+## The Allotments
 
-**The storeroom.** What he brought home from the worlds he conquered, put away and mostly
-forgotten: no plinths, no labels, dust sheets, a bucket under a leak. A slab of iron far too
-large for anyone to swing leans in the corner with a coat hung on it. Each thing nods to a
-different book from a different country. It belongs in a floor still to be built, not in one
-the user has already played.
+**Look.** Back gardens at the edge of some town: sheds, bean rows, water butts, washing. A
+wireless on a windowsill two plots over. Hedges, and always another plot behind them.
+
+**The idea.** What you bury comes up next door, bigger. A key, a candle, a bell, a chair.
+
+**Vael.** He had a plot. Second prize, eleven years running. The marrow is under lock and key.
+
+**What changes.** Something planted here is found to have come up through a floor lower down.
+
+**Needs.** Loose things that can be put in the ground, and larger copies of them waiting in
+the next plot. Open country with no wall to be seen from anywhere. Good ground for somebody
+to meet, over a hedge. The tower is never mentioned here.
+
+# Built
+
+**The storeroom.** What he brought home from the worlds he conquered is in the loft of the
+bonded store, in the Drowned Exchange.
 
 # Put to the user, and not wanted
 
@@ -88,6 +100,50 @@ to solve). Don't build these or offer them again in other clothes.
 
 # New ideas
 
-None yet. What the approved three have in common: one plain rule that can be watched at work
+What the approved ones have in common: one plain rule that can be watched at work
 once and then used, a joke at Vael's expense or a picture nobody has seen before, and very
 little to be told in words. New ones are offered here, and nothing is built until it is picked.
+
+## Out of doors
+
+The user asked for these in December: a floor under open sky, to make a player wonder
+whether they are in the tower at all. Four were offered. The user picked the Allotments, which
+is under "Approved" above; these three are still open. In all of them the tower is never
+mentioned. No wall, no ceiling, and one small thing wrong that nobody points out.
+
+### The Valley, as He Remembers It
+
+**Look.** The lift opens and you are outside, at the bottom, where the game began. The same
+road, camp and chapel on a fine morning, and people round the fire. There is no tower. The
+road that used to lead to it goes over a hill.
+
+**The idea.** He had the valley made from memory. Whatever he remembered wrongly was never
+fastened down, so it can be lifted, turned or walked through. The puzzle is how well you
+remember the real one.
+
+**Vael.** The colossus is still standing, and is a good deal taller. He has left out the graves.
+
+**What changes.** One thing you carry out of here is missing from the real valley when you go back.
+
+### The Common
+
+**Look.** A hill at night, long grass, small fires a long way off, and more stars than there ought to be.
+
+**The idea.** The land is a map of the sky, not the other way about. Take hold of a star and
+move it, and the hill, the ford or the standing stone beneath it moves too.
+
+**Vael.** One constellation is him. It has been put in by hand, and it is not straight. The
+people at the fires have their own name for it.
+
+**What changes.** The stars seen from the First Landing are as you left them.
+
+### First Snow
+
+**Look.** A white plain under a white sky, falling snow, a fence, and one line of footprints. They fit your boots.
+
+**The idea.** Things go where feet have been. Tread a path, and water runs along it, a blind
+ox follows it, and a lost lantern comes home by it. Fresh snow slowly takes the path away again.
+
+**Vael.** His prints go a long way round to avoid a snowman.
+
+**What changes.** A line of wet footprints crosses the carpet in the Lodging, from no door to no door.

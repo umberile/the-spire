@@ -272,7 +272,7 @@ pub fn build() -> World {
     let mut g = Geo::default();
     g.with(Affine3A::from_scale(Vec3::splat(1.3)), spring);
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "bell of 712", area: 0, pose: Iso::new(board.point(peg(0)), board.q), axis: Vec3::Z, mesh: w.meshes.len() - 1, every: 7.12, note: 1244.5 });
+    w.nodes.push(Node { name: "bell of 712", area: 0, pose: Iso::new(board.point(peg(0)), board.q), axis: Vec3::Z, mesh: w.meshes.len() - 1, every: 7.12, note: 1244.5, ring: "", when: "" });
     b.interact(Interact::new("bell-board", "Look at the bells", Verb::Listen(&[
         "One bell for every room on the seventh floor, and some others. The one that is still swinging is yours.",
         "You are here, and 712 is ringing. Whoever it is wants something, and has been taught to wait.",

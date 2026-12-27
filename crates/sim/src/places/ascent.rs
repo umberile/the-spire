@@ -132,7 +132,7 @@ pub fn shaft(w: &mut World) -> AreaBuilder {
         (WOOD.0 - 5.0, WOOD.1 + 5.0, "beside the wood", v3(0.050, 0.070, 0.026), 0.4f32),
         (HALL.0 - 1.0, HALL.1 + 1.0, "corridor", v3(0.020, 0.012, 0.007), 0.4),
     ] {
-        b.a.zones.push(Zone { name, center: v3(C.x, (y0 + y1) * 0.5, C.z), half: v3(SH + 0.6, (y1 - y0) * 0.5, SH + 0.6), yaw: 0.0, sky, echo: 0.5, fill, soft: 5.0 });
+        b.a.zones.push(Zone { name, center: v3(C.x, (y0 + y1) * 0.5, C.z), half: v3(SH + 0.6, (y1 - y0) * 0.5, SH + 0.6), yaw: 0.0, sky, echo: 0.5, fill, soft: 5.0, hush: 0.0 });
     }
     hatch(&mut b, "down", NECK, false);
     hatch(&mut b, "up", VOID, true);

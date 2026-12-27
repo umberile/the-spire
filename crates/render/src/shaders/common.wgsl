@@ -37,6 +37,8 @@ struct View {
     pulse: vec4f,      // where a note began, and how far it has spread
     pulse_c: vec4f,    // its colour, already faded
     heaven: vec4f,     // how bright the stars are; height of a sea of cloud, and 1 if there is one
+    deep: vec4f,       // height of the sea overhead, and 1 if there is one
+    rings: array<vec4f, 4>, // where the sea was struck (x, z), how long ago, how hard
 }
 struct Pane { o: vec4f, r: vec4f, u: vec4f }
 // gate: which doorway it comes through, or below nothing; 1 if from this side; how broad it is, squared;
@@ -67,6 +69,90 @@ const CX = 16u; const CY = 9u; const CZ = 24u;
 fn sq(x: f32) -> f32 { return x * x; }
 fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))); }
 fn hash21(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.547); }
+
+/// Light gathered by moving water: a wandering net of bright threads. Two slow
+/// noises cross each other, and it is brightest where they agree.
+fn net_of_light(p: vec2f, blur: f32) -> f32 {
+    let t = V.cam.w;
+    let w = textureSampleLevel(tex_noise, samp, p * 0.017 + vec2f(t * 0.0031, -t * 0.0023), blur).gb - 0.5;
+    let a = textureSampleLevel(tex_noise, samp, p * 0.034 + w * 0.10 + vec2f(t * 0.0060, t * 0.0021), blur).b;
+    let b = textureSampleLevel(tex_noise, samp, p.yx * 0.029 - w * 0.09 + vec2f(-t * 0.0043, t * 0.0051) + 0.37, blur).b;
+    let k = saturate(1.0 - abs(a - b) * (9.0 - blur));
+    return k * k * k;
+}
+
+/// How the sea overhead stands up in rings after a bell.
+fn rung(p: vec2f) -> f32 {
+    var s = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let r = V.rings[i];
+        if (r.w <= 0.0) { continue; }
+        let d = distance(p, r.xy);
+        let front = r.z * 11.0;
+        let b = front - d;
+        s += sin(b * 1.25) * exp(-abs(b - 5.0) * 0.14) * smoothstep(-2.0, 1.5, b) * r.w * exp(-r.z * 0.16);
+    }
+    return s;
+}
+
+/// The underside of the sea, looking up at it.
+fn overhead(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
+    let q = p.xz;
+    let t = V.cam.w;
+    let e = 0.9;
+    let far = smoothstep(20.0, 160.0, dist);
+    let h = vec3f(
+        textureSampleLevel(tex_noise, samp, q * 0.011 + vec2f(t * 0.0016, t * 0.0009), 1.0).b,
+        textureSampleLevel(tex_noise, samp, (q + vec2f(e, 0.0)) * 0.011 + vec2f(t * 0.0016, t * 0.0009), 1.0).b,
+        textureSampleLevel(tex_noise, samp, (q + vec2f(0.0, e)) * 0.011 + vec2f(t * 0.0016, t * 0.0009), 1.0).b);
+    let rr = vec3f(rung(q), rung(q + vec2f(e, 0.0)), rung(q + vec2f(0.0, e)));
+    let tilt = (h.yz - h.x) * 5.0 + (rr.yz - rr.x) * 0.55;
+    // Straight up you see out through it. Lower down it is a mirror for the dark.
+    let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
+    let up = saturate(dot(dir, n));
+    let window = smoothstep(0.42, 0.86, up);
+    let threads = net_of_light(q * 0.42 + tilt * 3.0, 0.0) * (1.0 - 0.65 * far) + 0.22 * far;
+    let fine = net_of_light(q * 1.3 + tilt * 5.0 + 40.0, 0.0) * smoothstep(80.0, 20.0, dist);
+    let sun = max(dot(normalize(dir + vec3f(tilt.x, 0.0, tilt.y) * 0.8), V.sun_dir.xyz), 0.0);
+    var c = mix(vec3f(0.10, 0.215, 0.235), vec3f(0.30, 0.53, 0.55), window);
+    c += vec3f(0.62, 0.92, 0.94) * (threads * (0.25 + 0.55 * window) + fine * 0.16);
+    c += vec3f(1.0, 1.0, 0.92) * (pow(sun, 260.0) * 3.0 + pow(sun, 26.0) * 0.42);
+    c += vec3f(0.62, 0.92, 0.94) * max(rr.x, 0.0) * 0.55;
+    return c;
+}
+
+/// Which way one size of wave leans.
+fn chop(p: vec2f, f: f32, pace: f32, dist: f32) -> vec2f {
+    let q = p * f + vec2f(0.0042, -0.0031) * V.cam.w * pace;
+    let e = 0.012;
+    let lod = clamp(log2(max(dist * f, 0.25)) - 1.0, 0.0, 6.0);
+    let h = textureSampleLevel(tex_noise, samp, q, lod).b;
+    return vec2f(textureSampleLevel(tex_noise, samp, q + vec2f(e, 0.0), lod).b - h, textureSampleLevel(tex_noise, samp, q + vec2f(0.0, e), lod).b - h);
+}
+
+/// The top of the same sea, from above it, on a fine afternoon.
+fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
+    let near = smoothstep(90.0, 8.0, dist);
+    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near) * 1.5;
+    let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
+    let c = saturate(-dot(dir, n));
+    let f = 0.03 + 0.97 * pow(1.0 - c, 5.0);
+    var r = reflect(dir, n);
+    r.y = abs(r.y) + 0.02;
+    let s = max(dot(normalize(r), V.sun_dir.xyz), 0.0);
+    let deep = mix(vec3f(0.012, 0.055, 0.058), vec3f(0.03, 0.115, 0.105), pow(c, 1.5));
+    return mix(deep, sky_soft(normalize(r)), f) + V.sun_col.rgb * (pow(s, 420.0) * 1.6 + pow(s, 40.0) * 0.035);
+}
+
+/// How much more or less of the sun gets down to a point on the bottom.
+fn dappled(p: vec3f) -> f32 {
+    if (V.deep.y < 0.5) { return 1.0; }
+    let up = max(V.deep.x - p.y, 0.0);
+    let q = p.xz + V.sun_dir.xz / max(V.sun_dir.y, 0.2) * up;
+    let d = distance(p, V.cam.xyz);
+    let k = net_of_light(q * 0.95, clamp(log2(max(d, 1.0) * 0.07), 0.0, 4.0));
+    return mix(0.62 + 1.45 * k + 0.5 * rung(q), 1.0, smoothstep(50.0, 130.0, d) * 0.7);
+}
 
 fn cloud_density(q: vec2f) -> f32 {
     let t = V.cam.w * V.glow.w * 0.0009;
