@@ -140,7 +140,7 @@ fn shell(b: &mut AreaBuilder) {
         }
         // Closed behind, for whoever looks under the balcony.
         g.mat(Mat::Ashlar, shade(STONE, 1.05));
-        g.boxy(v3(SIDE - 0.02, -0.02, EDGE - 0.12), v3(X1, GY - 0.29, EDGE + 0.05));
+        g.boxy(v3(SIDE - 0.04, -0.02, EDGE - 0.12), v3(X1, GY - 0.29, EDGE + 0.05));
         // The wall beside it: level as far as anybody could get over it, with
         // a coping that climbs from there.
         g.mat(Mat::Ashlar, shade(STONE, 1.05));

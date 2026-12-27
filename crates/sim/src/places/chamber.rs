@@ -80,7 +80,7 @@ fn shell(b: &mut AreaBuilder) {
         g.boxy(v3(-13.6, -0.6, -25.6), v3(13.6, -0.010, 0.0));
         // The threshold, level with the sill and cut to fit round the paving.
         g.mat(Mat::Carved, shade(STONE, 0.62));
-        let (w, r) = (GREAT_DOOR.w * 0.5, 11.45);
+        let (w, r) = (GREAT_DOOR.w * 0.5, 11.47);
         let mut edge: Vec<Vec2> = (0..=12).map(|i| { let x = w * (1.0 - i as f32 / 6.0); v2(x, -C.z - (r * r - x * x).sqrt()) }).collect();
         edge.extend([v2(-w, 0.0), v2(w, 0.0)]);
         g.prism(&edge, -0.6, 0.0);
