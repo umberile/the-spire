@@ -596,3 +596,62 @@ pub const SITTER: &[&str] = &[
     "\"Take a light if you want one. It's only fire. He doesn't own that.\"",
     "\"The sexton's writing is in the back of the chapel, if you can read. Black as a boot in there.\"",
 ];
+
+/// What the tide clerk writes. The last line repeats.
+pub const CLERK_ONE: &[&str] = &[
+    "She writes: \"Ines Tarrow, tides. You'll have noticed the quiet. He bought it with the rest.\"",
+    "She writes: \"Three bells. The market's has a net on it. The harbour's is locked in his store. The third is in the Custom House, over their heads.\"",
+    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. If one looks at you, sing. I can't hear it but THEY can.\"",
+    "She rubs the slate with her cuff and writes: \"Nobody has rung anything in years. I only do tides.\"",
+];
+pub const CLERK_TWO: &[&str] = &[
+    "She has her palm flat on the counter. She writes: \"That was a bell. Don't tell me it wasn't.\"",
+    "She writes: \"His store is the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
+];
+pub const CLERK_THREE: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"Custom House, right side, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
+];
+pub const CLERK_FOUR: &[&str] = &[
+    "She writes: \"The vault's at the back of the Exchange. Anselm Quay signed it. I witnessed it. I thought it was about the fishing.\"",
+    "She writes: \"If it says what I think it says, you've already done it.\"",
+];
+pub const CLERK_FIVE: &[&str] = &[
+    "She opens her mouth, shuts it, and looks behind her to see who is listening. \"High,\" she says. \"Water.\" It comes out like a hinge.",
+    "\"Forty years I've had something to say to that man,\" says the clerk, \"and now I've got the voice I can't think how it started.\"",
+    "\"Mind the steps,\" says the clerk, to nobody, for the pleasure of it. \"Mind the steps. Mind the steps.\"",
+];
+pub const STORE_SHUT: &[&str] = &[
+    "It gives a finger's width and stops against something solid on the other side. Whoever locked up here did it from within, and went out some other way.",
+    "Still barred. There is another door, one floor up, and nobody has troubled to shut that.",
+];
+
+/// What stays with you after being shown out, a line for each time.
+pub const COURTESIES: &[&str] = &[
+    "A cold hand under your elbow, a great many streets, and the harbour. It bowed. There is a slip of paper in your pocket.",
+    "The harbour again. It had kept to your pace the whole way.",
+    "It remembered which arm you prefer.",
+    "The harbour. It brushed something off your shoulder before it went.",
+    "The harbour. You are getting to know the paving.",
+];
+pub const WARDROBE: &[&str] = &[
+    "Fur coats. You push in between them, and then between some more, and there is something underfoot that crunches. You come out again with cold hands.",
+    "At the back, a long way off, somebody has left a lamp on.",
+];
+pub const CRATE: &[&str] = &[
+    "It is dark in there. It seems to be asleep.",
+    "There is a small sound of chewing. You could swear there is; there are no sounds here.",
+];
+pub const TRUNK: &[&str] = &[
+    "Fourteen bare feet. One of them moves a little to the left.",
+    "You put the sheet back down. All the feet have turned to point at you.",
+];
+pub const SPARE_DOOR: &[&str] = &[
+    "The pointer goes round to red. Nothing happens, except that the crack underneath now has daylight in it, and part of a street.",
+    "Blue: rain. Yellow: a hillside, by the smell. You leave it on black for a moment and then you turn it back rather quickly.",
+];
+pub const NEEDLE: &[&str] = &[
+    "You take hold of it between finger and thumb and lift. The table creaks. The building creaks. The needle stays where it is.",
+    "It is a gold-tipped needle that weighs about as much as the ship. You wonder what it is like when it is not being a needle.",
+];

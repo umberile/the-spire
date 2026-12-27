@@ -26,8 +26,8 @@ pub fn cut(g: &mut Geo, outline: &[Vec2], z0: f32, z1: f32) {
 /// Height of the sand. It lies deepest along the walls, and where a boat has
 /// stopped it.
 pub fn sand(x: f32, z: f32) -> f32 {
-    let drift = fbm2(v2(x * 0.11 + 7.0, z * 0.075), 3) - 0.5;
-    let ripple = 0.012 * ((x * 0.6 + z * 2.1 + 2.0 * noise2(v2(x * 0.3, z * 0.3))) * 2.6).sin();
+    let drift = fbm2(v2(x * 0.11 + 7.0, z * 0.075), 5, 3) - 0.5;
+    let ripple = 0.012 * ((x * 0.6 + z * 2.1 + 2.0 * noise2(v2(x * 0.3, z * 0.3), 3)) * 2.6).sin();
     let bank = smooth(6.5, 10.5, x.abs()) * 0.16 + smooth(16.0, 60.0, x.abs()) * 2.5;
     // Kept off the paths that people wore.
     let trod = smooth(4.6, 1.4, (x - 1.2 * (z * 0.09).sin()).abs());
@@ -46,7 +46,7 @@ pub fn ground(x: f32, z: f32) -> f32 {
 
 /// One window in a wall that faces +z: `at` is the middle of its sill, on the
 /// face. `back` is how deep it is set.
-fn window(g: &mut Geo, at: Vec3, w: f32, h: f32, back: f32, bars: (usize, usize), frame: Tint, pane: (Mat, Tint)) {
+pub fn window(g: &mut Geo, at: Vec3, w: f32, h: f32, back: f32, bars: (usize, usize), frame: Tint, pane: (Mat, Tint)) {
     g.at(at, |g| {
         g.mat(pane.0, pane.1);
         g.quad(v3(-w * 0.5, 0.0, -back), v3(w * 0.5, 0.0, -back), v3(w * 0.5, h, -back), v3(-w * 0.5, h, -back));
@@ -96,7 +96,7 @@ pub fn shutter(w: f32, h: f32, paint: Tint) -> Mesh {
 }
 
 /// Cones of barnacle, thick near the ground.
-fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize) {
+pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize) {
     for _ in 0..n {
         let p = v3(r.range(x0, x1), r.f() * r.f() * y, 0.0);
         g.mat(Mat::Rock, shade([0.72, 0.70, 0.62], r.range(0.75, 1.1)));
@@ -108,7 +108,7 @@ fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize) {
 }
 
 /// Weed that grew on a wall and has hung there since, still moving a little.
-fn weed(g: &mut Geo, r: &mut Rng, at: Vec3, n: usize) {
+pub fn weed(g: &mut Geo, r: &mut Rng, at: Vec3, n: usize) {
     for _ in 0..n {
         let (l, w) = (r.range(0.45, 1.9), r.range(0.022, 0.050));
         let (dx, lean) = (r.s() * 0.22, r.s() * 0.22);
@@ -198,7 +198,7 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
         }
     }
     g.mat(Mat::Rubble, k.brick);
-    g.at(v3(0.0, 0.0, -T * 0.5), |g| g.wall(-x, x, -0.5, k.h, T, &holes));
+    g.at(v3(0.0, 0.0, -T * 0.5), |g| g.front(-x, x, -0.5, k.h, T, &holes));
     g.boxy(v3(-x, -0.5, -k.d), v3(-x + 0.3, k.h, -T + 0.01));
     g.boxy(v3(x - 0.3, -0.5, -k.d), v3(x, k.h, -T + 0.01));
     g.boxy(v3(-x + 0.3, -0.5, -k.d), v3(x - 0.3, k.h, -k.d + 0.3));
@@ -386,7 +386,7 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
             continue;
         }
         let high = if square { h.spring - h.sill } else { h.top() - h.sill };
-        window(g, v3(h.x, h.sill, 0.0), h.w, high, 0.20, (if h.w > 1.1 { 3 } else { 2 }, if up { 4 } else { 3 }), shade([0.58, 0.58, 0.52], 0.8), (Mat::Marble, WET));
+        window(g, v3(h.x, h.sill, 0.0), h.w, high, 0.20, (if h.w > 1.1 { 3 } else { 2 }, if up { 4 } else { 3 }), shade([0.58, 0.58, 0.52], 0.8), if up && r.chance(0.07) { (Mat::Glow, [0.105, 0.060, 0.022]) } else { (Mat::Marble, WET) });
         // Most have their shutters folded back; a few have only one.
         if up && square && r.chance(0.6) {
             for s in [-1.0f32, 1.0] {
@@ -434,7 +434,8 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
         let f = r.int(floors + 1);
         let y = if f == floors { k.h } else { 3.42 + k.storey * f as f32 };
         let n = 1 + r.int(4);
-        weed(g, r, v3(r.range(-x, x), y - r.f() * 0.1, 0.06), n);
+        let at = v3(r.range(-x, x), y - r.f() * 0.1, 0.06);
+        weed(g, r, at, n);
     }
 }
 
@@ -514,7 +515,7 @@ pub fn lamp_post(g: &mut Geo) -> f32 {
 pub fn fish(deep: f32, top: Tint, belly: Tint) -> Mesh {
     let mut g = Geo::default();
     let n = 12;
-    let half = |t: f32| (t.powf(0.62) * (1.0 - t).powf(0.95) * 2.35 + 0.045 * smooth(0.6, 1.0, t)).max(0.0);
+    let half = |t: f32| (t.powf(0.62) * (1.0 - t).max(0.0).powf(0.95) * 2.35 + 0.045 * smooth(0.6, 1.0, t)).max(0.0);
     let m = 9;
     let first = g.mesh.verts.len();
     g.mat(Mat::Gilt, top);
@@ -571,13 +572,13 @@ pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32) {
     for i in 1..=n {
         let t = i as f32 / n as f32;
         let a = a0 + i as f32 * 2.4;
-        let (out, l) = (v3(a.cos(), 0.0, a.sin()), r.range(0.45, 0.85) * (1.15 - 0.45 * t));
+        let (out, l) = (v3(a.cos(), 0.0, a.sin()), r.range(0.65, 1.20) * (1.15 - 0.45 * t));
         let side = v3(-out.z, 0.0, out.x);
         g.mat(Mat::Leather, shade([0.085, 0.105, 0.038], r.range(0.7, 1.35)));
         for s in [-1.0f32, 1.0] {
             g.sheet(1, 5, |u, j| {
                 let q = j as f32 / 5.0;
-                let w = 0.062 * (PI * (0.1 + 0.88 * q)).sin().max(0.05) * (1.0 + 0.25 * (q * 14.0 + a).sin());
+                let w = 0.115 * (PI * (0.1 + 0.88 * q)).sin().max(0.05) * (1.0 + 0.25 * (q * 14.0 + a).sin());
                 let p = at(t) + out * l * q + Vec3::Y * (0.32 * q - 0.52 * q * q) * l + side * (u as f32 * 2.0 - 1.0) * w;
                 (p, (Vec3::Y + out * 0.3) * s, v2(u as f32 * 0.2, q))
             });
@@ -597,11 +598,11 @@ pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: 
     let at = |t: f32, v: f32, s: f32| {
         let a = v * FRAC_PI_2;
         let w = half(t);
-        v3((t - 0.5) * l, mix(keel(t), sheer(t), 1.0 - a.cos().powf(0.85)), s * w * a.sin().powf(0.72))
+        v3((t - 0.5) * l, mix(keel(t), sheer(t), 1.0 - a.cos().max(0.0).powf(0.85)), s * w * a.sin().max(0.0).powf(0.72))
     };
     let gone = |t: f32, v: f32, s: f32| hole.is_some_and(|h| h == s && {
         let d = v2((t - 0.47) * 6.4, (v - 0.42) * 1.9);
-        d.length() + 0.22 * noise2(v2(t * 46.0, v * 11.0)) < 0.72
+        d.length() + 0.22 * noise2(v2(t * 46.0, v * 11.0), 8) < 0.72
     });
     let mut r = Rng::new(5);
     for s in [-1.0f32, 1.0] {
@@ -756,7 +757,7 @@ pub fn boat(g: &mut Geo, l: f32, paint: Tint) {
     hull(g, l, l * 0.17, l * 0.13, None, paint);
     g.mat(Mat::Wood, shade(paint, 1.3));
     for t in [0.28f32, 0.5, 0.72] {
-        let w = l * 0.17 * (1.0 - (2.0 * t - 1.0).abs().powf(2.5)).powf(0.58) * 0.95;
+        let w = l * 0.17 * (1.0 - (2.0 * t - 1.0).abs().powf(2.5)).max(0.0).powf(0.58) * 0.95;
         g.bevel(v3((t - 0.5) * l - 0.13, l * 0.088, -w), v3((t - 0.5) * l + 0.13, l * 0.088 + 0.04, w), 0.008);
     }
 }
@@ -841,7 +842,7 @@ pub fn cask(g: &mut Geo, r: f32, h: f32, down: bool) {
     let q = if down { Quat::from_rotation_z(-FRAC_PI_2) } else { Quat::IDENTITY };
     let p = if down { v3(-h * 0.5, r, 0.0) } else { Vec3::ZERO };
     g.place(p, q, |g| {
-        let at = |t: f32| r * (0.80 + 0.20 * (PI * t).sin().powf(0.8));
+        let at = |t: f32| r * (0.80 + 0.20 * (PI * t).sin().max(0.0).powf(0.8));
         let n = 16;
         g.mat(Mat::Wood, [0.38, 0.29, 0.20]);
         let line: Vec<Vec2> = (0..=10).map(|i| v2(at(i as f32 / 10.0), h * i as f32 / 10.0)).collect();

@@ -638,6 +638,64 @@ impl Geo {
         self.wall_top(x0, x1, y0, t, holes, &top, 1);
     }
 
+    /// A front with openings one above another as well as side by side.
+    /// Openings in a column may differ in width but columns may not overlap.
+    pub fn front(&mut self, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: &[Hole]) {
+        let h = t * 0.5;
+        let mut hs = holes.to_vec();
+        hs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut cols: Vec<(f32, f32, Vec<Hole>)> = vec![];
+        for o in hs {
+            let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
+            match cols.last_mut() {
+                Some(c) if l < c.1 => {
+                    c.0 = c.0.min(l);
+                    c.1 = c.1.max(r);
+                    c.2.push(o);
+                }
+                _ => cols.push((l, r, vec![o])),
+            }
+        }
+        let face = |g: &mut Geo, a: f32, b: f32, y0: f32, y1: f32| {
+            if b - a > 1e-4 && y1 - y0 > 1e-4 {
+                g.quad(v3(a, y0, h), v3(b, y0, h), v3(b, y1, h), v3(a, y1, h));
+                g.quad(v3(b, y0, -h), v3(a, y0, -h), v3(a, y1, -h), v3(b, y1, -h));
+            }
+        };
+        let mut x = x0;
+        for (cl, cr, mut col) in cols {
+            face(self, x, cl, y0, y1);
+            col.sort_by(|a, b| a.sill.total_cmp(&b.sill));
+            let mut y = y0;
+            for (k, o) in col.iter().enumerate() {
+                let top = col.get(k + 1).map_or(y1, |n| (o.top() + n.sill) * 0.5);
+                let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
+                face(self, cl, l, y, top);
+                face(self, r, cr, y, top);
+                face(self, l, r, y, o.sill);
+                for w in arch_points(o.w, o.spring, o.rise, 12).windows(2) {
+                    let (a, b) = (v2(w[0].x + o.x, w[0].y), v2(w[1].x + o.x, w[1].y));
+                    if b.x - a.x < 1e-4 {
+                        continue;
+                    }
+                    self.quad(v3(a.x, a.y, h), v3(b.x, b.y, h), v3(b.x, top, h), v3(a.x, top, h));
+                    self.quad(v3(b.x, b.y, -h), v3(a.x, a.y, -h), v3(a.x, top, -h), v3(b.x, top, -h));
+                    self.quad(v3(a.x, a.y, -h), v3(b.x, b.y, -h), v3(b.x, b.y, h), v3(a.x, a.y, h));
+                }
+                self.quad(v3(l, o.sill, h), v3(r, o.sill, h), v3(r, o.sill, -h), v3(l, o.sill, -h));
+                self.quad(v3(l, o.sill, h), v3(l, o.sill, -h), v3(l, o.spring, -h), v3(l, o.spring, h));
+                self.quad(v3(r, o.sill, -h), v3(r, o.sill, h), v3(r, o.spring, h), v3(r, o.spring, -h));
+                y = top;
+            }
+            x = cr;
+        }
+        face(self, x, x1, y0, y1);
+        self.quad(v3(x0, y0, -h), v3(x0, y0, h), v3(x0, y1, h), v3(x0, y1, -h));
+        self.quad(v3(x1, y0, h), v3(x1, y0, -h), v3(x1, y1, -h), v3(x1, y1, h));
+        self.quad(v3(x0, y1, h), v3(x1, y1, h), v3(x1, y1, -h), v3(x0, y1, -h));
+        self.quad(v3(x0, y0, -h), v3(x1, y0, -h), v3(x1, y0, h), v3(x0, y0, h));
+    }
+
     /// Wall whose top edge follows `top(x)`; used for gables and ruins.
     #[allow(clippy::too_many_arguments)]
     pub fn wall_top(

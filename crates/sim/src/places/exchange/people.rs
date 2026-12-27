@@ -17,10 +17,10 @@ fn patina(m: &mut Mesh, first: usize, deep: &dyn Fn(Vec3, Vec3) -> f32) {
         let (p, n) = (v.p(), v.n());
         let k = deep(p, n);
         let run = fbm3(v3(p.x * 9.0, p.y * 1.1, p.z * 9.0), 3);
-        let green = (0.62 * k + 0.75 * smooth(0.45, 0.80, run) + 0.25 * smooth(0.9, 0.0, p.y) - 0.10).clamp(0.0, 1.0);
+        let green = (0.95 * k + 1.0 * smooth(0.40, 0.64, run) + 0.40 * smooth(1.1, 0.0, p.y) - 0.10).clamp(0.0, 1.0);
         let worn = [0.62, 0.43, 0.23];
-        let old = [0.33, 0.62, 0.52];
-        let dirt = 1.0 - 0.72 * k;
+        let old = [0.36, 0.92, 0.78];
+        let dirt = 1.0 - 0.45 * k;
         v.mat |= DULL;
         for c in 0..3 {
             v.color[c] = (mix(worn[c], old[c], green) * dirt * 255.0) as u8;
@@ -48,9 +48,9 @@ pub fn auditor_body() -> Mesh {
             let q = p - el.lerp(ha, 0.78);
             let drop = ellipsoid(q, v3(0.0, -0.20, 0.0), v3(0.070, 0.50, 0.150));
             let mut a = smin(up, fore, 0.10);
-            a = smin(a, drop, 0.12);
+            a = smin(a, drop, 0.14);
             a -= 0.030 * pleats(q.z * 6.0 + q.y * 2.0, p.y, 6.0, s * 2.0 + 4.0);
-            let mouth = limb(p, ha + v3(0.0, -0.02, 0.06), ha + v3(0.0, -0.40, 0.03), 0.105, 0.055);
+            let mouth = limb(p, ha + v3(0.0, -0.01, 0.075), ha + v3(0.0, -0.34, 0.060), 0.088, 0.040);
             d = d.min(smax(a, -mouth, 0.03));
         }
         d
@@ -70,18 +70,39 @@ pub fn auditor_body() -> Mesh {
         d - 0.016 * smooth(0.012, -0.012, stole)
     };
     let f = move |p: Vec3| {
-        let mut d = smin(robe_f(p), arms(p), 0.045);
-        // A standing collar, and the neck inside it.
-        let r = v2(p.x, p.z * 1.12).length();
-        let collar = ((r - 0.185 - 0.10 * (p.y - 2.20).max(0.0)).abs() - 0.014).max(p.y - 2.40 - 0.05 * (-p.z * 6.0).clamp(-1.0, 1.0)).max(2.10 - p.y);
-        d = smin(d, collar, 0.03);
-        d.min(limb(p, v3(0.0, 2.0, 0.0), v3(0.0, 2.50, 0.0), 0.12, 0.105))
+        robe_f(p).min(limb(p, v3(0.0, 2.0, 0.0), v3(0.0, 2.50, 0.0), 0.12, 0.105))
     };
     let mut g = Geo::default();
     g.uv_scale = 0.8;
     g.mat(Mat::Bronze, [0.3, 0.2, 0.1]);
     sculpt_into(&mut g, v3(-0.86, -0.02, -0.80), v3(0.86, 2.56, 0.86), 0.034, &f);
-    patina(&mut g.mesh, 0, &|p, n| hollow(&f, p, n));
+    // The sleeves are thinner stuff, and are carved finer.
+    g.mat(Mat::Bronze, [0.3, 0.2, 0.1]);
+    sculpt_into(&mut g, v3(-0.70, 0.75, -0.24), v3(0.72, 2.24, 0.80), 0.019, &arms);
+    patina(&mut g.mesh, 0, &|p, n| hollow(&|q| f(q).min(arms(q)), p, n));
+    // A standing collar, open at the throat and higher behind.
+    let first = g.mesh.verts.len();
+    g.mat(Mat::Bronze, [0.3, 0.2, 0.1]);
+    let gap = 0.42;
+    let rim = |u: f32, t: f32, out: f32| {
+        let a = gap + (TAU - 2.0 * gap) * u;
+        let back = 0.5 - 0.5 * a.cos();
+        let r = 0.172 + 0.055 * t + out;
+        v3(a.sin() * r, mix(2.08, 2.30 + 0.15 * back, t), a.cos() * r * 0.92 - 0.01)
+    };
+    for (out, s) in [(0.011f32, 1.0f32), (-0.011, -1.0)] {
+        g.sheet(48, 6, |i, j| {
+            let (u, t) = (i as f32 / 48.0, j as f32 / 6.0);
+            let p = rim(u, t, out);
+            (p, v3(p.x, -0.05, p.z + 0.01).normalize() * s, v2(u * 1.3, t * 0.3))
+        });
+    }
+    patina(&mut g.mesh, first, &|p, _| 0.55 * smooth(2.24, 2.12, p.y));
+    g.mat(Mat::Gilt, [0.30, 0.235, 0.12]);
+    let mut lip: Vec<Vec3> = (0..=6).map(|j| rim(0.0, j as f32 / 6.0, 0.0)).collect();
+    lip.extend((1..=48).map(|i| rim(i as f32 / 48.0, 1.0, 0.0)));
+    lip.extend((0..6).rev().map(|j| rim(1.0, j as f32 / 6.0, 0.0)));
+    g.sweep(&ngon(6, 0.014, 0.0), &lip, Vec3::Y, false, true);
     // A hem, chased, and the same down the edges of the stole.
     g.mat(Mat::Gilt, [0.30, 0.235, 0.12]);
     for (y, r) in [(0.10f32, 0.013f32), (0.155, 0.007)] {
@@ -142,7 +163,7 @@ pub fn auditor_body() -> Mesh {
         for s in [-1.0f32, 1.0] {
             g.sheet(3, 14, |i, j| {
                 let (u, t) = (i as f32 / 3.0, j as f32 / 14.0);
-                let w = 0.045 * (PI * (0.12 + 0.88 * t)).sin().powf(0.6) * (1.0 - 0.25 * t);
+                let w = 0.045 * (PI * (0.12 + 0.88 * t)).sin().max(0.0).powf(0.6) * (1.0 - 0.25 * t);
                 let on = v3(0.0, 0.10, 0.0).lerp(v3(0.035, 0.44, -0.03), t);
                 (on + v3((u * 2.0 - 1.0) * w, 0.02 * (u * 2.0 - 1.0).abs(), 0.0015 * s), Vec3::Z * s, v2(u, t * 5.0))
             });

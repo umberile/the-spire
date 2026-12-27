@@ -1,7 +1,12 @@
 //! The Drowned Exchange: a merchant port on a dry seabed, with the sea still
 //! overhead.
 
+pub mod bell;
+pub mod custom;
 pub mod people;
+pub mod store;
+pub mod street;
+pub mod town;
 
 use crate::geo::*;
 use crate::level::*;
