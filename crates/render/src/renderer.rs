@@ -14,7 +14,7 @@ use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Geo, Mat, Mesh, Vertex};
+use spire_sim::geo::{Geo, Mat, Mesh, Vertex, CLEAR};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -229,7 +229,7 @@ struct Kept {
 struct Lamp {
     area: usize,
     pos: Vec3,
-    /// How the movable things each way lay when that way was last drawn.
+    /// How the movable things each way lay when that way was last drawn; 0 if it never was.
     things: [u32; 6],
     drawn: [u32; 6],
     /// The last picture that needed it.
@@ -247,7 +247,7 @@ fn lie_of<'a>(things: impl Iterator<Item = &'a Thing>) -> u32 {
     things.filter(|t| t.burn.is_none()).fold(1u32, |h, t| {
         let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.mesh as i32) << 7) as u32)
-    })
+    }).max(1)
 }
 
 struct GpuWorld {
@@ -911,7 +911,8 @@ impl Renderer {
                     let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(13.0, 11.0, 13.0) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
                     // Coloured glass is dealt with where the light lands.
-                    let glass = a.mesh.verts[t[0] as usize].mat == Mat::Glass as u32;
+                    let m = a.mesh.verts[t[0] as usize].mat;
+                    let glass = m == Mat::Glass as u32 || m & CLEAR != 0;
                     cells.entry((p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
@@ -1455,14 +1456,18 @@ impl Renderer {
                 let planes = side_planes(&cube_face(l.pos, SIDES[k].0, SIDES[k].1, 0.03, l.radius));
                 lie_of(near.iter().copied().filter(|t| sees(&planes, t.iso.p - gw.meshes[t.mesh].radius, t.iso.p + gw.meshes[t.mesh].radius)))
             });
-            match &mut self.lamps[p] {
-                Some(k) => {
-                    k.used = self.frame;
-                    waiting.extend((0..6).filter(|&s| k.things[s] != now[s]).map(|s| (k.drawn[s], p, s, now[s])));
+            let k = self.lamps[p].get_or_insert(Lamp { area: l.area, pos: l.pos, things: [0; 6], drawn: [0; 6], used: 0 });
+            k.used = self.frame;
+            for s in 0..6 {
+                // A side nobody is looking into can wait until somebody does.
+                let seen = || views.iter().any(|v| v.area == l.area && side_seen(&v.planes, l.pos, SIDES[s], l.radius));
+                if k.things[s] == now[s] || !seen() {
+                    continue;
                 }
-                none => {
-                    *none = Some(Lamp { area: l.area, pos: l.pos, things: now, drawn: [self.frame; 6], used: self.frame });
-                    redraw[p] = [true; 6];
+                if k.things[s] == 0 {
+                    (k.things[s], k.drawn[s], redraw[p][s]) = (now[s], self.frame, true);
+                } else {
+                    waiting.push((k.drawn[s], p, s, now[s]));
                 }
             }
         }
@@ -1704,7 +1709,8 @@ impl Renderer {
         self.gpu.fill(&self.fx_buf, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
-        let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>)> = vec![];
+        // Each: its settings, the page, the place, what the page covers, and the lamp's ball.
+        let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>, Vec4)> = vec![];
         for (si, (area, m, _, _)) in sun_sets.iter().enumerate() {
             for (k, vp) in m.iter().enumerate() {
                 if !stale[si][k] {
@@ -1718,7 +1724,7 @@ impl Renderer {
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push((slots.len(), view, *area, box_planes(vp)));
+                shadow_jobs.push((slots.len(), view, *area, box_planes(vp), Vec4::new(0.0, 0.0, 0.0, 1e9)));
                 slots.push(u);
             }
         }
@@ -1735,7 +1741,7 @@ impl Renderer {
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push((slots.len(), view, l.area, side_planes(&p)));
+                shadow_jobs.push((slots.len(), view, l.area, side_planes(&p), l.pos.extend(l.radius)));
                 slots.push(u);
             }
         }
@@ -1748,7 +1754,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for (ji, (slot, view, area, planes)) in shadow_jobs.iter().enumerate() {
+        for (ji, (slot, view, area, planes, ball)) in shadow_jobs.iter().enumerate() {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -1766,7 +1772,8 @@ impl Renderer {
             p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
             let mut run: Option<(u32, u32)> = None;
             for c in &ga.chunks {
-                let vis = c.casts && sees(planes, c.lo, c.hi);
+                let near = ball.truncate().clamp(c.lo, c.hi).distance(ball.truncate()) < ball.w;
+                let vis = c.casts && near && sees(planes, c.lo, c.hi);
                 if vis {
                     st.shadow_tris += c.count as u64 / 3;
                 }
@@ -2285,6 +2292,13 @@ fn ball_round(cam: &Iso, tx: f32, ty: f32, near: f32, far: f32) -> (Vec3, f32) {
     let z = (0.5 * (near + far) * (1.0 + k2)).min(far);
     let r = ((far - z).powi(2) + far * far * k2).sqrt().max(((z - near).powi(2) + near * near * k2).sqrt());
     (cam.p + cam.q * Vec3::new(0.0, 0.0, -z), r)
+}
+
+/// Whether any of what one side of a lamp's shadow map covers may be in sight.
+fn side_seen(eye: &[Vec4], lamp: Vec3, (d, up): (Vec3, Vec3), r: f32) -> bool {
+    let x = up.cross(d);
+    let far = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(a, b)| lamp + (d + x * a + up * b) * r);
+    eye.iter().all(|p| far.iter().chain([&lamp]).any(|c| p.dot(c.extend(1.0)) >= 0.0))
 }
 
 /// What one side of a lamp's shadow map can see.

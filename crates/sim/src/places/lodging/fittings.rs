@@ -140,7 +140,11 @@ pub fn hung_mesh(w: &mut World, area: usize, at: Iso, id: &'static str, by: &'st
 /// A tulip of frosted glass, for the lamps.
 pub fn tulip(g: &mut Geo) {
     g.mat(Mat::Wax, [0.98, 0.90, 0.74]);
+    let n = g.mesh.verts.len();
     g.lathe(&[v2(0.050, 0.0), v2(0.075, 0.03), v2(0.085, 0.10), v2(0.075, 0.16), v2(0.100, 0.21), v2(0.096, 0.21), v2(0.071, 0.16), v2(0.081, 0.10), v2(0.071, 0.03), v2(0.046, 0.0)], 18);
+    for v in &mut g.mesh.verts[n..] {
+        v.mat |= CLEAR;
+    }
 }
 
 /// A lamp on a wall that faces +z. Returns where it burns.

@@ -18,7 +18,7 @@ Everything rests on something, hangs from something, or is meant to float. Every
 A scripted player must finish each area with the real controls. Setting flags proves nothing.
 
 ## Commands
-- Test everything: `tools/check.sh` (about two minutes; needs a Vulkan driver, software is fine).
+- Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).
 - See what a player sees: `SPIRE_TOUR=$PWD/out/tour cargo test -p spire whole_tower` plays the whole game by script and takes pictures on the way (about six minutes). Do this after any change to light, words or the HUD.
 - Draw a view to a file: `cargo run -p spire -- shots approach out 1280x720 name:0:r0,+1.64,470:0:14:80`. The format is explained in `DEVELOPMENT.md`.
 - Play it with real keys: `python3 tools/linux_hands.py target/debug/spire out/hands`. Same steps and checks as `tools/windows_hands.ps1` on Windows; `--cores 2` makes a slow machine. Needs `pwsh`, Xvfb, openbox and xdotool.

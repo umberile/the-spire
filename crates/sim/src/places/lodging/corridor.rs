@@ -234,7 +234,7 @@ pub fn longcase(g: &mut Geo) {
 pub fn build() -> World {
     let mut w = World { name: "corridor", ..Default::default() };
     let mut b = AreaBuilder::new("seventh-floor", "The Seventh Floor");
-    b.a.env = Env { ambient_up: v3(0.036, 0.028, 0.020), ambient_down: v3(0.030, 0.018, 0.013), exposure: 2.7, echo: 0.10, motes: 0.15, ..Default::default() };
+    b.a.env = Env { ambient_up: v3(0.060, 0.045, 0.031), ambient_down: v3(0.048, 0.029, 0.021), exposure: 2.7, echo: 0.10, motes: 0.15, ..Default::default() };
     b.a.probes = Some((v3(0.25, 0.3, -H + 0.25), v3(FAR + H - 0.25, HIGH - 0.35, BACK + H - 0.25), 1.55));
     let (o, i, z0, z1) = (FAR + H, FAR - H, BACK - H, BACK + H);
     let t = 0.17;
@@ -242,7 +242,8 @@ pub fn build() -> World {
     b.ghost("corridor shell", Support::Shell, |g| {
         g.mat(Mat::Ash, [0.045; 3]);
         g.boxy(v3(-0.4, -0.3, -H - 0.6), v3(o + 0.6, 0.0, z1 + 0.6));
-        g.mat(SMOOTH, [0.80, 0.75, 0.66]);
+        // Years of lamps.
+        g.mat(SMOOTH, [0.36, 0.30, 0.225]);
         g.boxy(v3(-0.4, HIGH, -H - 0.6), v3(o + 0.6, HIGH + 0.3, z1 + 0.6));
         g.mat(Mat::Ash, [0.045; 3]);
         g.boxy(v3(-0.4, -0.1, -H - 0.6), v3(o + 0.6, HIGH + 0.1, -H - t));
@@ -297,7 +298,7 @@ pub fn build() -> World {
         ascent::carpet(g, v2(FAR - half, half), v2(FAR + half, BACK - half), 0.014, None);
     });
     b.solid("corridor ceiling", Support::Hangs, |g| {
-        g.mat(SMOOTH, [0.84, 0.79, 0.70]);
+        g.mat(SMOOTH, [0.46, 0.39, 0.30]);
         for x in [1.0f32, 4.0, 7.0, 10.0, 13.0, 16.0] {
             for z in [0.0, BACK] {
                 g.bevel(v3(x + 1.5 - 0.09, HIGH - 0.09, z - H), v3(x + 1.5 + 0.09, HIGH + 0.02, z + H), 0.028);
@@ -367,7 +368,7 @@ pub fn build() -> World {
     let mut lit = vec![];
     b.solid("corridor lamps", Support::Fixed, |g| {
         for (k, x) in LAMPS {
-            let at = along(k, x, 1.95);
+            let at = along(k, x, 1.78);
             g.place(at.p, at.q, |g| lit.push(at.point(wall_lamp(g))));
         }
     });

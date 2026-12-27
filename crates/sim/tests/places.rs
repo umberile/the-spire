@@ -2,7 +2,7 @@
 use spire_sim::bvh::{Bvh, Tri};
 use spire_sim::geo::v3;
 use spire_sim::glam::{Vec2, Vec3};
-use spire_sim::level::{Area, Drive, Iso, Support, Verb};
+use spire_sim::level::{Area, Drive, Iso, Motion, Support, Verb};
 use spire_sim::places::{self, approach};
 use spire_sim::player::Input;
 use spire_sim::rng::Rng;
@@ -628,6 +628,49 @@ const LET_IN: &[(&str, &str)] = &[
     // Standing on two shelves at once is what gives these their height.
     ("workbenches", "glassware"),
 ];
+
+/// What hangs on something that moves, and what comes and goes behind your
+/// back, touches the thing it hangs on or stands on.
+#[test]
+fn what_moves_with_something_touches_it() {
+    let mut bad = vec![];
+    let mesh_of = |w: &World, m: usize, at: Iso| -> Vec<Tri> {
+        let m = &w.meshes[m];
+        m.idx.chunks_exact(3).filter_map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| at.point(m.verts[i as usize].p()));
+            Tri::new(a, b, c, 0, 0, false)
+        }).collect()
+    };
+    let mut n = 0;
+    for w in worlds() {
+        for p in w.parts.iter().filter(|p| p.on.is_some() || p.motion == Motion::Here) {
+            n += 1;
+            let a = &w.areas[p.area];
+            let seen: Vec<Tri> = match p.on {
+                Some(j) => mesh_of(w, w.parts[j].mesh, w.parts[j].pose),
+                None => a.pieces.iter().flat_map(|q| a.mesh.idx[q.first as usize..(q.first + q.count) as usize].chunks_exact(3)).filter_map(|t| {
+                    let [x, y, z] = [t[0], t[1], t[2]].map(|i| a.mesh.verts[i as usize].p());
+                    Tri::new(x, y, z, 0, 0, false)
+                }).filter(|t| (t.a.min(t.b).min(t.c) - p.pose.p).max(p.pose.p - t.a.max(t.b).max(t.c)).max_element() < 2.0).collect(),
+            };
+            let under = Bvh::build(seen);
+            // Between two flat faces no corner may be near, so look at both ways round.
+            let mine = mesh_of(w, p.mesh, p.pose);
+            let gap = |of: &[Tri], to: &Bvh| of.iter().flat_map(|t| [t.a, t.b, t.c]).fold(f32::MAX, |g, v| {
+                let mut g = g;
+                to.overlap(v - 0.1, v + 0.1, |t| g = g.min(t.closest(v).distance(v)));
+                g
+            });
+            let gap = gap(&mine, &under).min(gap(&under.tris, &Bvh::build(mine.clone())));
+            // A gate needs room to run in; a thing that hangs or stands does not.
+            if gap > if matches!(p.motion, Motion::Turn { .. }) { 0.03 } else { 0.012 } {
+                bad.push(format!("{}/{}: \"{}\" at {:.2} is {gap:.3} m from anything", w.name, a.name, p.id, p.pose.p));
+            }
+        }
+    }
+    assert!(n > 20, "only {n} were looked at");
+    report("things hang on nothing", bad);
+}
 
 #[test]
 fn nothing_cuts_through_anything() {

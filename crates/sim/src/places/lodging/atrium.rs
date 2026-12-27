@@ -43,6 +43,9 @@ const SECOND: f32 = 25.0;
 
 const RUNNER: f32 = 6.5;
 const POST: Vec3 = Vec3::new(-W, 16.5, 2.0);
+/// Pale writing lightens what it is on, by this much.
+const GOLD_ON_DARK: [f32; 3] = [5.2, 5.4, 3.4];
+const WHITE_ON_FELT: [f32; 3] = [20.0, 15.5, 15.0];
 pub const DOORS: [(&str, &str); 7] = [
     ("DROWNED EXCHANGE", "to-exchange"), ("GREENWOOD", "to-greenwood"), ("INVERTED QUARTER", "to-quarter"), ("GLASSHOUSE", "to-glasshouse"),
     ("BELLFOUNDERS' TOWN", "to-bells"), ("SALT PALACE", "to-salt"), ("", "to-nowhere"),
@@ -450,8 +453,8 @@ pub fn build() -> World {
     });
     b.portal("baize", Iso::new(side(0, 0.0).point(v3(baize, 0.0, 0.0)), Quat::IDENTITY), DOORWAY);
     b.portal("chapel", side(1, 0.0), DOORWAY);
-    let over = |k: usize, x: f32, text: &'static str| Sign { text, pose: Iso::new(side(k, 0.0).point(v3(x, 2.165, 0.047)), side(k, 0.0).q), w: 1.1, h: 0.105, size: 0.085, ink: [0.88, 0.70, 0.36], ..Default::default() };
-    b.a.signs.push(Sign { ink: [0.95, 0.86, 0.62], ..over(1, 0.0, "CHAPEL") });
+    let over = |k: usize, x: f32, text: &'static str| Sign { text, pose: Iso::new(side(k, 0.0).point(v3(x, 2.165, 0.047)), side(k, 0.0).q), w: 1.1, h: 0.105, size: 0.085, ink: GOLD_ON_DARK, ..Default::default() };
+    b.a.signs.push(over(1, 0.0, "CHAPEL"));
 
     // ---- The table in the middle ----
     b.solid("dais", Support::Rests, |g| {
@@ -537,7 +540,7 @@ pub fn build() -> World {
     }));
     for k in 0..5 {
         let a = TAU * k as f32 / 5.0;
-        w.wicks.push(WickDef { part: None, id: format!("dinner-{k}"), area: 0, pos: v3(0.20 * a.cos(), top + 0.34 + 0.174, 0.20 * a.sin()), body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("dinner-{k}"), area: 0, pos: v3(0.20 * a.cos(), top + 0.34 + 0.174, 0.20 * a.sin()), body: None, fuel: Fuel::Taper, lit: true, shadow: false, mesh: None });
     }
     let empty = v3(seat(6).sin(), 0.0, seat(6).cos());
     b.interact(Interact::new("seventh-place", "Look at the empty chair", Verb::Listen(&[
@@ -666,16 +669,14 @@ pub fn build() -> World {
         frame(g, 0.72, 0.96);
         g.mat(SMOOTH, [0.035, 0.045, 0.040]);
         g.quad(v3(-0.36, -0.48, 0.006), v3(0.36, -0.48, 0.006), v3(0.36, 0.48, 0.006), v3(-0.36, 0.48, 0.006));
-        // White letters pressed into felt, too small to read from the door.
-        g.mat(Mat::Paper, [0.80, 0.78, 0.70]);
-        for k in 0..8 {
-            let y = 0.20 - 0.080 * k as f32;
-            for (x, l) in [(-0.30f32, [0.16f32, 0.22, 0.13, 0.19][k % 4]), (0.04, [0.24f32, 0.15, 0.26, 0.20][(k + 1) % 4])] {
-                g.quad(v3(x, y, 0.0066), v3(x + l, y, 0.0066), v3(x + l, y + 0.016, 0.0066), v3(x, y + 0.016, 0.0066));
-            }
-        }
     }));
-    b.a.signs.push(Sign { text: "THE LODGING", pose: Iso::new(board.point(v3(0.0, 0.37, 0.0075)), board.q), w: 0.66, h: 0.11, size: 0.080, ink: [0.92, 0.88, 0.74], ..Default::default() });
+    b.a.signs.push(Sign { text: "THE LODGING", pose: Iso::new(board.point(v3(0.0, 0.37, 0.0075)), board.q), w: 0.66, h: 0.11, size: 0.080, ink: WHITE_ON_FELT, ..Default::default() });
+    // White letters pressed into felt.
+    for (k, row) in [("UNDERFOOT", "THE WELL"), ("MIDDLE", "DINNER"), ("EAST WALL", "CHAPEL"), ("WEST WALL", "LOUNGE"), ("NORTH WALL", "DANCING"), ("SOUTH WALL", "CLOSED"), ("ROOF", "CITIES")].into_iter().enumerate() {
+        for (x, text) in [(-0.165, row.0), (0.165, row.1)] {
+            b.a.signs.push(Sign { text, pose: Iso::new(board.point(v3(x, 0.22 - 0.098 * k as f32, 0.0075)), board.q), w: 0.32, h: 0.06, size: 0.040, ink: WHITE_ON_FELT, ..Default::default() });
+        }
+    }
     b.interact(Interact::new("directory", "Read the directory", Verb::Read("directory"), board.point(v3(0.0, 0.0, 0.02)), 0.46, 3.0));
 
     // ---- Up the wall ----
@@ -895,7 +896,7 @@ pub fn build() -> World {
     for (k, (text, id)) in DOORS.into_iter().enumerate() {
         let at = under(DOOR_X + 2.1 * k as f32, W);
         if !text.is_empty() {
-            b.a.signs.push(Sign { text, pose: Iso::new(at.point(v3(0.0, 2.165, 0.0465)), at.q), w: 1.16, h: 0.10, size: 0.078, ink: [0.95, 0.80, 0.46], ..Default::default() });
+            b.a.signs.push(Sign { text, pose: Iso::new(at.point(v3(0.0, 2.165, 0.0465)), at.q), w: 1.16, h: 0.10, size: 0.078, ink: GOLD_ON_DARK, ..Default::default() });
         }
         let lines: &'static [&'static str] = match k {
             1 => &["Locked. Something green has come under the door and got as far as the carpet."],

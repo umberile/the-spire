@@ -87,6 +87,8 @@ impl Vertex {
 pub const FROM_SIDES: u32 = 0x100;
 /// Added to a vertex's material: rubbed, never polished.
 pub const DULL: u32 = 0x200;
+/// Added to a vertex's material: lets light through, and so throws no shadow.
+pub const CLEAR: u32 = 0x400;
 
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;

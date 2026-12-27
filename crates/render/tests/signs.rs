@@ -37,6 +37,12 @@ fn every_sign_fits_and_lies_on_its_stone() {
                 });
                 let first = s.text.lines().next().unwrap_or("");
                 let mut say = |m: String| bad.push(format!("{name}/{}: \"{first}\" {m}", a.name));
+                // Ink darkens what it is on, or lightens it if it is above one.
+                let shade = Vec3::from(s.ink).dot(Vec3::new(0.3, 0.6, 0.1));
+                // What waits for a voice is drawn as light instead.
+                if !s.sung && !(0.0..0.75).contains(&shade) && shade < 2.0 {
+                    say(format!("is written in ink nobody could see ({shade:.2})"));
+                }
                 if !missing.is_empty() {
                     say(format!("uses letters the font lacks: {missing}"));
                 }

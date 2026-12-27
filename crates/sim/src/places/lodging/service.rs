@@ -154,7 +154,7 @@ fn baize() -> Mesh {
 pub fn build() -> World {
     let mut w = World { name: "service", ..Default::default() };
     let mut b = AreaBuilder::new("service", "The Service Stair");
-    b.a.env = Env { ambient_up: v3(0.052, 0.050, 0.044), ambient_down: v3(0.034, 0.032, 0.028), exposure: 2.8, echo: 0.22, motes: 0.35, ..Default::default() };
+    b.a.env = Env { ambient_up: v3(0.070, 0.066, 0.056), ambient_down: v3(0.046, 0.043, 0.037), exposure: 1.75, echo: 0.22, motes: 0.35, ..Default::default() };
     b.a.probes = Some((v3(-2.0, LOW + 0.3, 0.4), v3(2.6, 2.4, LHI.z - 0.3), 1.3));
 
     let (mx, lz) = ((LLO.x + LHI.x) * 0.5, (LLO.z + LHI.z) * 0.5);

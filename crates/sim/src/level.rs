@@ -606,6 +606,8 @@ pub struct Beacon {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fuel {
     Candle,
+    /// One of a bunch, which gives less light each.
+    Taper,
     Torch,
     Brazier,
     Campfire,
@@ -620,6 +622,7 @@ impl Fuel {
     pub fn light(self) -> (Vec3, f32, f32) {
         match self {
             Fuel::Candle => (Vec3::new(1.0, 0.56, 0.22) * 1.5, 7.0, 0.055),
+            Fuel::Taper => (Vec3::new(1.0, 0.56, 0.22) * 0.45, 7.0, 0.050),
             Fuel::Torch => (Vec3::new(1.0, 0.50, 0.17) * 5.0, 13.0, 0.26),
             Fuel::Brazier => (Vec3::new(1.0, 0.48, 0.16) * 9.0, 17.0, 0.55),
             Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
@@ -630,7 +633,7 @@ impl Fuel {
     /// How far its flame can kindle something else.
     pub fn reach(self) -> f32 {
         match self {
-            Fuel::Candle => 0.16,
+            Fuel::Candle | Fuel::Taper => 0.16,
             Fuel::Torch => 0.35,
             Fuel::Lamp => 0.14,
             Fuel::Cord => 0.48,
@@ -738,6 +741,8 @@ pub struct Sign {
     pub w: f32,
     pub h: f32,
     pub size: f32,
+    /// How much of each colour it leaves of what it is on. Above one it lightens,
+    /// for pale writing on something dark.
     pub ink: [f32; 3],
     /// Not there to be seen until a voice has passed over it.
     pub sung: bool,

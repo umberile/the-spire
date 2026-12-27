@@ -65,7 +65,8 @@ pub fn parse(s: &str, w: &spire_sim::world::World) -> Result<View, String> {
         None => n(c[1])?,
     };
     Ok(View {
-        name: p[0].into(),
+        // Some flags have a colon in them, which would end the name.
+        name: p[0].replace('~', ":"),
         area,
         pos: Vec3::new(x, y, z),
         yaw: n(p[3])?,
@@ -120,6 +121,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sim.put_part(k, n(x)?);
             } else {
                 sim.flags.insert(with.to_string());
+                // Long enough for what waits on it to notice.
+                for _ in 0..3 {
+                    sim.tick(&Default::default());
+                }
             }
         }
         sim.shine();

@@ -265,7 +265,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     }
     if !day {
         // A card on a loop of string, over the handle.
-        let at = Iso::new(v3(DW - 0.150, 0.905, -0.128), Quat::from_rotation_y(PI));
+        let at = Iso::new(v3(DW - 0.150, 0.918, -0.128), Quat::from_rotation_y(PI)).then(&w.parts[leaf].pose);
         let mut g = Geo::default();
         g.mat(Mat::Paper, [0.95, 0.93, 0.86]);
         g.bevel(v3(-0.085, -0.045, -0.0015), v3(0.085, 0.045, 0.0015), 0.001);
