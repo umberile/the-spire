@@ -208,6 +208,22 @@ fn ask(title: &str, text: String, rows: &[(&str, Act)]) -> Page {
     Page::Ask { title: title.into(), text, rows: rows.iter().map(|(a, b)| (a.to_string(), b.clone())).collect() }
 }
 
+#[cfg(not(test))]
+fn build(name: &str) -> Option<Arc<World>> {
+    places::by_name(name).map(Arc::new)
+}
+/// The tower is a gigabyte, and a dozen tests at once would each build their own.
+#[cfg(test)]
+fn build(name: &str) -> Option<Arc<World>> {
+    static BUILT: std::sync::Mutex<Vec<Arc<World>>> = std::sync::Mutex::new(vec![]);
+    let mut all = BUILT.lock().unwrap();
+    if let Some(w) = all.iter().find(|w| w.name == name) {
+        return Some(w.clone());
+    }
+    all.push(Arc::new(places::by_name(name)?));
+    all.last().cloned()
+}
+
 fn lettered(s: &str, azerty: bool) -> String {
     const PAIRS: [(&str, &str); 3] = [("W A S D", "Z Q S D"), (" or Q:", " or A:"), ("Q or wheel", "A or wheel")];
     PAIRS.iter().fold(s.to_string(), |s, (us, fr)| if azerty { s.replace(us, fr) } else { s.replace(fr, us) })
@@ -294,9 +310,9 @@ impl Game {
         let (tx, rx) = channel();
         let go = move || {
             let t = std::time::Instant::now();
-            if let Some(w) = places::by_name(name) {
+            if let Some(w) = build(name) {
                 log::info!("built {name} in {:.2} s", t.elapsed().as_secs_f32());
-                let _ = tx.send(Arc::new(w));
+                let _ = tx.send(w);
             }
         };
         if let Err(e) = std::thread::Builder::new().name(format!("build {name}")).stack_size(16 << 20).spawn(go) {
@@ -621,7 +637,7 @@ impl Game {
         if quality != was.quality {
             self.wants.push(Want::Quality);
             // The surfaces are made ready once, when the game starts.
-            let note = ["Stone and cloth will be lighter work when the game is next started", "Stone and cloth will be sharper when the game is next started"];
+            let note = ["Textures will be lighter once the game is started again", "Textures will be sharper once the game is started again"];
             self.toasts.retain(|t| !note.contains(&t.text.as_str()));
             if (quality == 0) != self.coarse {
                 self.toast(note[self.coarse as usize]);
@@ -1364,6 +1380,9 @@ mod tests {
         g.about = "NVIDIA GeForce RTX 4070 Laptop GPU, Vulkan, high".into();
         let ids: Vec<&'static str> = words::DOCS.iter().map(|d| d.id).collect();
         g.sim.as_mut().unwrap().journal = ids.iter().map(|s| s.to_string()).collect();
+        for a in Art::ALL {
+            g.sim.as_mut().unwrap().flags.insert(a.flag().into());
+        }
         let mut ui = Ui::new();
         for size in [(1920, 1080), (1280, 720), (640, 400), (800, 600), (2560, 1080), (1024, 1366), (3840, 2160)] {
             for text in [0.8, 1.0, 1.6] {
@@ -1374,10 +1393,15 @@ mod tests {
                 for p in [Page::Title, Page::Loading, Page::Pause, Page::Settings, Page::Controls, Page::Journal, Page::End] {
                     g.pages = vec![p.clone()];
                     for sel in [0, 9, 99] {
-                        g.sel = sel;
+                        (g.sel, g.follow) = (sel, true);
                         tidy(&mut g, &mut ui, &tag(&format!("{p:?}")));
                     }
                 }
+                // Before there is any picture, with the line that says so.
+                let sim = g.sim.take();
+                (g.pages, g.clock) = (vec![Page::Title], 5.0);
+                tidy(&mut g, &mut ui, &tag("starting"));
+                g.sim = sim;
                 g.pages = vec![ask("Continue", "Your saved game is damaged and could not be read. It has not been deleted. It is still in the saves folder, now named save-approach.damaged-1790000000.json.\n\nThe save before it is in good order.".into(), &[("Use the save before it", Act::Older(HOME)), ("Go back", Act::Back)])];
                 tidy(&mut g, &mut ui, &tag("a question"));
                 for id in &ids {
@@ -1394,7 +1418,7 @@ mod tests {
                 g.pages.clear();
                 g.overlay = true;
                 g.say("There is writing here. You would need a light to make it out. There is writing here. You would need a light to make it out. There is writing here.");
-                g.hint = Some(Line { age: 1.0, ..Line::new("E to use what you are looking at, left button to loose an ember", 5.0) });
+                g.hint = Some(Line { age: 1.0, ..Line::new(&lesson(Art::Gravitas, g.sim.as_ref().unwrap()), 5.0) });
                 g.toast("Kept in your journal");
                 g.toast("The game could not be saved. The log says why.");
                 tidy(&mut g, &mut ui, &tag("playing"));
@@ -1421,7 +1445,7 @@ mod tests {
         g.sim = None;
         let mut ui = Ui::new();
         for name in ["lab", "approach"] {
-            let w = places::by_name(name).unwrap();
+            let w = build(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
             all.extend(w.tuned.iter().map(|t| t.deaf.to_string()));
             all.extend(w.echoes.iter().flat_map(|e| e.lines.iter().map(|s| s.to_string())));
@@ -1456,7 +1480,7 @@ mod tests {
     /// SPIRE_TOUR=folder it also takes pictures of what the player sees.
     #[test]
     fn the_whole_tower_is_played_through_the_game() {
-        let mut b = Bot::new(Sim::new(Arc::new(places::by_name(HOME).unwrap())));
+        let mut b = Bot::new(Sim::new(build(HOME).unwrap()));
         scripts::whole(&mut b).unwrap();
 
         let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);

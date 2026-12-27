@@ -75,18 +75,15 @@ impl Pen<'_> {
         }
         ph
     }
-    /// Where the top of something this wide and tall can go, near `top`, without
-    /// touching the words already there: above those at the foot of the screen,
-    /// below those at the top.
-    fn free(&self, x: f32, mut top: f32, w: f32, h: f32, gap: f32) -> f32 {
-        for _ in 0..3 {
-            for b in &self.busy {
-                if b[2] > x - gap && b[0] < x + w + gap && b[3] > top - gap && b[1] < top + h + gap {
-                    top = if b[1] + b[3] > self.h { b[1] - h - gap } else { b[3] + gap };
-                }
-            }
-        }
-        top
+    /// Where the top of something this wide and tall can go without touching the
+    /// words already there: the place nearest to `top`. None on a full screen.
+    fn free(&self, x: f32, top: f32, w: f32, h: f32, gap: f32) -> Option<f32> {
+        let clear = |y: f32| self.busy.iter().all(|b| b[2] <= x - gap || b[0] >= x + w + gap || b[3] <= y - gap + 0.1 || b[1] >= y + h + gap - 0.1);
+        let beside = self.busy.iter().flat_map(|b| [b[1] - h - gap, b[3] + gap]);
+        std::iter::once(top)
+            .chain(beside)
+            .filter(|y| *y >= 2.0 && y + h <= self.h - 2.0 && clear(*y))
+            .min_by(|a, b| (a - top).abs().total_cmp(&(b - top).abs()))
     }
 }
 
@@ -116,7 +113,11 @@ fn once(g: &mut Game, ui: &mut Ui) {
         p.dark *= if g.sim.is_none() { 0.0 } else { 1.0 - g.fade };
     }
     match g.pages.last().cloned() {
-        None => hud(g, &mut p),
+        None => {
+            // First, so that nothing else is put where they are.
+            toasts(g, &mut p);
+            hud(g, &mut p);
+        }
         Some(Page::Reader { doc, leaf }) => reader(g, &mut p, doc, leaf),
         Some(Page::Loading) => {
             let px = 30.0 * p.s;
@@ -125,7 +126,9 @@ fn once(g: &mut Game, ui: &mut Ui) {
         }
         Some(page) => menu(g, &mut p, &page),
     }
-    toasts(g, &mut p);
+    if !g.pages.is_empty() {
+        toasts(g, &mut p);
+    }
     if g.overlay {
         overlay(g, &mut p, unit);
     }
@@ -189,7 +192,7 @@ fn hud(g: &Game, p: &mut Pen) {
             let pw = w + px * 1.2;
             let left = (x - pw * 0.5).clamp(p.w * 0.02, (p.w * 0.98 - pw).max(0.0));
             let top = (y + p.h * 0.045).clamp(p.h * 0.05, p.h * 0.80 - px * 1.7);
-            let top = p.free(left, top, pw, px * 1.7, px * 0.35).max(2.0);
+            let top = p.free(left, top, pw, px * 1.7, px * 0.35).unwrap_or(top);
             p.plate(left, top, pw, px * 1.7, 1.0);
             p.busy.push([left, top, left + pw, top + px * 1.7]);
             p.ui.text(Face::Bold, px, left + px * 0.6, top + px * 1.13, Align::Left, WARM, "E");
@@ -218,7 +221,7 @@ fn disciplines(g: &Game, s: &Sim, p: &mut Pen) {
     let (pw, ph) = (w + px * 1.2, px * 1.6);
     let x = p.w * 0.98 - pw;
     // Above whatever is being said there.
-    let y = p.free(x, p.h * 0.965 - ph, pw, ph, px * 0.4);
+    let Some(y) = p.free(x, p.h * 0.965 - ph, pw, ph, px * 0.4) else { return };
     p.plate(x, y, pw, ph, a);
     let mut at = x + px * 0.6;
     for m in mine {
