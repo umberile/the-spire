@@ -237,7 +237,8 @@ pub fn build() -> World {
     };
     b.a.probes = Some((v3(-W + 0.5, -4.0, -W + 0.5), v3(W - 0.5, SKY - 0.5, W - 0.5), 2.7));
     b.a.floor = -34.0;
-    b.a.deep = -3.0;
+    // The strips of wall between the galleries below are no way back either.
+    b.a.deep = -0.5;
 
     // ---- The well itself ----
     let t = 0.17;

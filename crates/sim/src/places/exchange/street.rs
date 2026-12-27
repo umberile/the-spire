@@ -51,6 +51,14 @@ pub const MARKET: Vec3 = Vec3::new(15.0, BED + 6.05, 67.0);
 /// And the frame by the harbour that has nothing in it.
 pub const TIDE: Vec3 = Vec3::new(-5.7, QUAY + 2.62, 6.9);
 
+/// Where the tide bell can be got at from the ground: on the quay, in the
+/// street or in the market, and not on top of anything.
+pub fn in_reach(p: Vec3) -> bool {
+    let street = p.x.abs() < 12.4 && (3.3..133.0).contains(&p.z);
+    let market = (8.0..22.4).contains(&p.x) && (56.8..77.2).contains(&p.z);
+    p.y < 3.0 && (street || market)
+}
+
 /// One side of a double door, hinged at the origin.
 pub fn leaf(w: f32, h: f32, paint: Tint, rows: usize) -> Mesh {
     let mut g = Geo::default();

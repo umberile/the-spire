@@ -651,17 +651,30 @@ impl Sim {
         let mid = p.pos + p.up() * (p.height() * 0.5);
         let r = Vec3::splat(2.2);
         let mut tris = vec![];
-        self.world.gather(p.area, mid, mid - r, mid + r, &mut tris);
+        // By the eye, like every other move: feet first through a doorway, the
+        // middle is behind it already.
+        self.world.gather(p.area, p.eye(), mid - r, mid + r, &mut tris);
         self.parts_near(p.area, mid - r, mid + r, &mut tris);
         tris
     }
 
-    fn tip_to(&mut self, up: Vec3) -> bool {
+    pub(crate) fn tip_to(&mut self, up: Vec3) -> bool {
         let tris = self.close_by();
+        let (area, eye) = (self.player.area, self.player.eye());
+        let mid = self.player.pos + self.player.up() * (self.player.height() * 0.5);
         if !self.player.upend(up, &tris) {
             self.events.push(Event::Fizzle);
             self.events.push(Event::Say("There isn't the room here to stand that way up."));
             return false;
+        }
+        // Over in one go, about the middle of the body, the eye may have gone in
+        // at a doorway, and whoever it belongs to goes with it.
+        let half = self.world.trace(area, eye, mid);
+        let end = self.world.trace(half.area, half.pos, half.via.point(self.player.eye()));
+        let via = half.via.then(&end.via);
+        if end.area != area || via != Iso::ID {
+            self.player.transform(&via, end.area);
+            self.came_through(via);
         }
         // It happened between one moment and the next; the camera makes up
         // the difference.
