@@ -4,6 +4,7 @@
 //! In here the front of the building is z = 0 and the street is towards +z.
 
 use super::bell;
+use super::fittings::{self, bale, roped, sack};
 use super::people::hanger;
 use super::street::{self, WALL};
 use super::town::*;
@@ -14,7 +15,8 @@ use crate::places::gothic::{shade, Tint};
 use crate::places::lodging::fittings::{boards, boots};
 use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
-use crate::rng::Rng;
+use crate::rng::{noise3, Rng};
+use crate::sdf::{ellipsoid, sculpt_into, smin};
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -37,6 +39,10 @@ pub const BELL_HANG: f32 = 0.10 + 0.24;
 
 const PLASTER: Tint = [0.62, 0.60, 0.53];
 
+/// The windows on the street, as they come out in here. The street's front is
+/// a step lower than the floor.
+const WINDOWS: [(f32, f32, f32); 6] = [(-5.6, 1.15, 2.25), (0.9, 1.15, 2.25), (6.0, 1.15, 2.25), (1.4, 4.85, 6.05), (3.7, 4.85, 6.05), (6.0, 4.85, 6.05)];
+
 /// The harbour's bell as a loose thing: its middle at the origin.
 pub fn tide_bell() -> Mesh {
     let mut g = Geo::default();
@@ -53,7 +59,9 @@ pub fn build(w: &mut World) -> AreaBuilder {
     b.solid("walls", Support::Shell, |g| {
         g.mat(Mat::Plaster, PLASTER);
         let (door, loft) = (street::STORE_DOOR, street::STORE_LOFT);
-        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[Hole { sill: -0.04, ..door }, loft]));
+        let mut holes = vec![Hole { sill: -0.04, ..door }, loft];
+        holes.extend(WINDOWS.map(window));
+        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &holes));
         g.boxy(v3(-X - t, -t, BACK - t), v3(X + t, TOP + t, BACK));
         for s in [-1.0f32, 1.0] {
             g.boxy(v3((s * X).min(s * (X + t)), -t, BACK), v3((s * X).max(s * (X + t)), TOP + t, FRONT));
@@ -63,6 +71,17 @@ pub fn build(w: &mut World) -> AreaBuilder {
         g.mat(Mat::Wood, [0.34, 0.29, 0.23]);
         g.boxy(v3(-X, TOP, BACK), v3(X, TOP + t, FRONT));
     });
+    // The street's daylight, such as it is, through salt and iron.
+    b.solid("barred windows", Support::Fixed, |g| {
+        for k in WINDOWS {
+            let o = window(k);
+            g.place(v3(o.x, 0.0, FRONT), Quat::from_rotation_y(PI), |g| fittings::sea_window(g, o, 0.13, (3, 4), 1.0, [0.30, 0.31, 0.28], if k.1 < LOFT { 5 } else { 0 }));
+        }
+    });
+    for (x, sill, spring) in WINDOWS {
+        let deep = if sill < LOFT { 1.0 } else { 0.8 };
+        b.a.lights.push(Light { pos: v3(x, (sill + spring) * 0.5 + 0.25, FRONT - deep), color: v3(0.42, 0.78, 0.84) * 0.75, radius: 5.0, shadow: false, flicker: 0.0 });
+    }
     let (sx, sz0, sz1) = STAIR;
     b.solid("upper floor", Support::Fixed, |g| {
         g.mat(Mat::Wood, [0.36, 0.30, 0.23]);
@@ -87,6 +106,16 @@ pub fn build(w: &mut World) -> AreaBuilder {
         for (x, z) in [(0.8f32, -5.0f32), (0.8, -10.0)] {
             g.bevel(v3(x - 0.12, -0.02, z - 0.12), v3(x + 0.12, CEIL - 0.23, z + 0.12), 0.02);
             g.bevel(v3(x - 0.12, LOFT - 0.03, z - 0.12), v3(x + 0.12, TOP - 0.23, z + 0.12), 0.02);
+        }
+        // Half-posts where the ends come in, each with a knee. Not where a
+        // stair or a wardrobe has the place.
+        for (x, s, z, up) in [(-X, 1.0f32, -2.6f32, false), (-X, 1.0, -5.0, false), (-X, 1.0, -10.0, false), (5.41, -1.0, -2.6, false), (5.41, -1.0, -5.0, false), (-X, 1.0, -2.6, true), (-X, 1.0, -10.0, true), (X, -1.0, -2.6, true)] {
+            let (y0, y1) = if up { (LOFT - 0.03, TOP - 0.23) } else { (-0.02, CEIL - 0.23) };
+            let deep = if x > 5.0 && !up { 0.24 } else { 0.14 };
+            let (a, c) = if s > 0.0 { (x - 0.02, x + deep) } else { (x - deep + 0.12 * (!up) as u8 as f32, x + 0.12 * (!up) as u8 as f32 + 0.02 * up as u8 as f32) };
+            g.bevel(v3(a, y0, z - 0.10), v3(c, y1, z + 0.10), 0.015);
+            let foot = if s > 0.0 { c } else { a };
+            g.sweep(&[v2(-0.055, -0.05), v2(0.055, -0.05), v2(0.055, 0.05), v2(-0.055, 0.05)], &[v3(foot - s * 0.03, y1 - 0.62, z), v3(foot + s * 0.62, y1 + 0.03, z)], Vec3::Z, false, true);
         }
     });
     b.solid("stair", Support::Rests, |g| {
@@ -155,6 +184,10 @@ pub fn build(w: &mut World) -> AreaBuilder {
     b.a.spawn = Iso::new(v3(0.0, LOFT, -3.0), Quat::IDENTITY);
     b.a.floor = -20.0;
     b
+}
+
+fn window((x, sill, spring): (f32, f32, f32)) -> Hole {
+    Hole { x, w: 1.0, sill, spring, rise: 0.4 }
 }
 
 /// The bell in its cage, the weight that would lift it, and the box somebody
@@ -274,7 +307,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.a.signs.push(Sign { text: "ONE (1) BELL\nTo be kept quiet", pose: Iso::new(p + Quat::from_rotation_x(-0.5) * (Vec3::Z * 0.0042), Quat::from_rotation_x(-0.5)), w: 0.34, h: 0.20, size: 0.036, ink: [0.08, 0.07, 0.06], ..Default::default() });
 }
 
-fn lamp(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, at: Vec3, from: f32, shadow: bool) {
+fn lamp(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, at: Vec3, from: f32, fuel: Fuel, shadow: bool) {
     b.solid(&format!("lamp {id}"), Support::Hangs, |g| {
         g.mat(Mat::Gilt, shade(BRASS, 0.8));
         hanger(g, at.with_y(from), at + Vec3::Y * 0.24);
@@ -287,18 +320,22 @@ fn lamp(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, at: V
             }
         });
     }).shadowless = true;
-    w.wicks.push(WickDef { part: None, id: id.into(), area, pos: at, body: None, fuel: Fuel::Lamp, lit: true, shadow, mesh: None });
+    w.wicks.push(WickDef { part: None, id: id.into(), area, pos: at, body: None, fuel, lit: true, shadow, mesh: None });
 }
 
 fn downstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
-    lamp(w, b, area, "store-lamp", v3(-1.0, 2.55, -4.1), CEIL, true);
-    lamp(w, b, area, "store-lamp-2", v3(-2.6, 2.65, -10.0), CEIL - 0.24, true);
+    lamp(w, b, area, "store-lamp", v3(-1.0, 2.55, -4.1), CEIL, Fuel::Lamp, true);
+    lamp(w, b, area, "store-lamp-2", v3(-2.6, 2.65, -10.0), CEIL - 0.24, Fuel::Lamp, true);
+    // A stub, by the foot of the stair, so that nobody walks past it.
+    lamp(w, b, area, "store-stub", v3(5.05, 2.45, -8.95), CEIL, Fuel::Candle, false);
     // Racks of what other people had deposited.
     b.solid("racks", Support::Rests, |g| {
         let mut r = Rng::new(90);
-        let sack = |g: &mut Geo, r: &mut Rng, p: Vec3| {
-            g.mat(Mat::Cloth, shade([0.42, 0.36, 0.26], r.range(0.75, 1.1)));
-            g.place(p, Quat::from_rotation_y(r.f() * 6.0), |g| g.with(Affine3A::from_scale(v3(0.30, 0.17, 0.21)), |g| ball(g, 10)));
+        let put = |g: &mut Geo, r: &mut Rng, p: Vec3| {
+            let dye = shade([0.42, 0.36, 0.26], r.range(0.75, 1.1));
+            // The neck to one side or the other of the shelf's front.
+            let turn = r.f() * 6.0;
+            g.place(p, Quat::from_rotation_y(if turn < 3.0 { 0.25 } else { PI - 0.25 } + 0.14 * (turn - 3.0)), |g| sack(g, dye, turn));
         };
         for (x0, x1, z) in [(-0.4f32, 4.6f32, -11.2f32), (2.1, 4.7, -7.4)] {
             g.mat(Mat::Wood, TIMBER);
@@ -317,7 +354,7 @@ fn downstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 while x < x1 - 0.35 {
                     match r.int(4) {
                         0 => { cask_at(g, &mut r, v3(x, y, z)); x += 0.62 }
-                        1 => { sack(g, &mut r, v3(x, y + 0.16, z)); if r.chance(0.6) { sack(g, &mut r, v3(x + 0.03, y + 0.44, z)); } x += 0.68 }
+                        1 => { put(g, &mut r, v3(x, y, z)); if r.chance(0.6) { put(g, &mut r, v3(x + 0.03, y + 0.21, z)); } x += 0.68 }
                         2 => {
                             let s = r.range(0.42, 0.58);
                             let c = props::crate_box(s);
@@ -330,6 +367,7 @@ fn downstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
             }
         }
     });
+    goods(b);
     let desk = v3(0.3, 0.0, -2.2);
     b.solid("store desk", Support::Rests, |g| g.at(desk, |g| {
         props::table(g, 1.5, 0.75, 0.80);
@@ -342,6 +380,91 @@ fn downstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.interact(Interact::new("bond-book", "Read the bond book", Verb::Read("bond-book"), book + Vec3::Y * 0.04, 0.24, 2.3));
     let note = v3(-0.47, 0.0, 0.0) + desk + v3(0.0, 0.822, -0.1);
     b.interact(Interact::new("box-memo", "Read the memorandum", Verb::Read("box-memo"), note, 0.14, 2.1));
+}
+
+/// What would not go on the racks. Chest high at most, and heaped so that there
+/// is a way between the street door, the cage, the box and the stair.
+fn goods(b: &mut AreaBuilder) {
+    const JUTE: Tint = [0.45, 0.38, 0.26];
+    const FELT: Tint = [0.27, 0.30, 0.26];
+    const MADDER: Tint = [0.36, 0.17, 0.12];
+    let mut r = Rng::new(31);
+    // Bales along the west wall.
+    b.solid("bales", Support::Rests, |g| {
+        for (k, (x, y, z, a, dye)) in [
+            (-6.50f32, 0.0f32, -4.42f32, 0.03f32, JUTE), (-6.48, 0.0, -3.76, -0.02, MADDER), (-6.50, 0.0, -3.09, 0.01, JUTE), (-6.47, 0.0, -2.08, 0.02, FELT),
+            (-6.50, 0.56, -4.10, 0.04, FELT), (-6.49, 0.56, -3.40, -0.05, JUTE), (-5.42, 0.0, -3.48, 1.50, FELT),
+        ].into_iter().enumerate() {
+            g.place(v3(x, y, z), Quat::from_rotation_y(a), |g| bale(g, v3(1.02, 0.56, 0.62), shade(dye, r.range(0.88, 1.10)), k as f32 * 3.1));
+        }
+        g.place(v3(-6.50, 1.115, -3.62), Quat::from_rotation_y(0.5), |g| sack(g, shade(JUTE, 1.1), 2.0));
+    });
+    // Casks: three on end under the window, three in a heap in the far corner.
+    b.solid("casks", Support::Rests, |g| {
+        for (x, z, r) in [(-6.62f32, -0.86f32, 0.30f32), (-5.94, -0.90, 0.28), (-5.30, -0.84, 0.29)] {
+            g.at(v3(x, 0.0, z), |g| cask(g, r, 0.86, false));
+        }
+        g.at(v3(-6.60, 0.861, -0.88), |g| coil(g, 0.20, 7));
+        for (x, y) in [(-6.68f32, 0.0f32), (-5.98, 0.0), (-6.33, 0.595)] {
+            g.place(v3(x, y, -11.10), Quat::from_rotation_y(FRAC_PI_2), |g| cask(g, 0.345, 0.92, true));
+        }
+        // Something to stop them rolling.
+        g.mat(Mat::Wood, TIMBER);
+        for z in [-11.36f32, -10.84] {
+            g.bevel(v3(-5.72, -0.002, z - 0.06), v3(-5.57, 0.10, z + 0.06), 0.01);
+        }
+    });
+    // What is wanted for shifting it all, on pegs.
+    b.solid("pegs", Support::Fixed, |g| {
+        for (k, z) in [-7.1f32, -7.75, -9.05].into_iter().enumerate() {
+            g.mat(Mat::Wood, TIMBER);
+            g.bar(v3(-X - 0.02, 1.80, z), v3(-X + 0.13, 1.84, z), 0.018, 0.015, 7);
+            let long = [0.52f32, 0.44, 0.60][k];
+            for j in 0..4 {
+                // A hank of rope over the peg.
+                g.mat(Mat::Bark, shade([0.40, 0.33, 0.22], 0.86 + 0.09 * j as f32));
+                let out = -X + 0.030 + 0.024 * j as f32;
+                let loop_: Vec<Vec3> = (0..20).map(|i| {
+                    let a = TAU * i as f32 / 20.0;
+                    let (w, h) = (0.075 + 0.055 * (1.0 - a.sin()) * 0.5 + 0.008 * j as f32, long * 0.5);
+                    v3(out + 0.006 * (a * 2.0).cos(), 1.86 - h + h * a.sin() - 0.012 * j as f32, z + w * a.cos())
+                }).collect();
+                g.sweep(&ngon(5, 0.0125, 0.0), &loop_, Vec3::X, true, false);
+            }
+        }
+    });
+    // Sacks against the back wall, laid like bricks.
+    b.solid("sacks", Support::Rests, |g| {
+        for (row, n) in [(0usize, 4usize), (1, 3), (2, 2)] {
+            for k in 0..n {
+                let x = -4.45 + 0.70 * k as f32 + 0.35 * row as f32;
+                let a = if (k + row) % 2 == 0 { 0.0 } else { PI } + r.s() * 0.10;
+                g.place(v3(x, 0.205 * row as f32, -11.28 + 0.02 * r.s()), Quat::from_rotation_y(a), |g| sack(g, shade(JUTE, r.range(0.78, 1.12)), (row * 7 + k) as f32));
+            }
+        }
+        g.place(v3(-3.0, 0.0, -10.78), Quat::from_rotation_y(-0.9), |g| sack(g, shade(JUTE, 0.95), 11.0));
+    });
+    // Crates, by the wall between the window and the desk, and one pile out on
+    // the floor beside the nearer rack.
+    b.solid("roped crates", Support::Rests, |g| {
+        for (x, y, z, s, a) in [
+            (-3.95f32, 0.0f32, -0.86f32, 0.78f32, PI + 0.04f32), (-3.10, 0.0, -0.80, 0.66, PI - 0.06), (-3.88, 0.788, -0.84, 0.52, PI + 0.16), (-2.38, 0.0, -0.84, 0.58, PI + 0.03),
+            (1.50, 0.0, -7.05, 0.84, FRAC_PI_2 * 3.0 - 0.05), (1.46, 0.0, -7.88, 0.62, FRAC_PI_2 * 3.0 + 0.06), (1.52, 0.848, -7.08, 0.50, FRAC_PI_2 * 3.0 + 0.22),
+        ] {
+            g.place(v3(x, y, z), Quat::from_rotation_y(a), |g| roped(g, s));
+        }
+    });
+    // And in the corner beyond the door, and under the stair where it is high
+    // enough: whatever came last.
+    b.solid("late arrivals", Support::Rests, |g| {
+        g.place(v3(6.42, 0.0, -2.05), Quat::from_rotation_y(FRAC_PI_2 * 3.0 + 0.05), |g| roped(g, 0.86));
+        g.place(v3(6.45, 0.0, -2.98), Quat::from_rotation_y(FRAC_PI_2 * 3.0 - 0.04), |g| roped(g, 0.74));
+        g.place(v3(6.40, 0.868, -2.08), Quat::from_rotation_y(0.32), |g| basket(g, 0.25, 0.26));
+        for (x, z, r) in [(6.30f32, -4.95f32, 0.29f32), (6.62, -5.62, 0.30), (5.98, -5.60, 0.28)] {
+            g.at(v3(x, 0.0, z), |g| cask(g, r, 0.84, false));
+        }
+        g.place(v3(6.32, 0.0, -6.62), Quat::from_rotation_y(FRAC_PI_2 + 0.03), |g| bale(g, v3(0.96, 0.54, 0.64), FELT, 40.0));
+    });
 }
 
 /// A dust sheet over something `x` by `z` half-wide and `h` high, stopping
@@ -377,8 +500,12 @@ fn cask_at(g: &mut Geo, r: &mut Rng, p: Vec3) {
 
 /// What he brought home.
 fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
-    lamp(w, b, area, "loft-lamp", v3(2.2, LOFT + 2.35, -5.0), TOP - 0.24, true);
-    lamp(w, b, area, "loft-lamp-2", v3(-5.6, LOFT + 2.45, -10.0), TOP - 0.24, true);
+    lamp(w, b, area, "loft-lamp", v3(2.2, LOFT + 2.35, -5.0), TOP - 0.24, Fuel::Lamp, true);
+    lamp(w, b, area, "loft-lamp-2", v3(-5.6, LOFT + 2.45, -10.0), TOP - 0.24, Fuel::Lamp, true);
+    // Two stubs, low down, for the corners those do not reach. They cast no
+    // shadows: four lamps that do are as many as there can be.
+    lamp(w, b, area, "loft-stub", v3(2.95, LOFT + 2.10, -10.35), TOP, Fuel::Candle, false);
+    lamp(w, b, area, "loft-stub-2", v3(-5.6, LOFT + 2.10, -3.7), TOP, Fuel::Candle, false);
     let f = LOFT;
     // A slab of iron, leaning, with a coat on it.
     b.solid("slab of iron", Support::Rests, |g| {
@@ -462,7 +589,7 @@ fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
         g.mat(Mat::Marble, [0.86, 0.90, 0.93]);
         for (x, z, s) in [(-0.42f32, 0.72f32, 0.20f32), (-0.18, 0.80, 0.12), (-0.60, 0.92, 0.09)] {
-            g.at(ward.point(v3(x, 0.0, z)), |g| g.with(Affine3A::from_scale(v3(s, s * 0.22, s * 0.8)), |g| ball(g, 9)));
+            g.at(ward.point(v3(x, 0.0, z)), |g| g.with(Affine3A::from_scale(v3(s, s * 0.22, s * 0.8)), |g| ball(g, 22)));
         }
     });
     b.interact(Interact::new("wardrobe", "Look inside", Verb::Listen(crate::words::WARDROBE), ward.point(v3(-0.30, 1.25, 0.60)), 0.42, 2.3));
@@ -516,9 +643,11 @@ fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
         });
         // Something has come out of it that is nearly a cloud.
         g.mat(Mat::Cloth, [0.80, 0.78, 0.82]);
-        for (x, y, z, s) in [(0.0f32, 0.74f32, 0.02f32, 0.085f32), (0.07, 0.79, 0.04, 0.065), (-0.06, 0.80, 0.0, 0.070), (0.01, 0.86, 0.03, 0.055)] {
-            g.at(v3(x, y, z), |g| g.with(Affine3A::from_scale(v3(s, s * 0.8, s)), |g| ball(g, 9)));
-        }
+        let puffs = [(0.0f32, 0.755f32, 0.02f32, 0.088f32), (0.075, 0.800, 0.045, 0.066), (-0.070, 0.805, 0.0, 0.070), (0.012, 0.868, 0.030, 0.062), (-0.020, 0.790, 0.085, 0.052), (0.050, 0.842, -0.030, 0.050), (-0.052, 0.856, 0.036, 0.046), (0.0, 0.700, 0.02, 0.080)];
+        sculpt_into(g, v3(-0.17, 0.60, -0.12), v3(0.17, 0.95, 0.17), 0.0105, &|p| {
+            let d = puffs.iter().fold(9.0f32, |d, (x, y, z, s)| smin(d, ellipsoid(p, v3(*x, *y, *z), v3(*s, s * 0.84, *s)), 0.026));
+            d + 0.0045 * noise3(p * 34.0)
+        });
     }));
     // A mortar large enough to sit in, its pestle, and a broom.
     b.solid("mortar", Support::Rests, |g| {
