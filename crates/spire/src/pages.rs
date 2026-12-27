@@ -61,6 +61,11 @@ impl Pen<'_> {
     fn width(&self, f: Face, px: f32, s: &str) -> f32 {
         self.ui.width(f, px, s)
     }
+    /// How wide a column of keys is, with the gap after it, and what they do.
+    fn column(&self, px: f32, keys: &[(String, String)]) -> (f32, f32) {
+        let widest = |f: fn(&(String, String)) -> &String| keys.iter().map(|k| self.width(Face::Regular, px * 0.86, f(k))).fold(0.0, f32::max);
+        (widest(|k| &k.0) + px, widest(|k| &k.1))
+    }
     /// Lines of words on a plate, centred on x, with `y` the top or the foot.
     fn block(&mut self, lines: &[String], face: Face, px: f32, x: f32, y: f32, foot: bool, c: Rgba, a: f32) -> f32 {
         let lh = px * 1.34;
@@ -297,7 +302,8 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let mut keys: Vec<(String, String)> = vec![];
     // Lines before the ones about disciplines, which stand a little apart.
     let mut plain = usize::MAX;
-    // Said on one line each, unless that makes everything small.
+    // Said on one line each, unless that makes everything small: then they have a
+    // column to themselves, beside the rest.
     let (asked, mut each) = (p.s, false);
     if matches!(page, Page::Controls) {
         keys.extend(CONTROLS.iter().map(|(k, what)| (g.lettered(k), what.to_string())));
@@ -306,7 +312,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
             keys.push((a.name().into(), how(a).iter().map(|(b, what)| format!("{b}: {what}")).collect::<Vec<_>>().join(APART)));
         }
     }
-    let apart = |i: usize| if i == plain { 0.5 } else { 0.0 };
+    let apart = |i: usize, each: bool| if i == plain && !each { 0.5 } else { 0.0 };
 
     // Shrink until everything is on the screen, however large the text is set.
     let (mut px, mut head, mut shown, mut pw, mut ph, mut vw, mut lines);
@@ -318,7 +324,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
             _ => 1.55,
         };
         let lh = px * 1.42;
-        let key_w = keys.iter().map(|k| p.width(Face::Regular, px * 0.86, &k.0)).fold(0.0, f32::max) + px;
+        let columns = if each { vec![&keys[..plain], &keys[plain..]] } else { vec![&keys[..]] };
         let mut inner = p.width(Face::Regular, head, title);
         // One width for every value, so that their arrows stand in two columns.
         vw = rows.iter().filter_map(|r| if let Act::Change(i) = r.1 { Some(p.width(Face::Regular, px, &values[i].value) + px * 0.5) } else { None }).fold(px * 5.0, f32::max);
@@ -329,14 +335,13 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
             }
             inner = inner.max(w);
         }
-        for k in &keys {
-            inner = inner.max(key_w + p.width(Face::Regular, px * 0.86, &k.1));
-        }
+        inner = inner.max(columns.iter().map(|c| p.column(px, c)).map(|(a, b)| a + b).sum::<f32>() + (columns.len() - 1) as f32 * px * 1.6);
+        let deep = columns.iter().map(|c| c.len()).max().unwrap_or(0);
         if !body.is_empty() {
             inner = inner.max((px * 17.0).min(p.w * 0.8));
         }
         lines = if body.is_empty() { vec![] } else { p.wrap(Face::Regular, px * 0.9, body, inner) };
-        let fixed = px * 1.6 + head * 1.25 + lines.len() as f32 * px * 1.22 + if lines.is_empty() { 0.0 } else { px * 0.8 } + keys.len() as f32 * px * 1.18 + if plain < keys.len() { px * apart(plain) } else { 0.0 } + if keys.is_empty() { 0.0 } else { px * 0.6 };
+        let fixed = px * 1.6 + head * 1.25 + lines.len() as f32 * px * 1.22 + if lines.is_empty() { 0.0 } else { px * 0.8 } + deep as f32 * px * 1.18 + if plain < keys.len() { px * apart(plain, each) } else { 0.0 } + if keys.is_empty() { 0.0 } else { px * 0.6 };
         // A long journal is shown a stretch at a time.
         shown = rows.len();
         if matches!(page, Page::Journal) {
@@ -378,12 +383,20 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     if !lines.is_empty() {
         at += px * 0.8;
     }
-    let key_w = keys.iter().map(|k| p.width(Face::Regular, px * 0.86, &k.0)).fold(0.0, f32::max) + px;
+    let (mut from, top, mut low) = (left, at, at);
+    let mut width = p.column(px, if each { &keys[..plain] } else { &keys[..] });
     for (i, k) in keys.iter().enumerate() {
-        at += px * (1.18 + apart(i));
-        p.ui.text(Face::Regular, px * 0.86, left, at - px * 0.25, Align::Left, WARM, &k.0);
-        p.ui.text(Face::Regular, px * 0.86, left + key_w, at - px * 0.25, Align::Left, WORDS, &k.1);
+        if each && i == plain {
+            from += width.0 + width.1 + px * 1.6;
+            width = p.column(px, &keys[plain..]);
+            at = top;
+        }
+        at += px * (1.18 + apart(i, each));
+        p.ui.text(Face::Regular, px * 0.86, from, at - px * 0.25, Align::Left, WARM, &k.0);
+        p.ui.text(Face::Regular, px * 0.86, from + width.0, at - px * 0.25, Align::Left, WORDS, &k.1);
+        low = low.max(at);
     }
+    at = low;
     if !keys.is_empty() {
         at += px * 0.6;
     }

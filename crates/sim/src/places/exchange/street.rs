@@ -479,9 +479,11 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
     let n = w.meshes.len();
     // Half a million triangles of wool and oilskin, for whoever is at the
     // counter. Nobody else can tell.
+    // Her face is what people walk towards, so it is let go of last.
+    w.plain(n - 2, 0.0095, 12.0);
+    w.plain(n - 1, 0.0050, 14.0);
     for m in [n - 2, n - 1] {
-        w.plain(m, 0.0095, 8.0);
-        w.plain(m, 0.030, 26.0);
+        w.plain(m, 0.030, 30.0);
     }
     w.people.push(Person { area: 0, pose: Iso::yaw(CLERK + Vec3::Y * 0.033, -FRAC_PI_2), body: n - 2, head: n - 1, neck: clerk::NECK, near: 6.0 });
     b.rough("clerk", Support::Rests, |g| g.at(v3(CLERK.x, counter.y, CLERK.z), |g| g.cylinder(Vec3::ZERO, 0.24, 1.5, 8)));

@@ -536,6 +536,8 @@ impl Geo {
             let cut = self.cut(board, Vec3::ZERO);
             (move |t: f32| if round < board * 5.0 { ((2.0 * t - 1.0).abs() - 0.5) * (round * 0.5).min(board * 0.92) } else { round * t }, cut)
         });
+        let widest = profile.iter().map(|p| p.x).fold(0.0, f32::max);
+        let pole = self.board().is_some_and(|b| widest < b * 0.75) && high - low > widest * 2.0;
         let mut len = 0.0;
         for (k, w) in profile.windows(2).enumerate() {
             let (p, q) = (w[0], w[1]);
@@ -558,7 +560,8 @@ impl Geo {
                 let (up, uq) = match &grain {
                     Some((_, cut)) if hoop && d.y.abs() > d.x.abs() => (v2(u, (low + high) * 0.5 - p.y) + *cut, v2(u, (low + high) * 0.5 - q.y) + *cut),
                     Some((round, cut)) if d.y.abs() > d.x.abs() => (v2(-len, round(t)) + *cut, v2(-len - d.length(), round(t)) + *cut),
-                    // A lid, or the end of a pole: sawn straight across.
+                    // The end of a pole has its rings; a lid is boards, sawn round.
+                    Some((_, cut)) if pole => (v2(u, p.x) + *cut, v2(u, q.x) + *cut),
                     Some((_, cut)) => (v2(c, s) * p.x + *cut, v2(c, s) * q.x + *cut),
                     None => (v2(u, -len), v2(u, -len - d.length())),
                 };

@@ -147,7 +147,7 @@ pub struct Game {
     pub toasts: Vec<Line>,
     pub card: Option<Line>,
     pub hint: Option<Line>,
-    /// The discipline that hint is about, until it has been up long enough to read.
+    /// The discipline that hint is about, if it is about one.
     reminding: Option<Art>,
     /// The size of text Settings was laid out at when its arrow was last clicked: the
     /// page keeps still under the pointer until the pointer moves.
@@ -428,7 +428,7 @@ impl Game {
         if !self.told[a as usize] {
             self.hint = Some(Line::new(&self.lettered(&lesson(a, s)), 9.0));
             self.reminding = Some(a);
-        } else if self.reminding.take().is_some() {
+        } else if self.reminding.take().is_some_and(|b| b != a) {
             // What is up is about the one gone past on the way here.
             self.hint = None;
         }
@@ -1112,11 +1112,9 @@ impl Game {
                 }
             }
             // Gone past with Q, it was not read, and will be there the next time.
-            if let (Some(a), Some(h)) = (self.reminding, &self.hint) {
-                if h.age > 3.0 {
-                    self.told[a as usize] = true;
-                    self.reminding = None;
-                }
+            match (self.reminding, &self.hint) {
+                (Some(a), Some(h)) => self.told[a as usize] |= h.age > 3.0,
+                _ => self.reminding = None,
             }
             if let Some(e) = &mut self.ending {
                 *e += dt;

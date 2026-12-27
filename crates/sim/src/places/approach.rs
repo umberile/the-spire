@@ -9,7 +9,7 @@ use super::land::{spread, Land};
 use super::{camp, cliff, emblem, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
-use crate::rng::{fbm2, fbm3, mix, noise2, smooth, Rng};
+use crate::rng::{fbm2, fbm3, mix, noise2, noise3, smooth, Rng};
 use crate::words;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
@@ -1008,11 +1008,12 @@ fn colossus(s: &mut Site, f: Fallen) {
         };
         let whole = |p: Vec3| crate::sdf::smax(f(p), off(p) * 0.8, 0.02);
         let mut m = crate::sdf::sculpt(v3(-2.6, -0.5, -2.75), v3(2.6, 2.4, 2.5), 0.075, Mat::Carved, [1.0; 3], &whole);
+        // Rough only where something has come away: inside what used to be the skin.
+        crate::sdf::inlay(&mut m, Mat::Rock, |p, n| (f(p) + 0.030 + 0.02 * noise3(p * 6.0)).max(-0.25 - off(p)).min((p.z + 2.12).max(n.z + 0.2)));
         for v in &mut m.verts {
             let p = v.p();
             let mut c = 0.86 + 0.24 * fbm2(v2(p.x * 1.3 + p.z * 0.4, p.z * 0.5 + p.y), 87, 3);
-            if off(p) > -0.05 || p.z < -2.12 && v.n().z < -0.2 {
-                v.mat = Mat::Rock as u32;
+            if v.mat == Mat::Rock as u32 {
                 c *= 0.95;
             }
             v.mat |= FROM_SIDES;
@@ -1296,6 +1297,13 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
             m.verts.iter_mut().for_each(|v| v.color = [scaled(v.color[0], 0.86), scaled(v.color[1], 0.96), v.color[2].saturating_add(v.color[2] / 7), v.color[3]]);
         }
         let at = s.stand("kneeler", u, z, yaw, 0.35, 0.02, |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m)));
+        if i == 4 {
+            // As long as they are, face down. No grass comes up through anybody.
+            for d in [-0.45f32, 0.45] {
+                let p = at.point(v3(0.0, 0.0, d));
+                s.taken.push((p.x, p.z, 1.15));
+            }
+        }
         let face = at.point(kneeling[i].face * k);
         match i {
             0 => s.say("prior", "Listen", face, 0.42, 2.8, words::PRIOR),
@@ -1352,7 +1360,7 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
 
     // ---- The Ashen, east of the road, on their feet.
     let standing = [&f.marrable, &f.laden, &f.counter, &f.wrapped, &f.laden];
-    for (i, (u, z, yaw)) in [(9.8f32, 118.0f32, 0.35f32), (12.2, 116.2, -0.25), (17.0, 113.5, 0.1), (24.6, 116.6, -0.5), (14.8, 124.2, 0.6)].into_iter().enumerate() {
+    for (i, (u, z, yaw)) in [(9.8f32, 118.0f32, 0.35f32), (12.2, 116.2, -0.25), (17.0, 113.5, 0.1), (24.6, 116.6, -0.5), (14.8, 124.2, 2.35)].into_iter().enumerate() {
         let k = [1.0, 1.03, 1.0, 1.0, 0.95][i];
         let mut m = standing[i].mesh.clone();
         if i == 4 {

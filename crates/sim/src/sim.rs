@@ -1277,7 +1277,8 @@ impl Sim {
         let back = self.inside.area == p.area && !beyond(&self.inside) && self.inside.pos.y > a.floor.max(a.deep);
         let to = if back { self.inside } else { Player::new(p.area, a.spawn) };
         // Their feet are put back. Where they are looking is their own affair.
-        self.player = if to.frame == p.frame { Player { yaw: p.yaw, pitch: p.pitch, ..to } } else { to };
+        let h = to.frame.inverse() * p.heading();
+        self.player = if back { Player { yaw: (-h.x).atan2(-h.z), pitch: p.pitch, ..to } } else { to };
         self.prev = self.player;
         self.footing = 0.0;
         self.halted = 0.8;

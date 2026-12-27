@@ -512,27 +512,32 @@ fn fall(f: &Fall, nu: usize, nv: usize) -> Vec<Vec3> {
 }
 
 /// A hood over a head whose neck is at the origin: rows from its edge to where
-/// it hangs behind. `drawn` is how far forward it has been pulled.
-fn hood(nu: usize, nv: usize, drawn: f32, peak: f32, seed: f32) -> Vec<Vec3> {
+/// it hangs behind. `drawn` is how far forward it has been pulled, and `loose`
+/// how much room there is in it.
+fn hood(nu: usize, nv: usize, drawn: f32, loose: f32, peak: f32, seed: f32) -> Vec<Vec3> {
     let mut p = vec![];
     for j in 0..=nv {
         let v = j as f32 / nv as f32;
         for i in 0..=nu {
             let u = i as f32 / nu as f32 * 2.0 - 1.0;
-            let a = u * (2.45 + 0.1 * v);
+            // Open under the chin; behind the ears its two edges have met.
+            let a = u * mix(2.45, PI, smooth(0.28, 0.58, v));
             let (s, c) = a.sin_cos();
             let t = (v * 1.50).min(1.5);
-            let k = t.cos().max(0.0).powf(0.62);
+            let k = if j == nv { 0.04 } else { t.cos().max(0.0).powf(0.62) };
             // Slack that runs from under the chin up over the ears.
             let slack = 0.0065 * (1.0 - fold(v * 3.4 + 0.5 * u.abs() + 0.3 * (u * 5.0 + seed).sin())) * smooth(0.02, 0.2, v) * k;
             let sag = 0.0045 * (u * 9.0 + seed).sin() * smooth(0.0, 0.4, v) * k;
-            let r = v3(0.101 * k - slack + sag, 0.132 * k - slack + sag, 0.0);
+            let r = v3(0.101 * k - slack + sag, 0.132 * k - slack + sag, 0.0) * loose;
             let low = smooth(0.3, -0.9, c);
             let front = 0.088 + drawn - 0.030 * low - 0.018 * (s * s);
             let mut q = v3(s * r.x, 0.178 + c * r.y + 0.012 * v, front - (front + 0.120) * t.sin());
             // The point of it, drooping.
             let tail = smooth(0.55, 1.0, v);
             q += v3(0.012 * (seed * 3.0).sin(), 0.02 - 0.03 * v, -1.0) * peak * tail;
+            // And down the nape into the collar, so that nobody can look in from behind.
+            let nape = smooth(-0.35, -0.95, c) * smooth(0.34, 0.56, v) * smooth(1.0, 0.80, v);
+            q.y = mix(q.y, 0.030, nape);
             p.push(q);
         }
     }
@@ -1051,7 +1056,7 @@ fn praying(h: &Hands) -> Soul {
     }
     let face = head_at(&mut g, neck, Quat::from_rotation_x(0.42), |g| {
         who.head(g, 0.0044, |p| p.z < 0.0);
-        let p = hood(56, 30, 0.018, 0.05, 2.0);
+        let p = hood(56, 30, 0.018, 1.0, 0.05, 2.0);
         cloth(g, 57, &p, false, 0.007, cloak.map(|c| c * 0.35), |q| worn(cloak, q + Vec3::Y * 0.6), |q| q - v3(0.0, 0.17, -0.03));
     });
     collar(&mut g, neck, cloak, 6.0);
@@ -1162,7 +1167,9 @@ fn kerchief(g: &mut Geo, dye: C3, chin: bool) {
 /// Face down on the grass, with their hands out in front of them.
 fn prostrate(h: &Hands) -> Soul {
     let who = Look { skin: [0.33, 0.20, 0.14], ..PLAIN };
-    let cloak = [0.165, 0.150, 0.115];
+    let cloak = [0.190, 0.170, 0.135];
+    // Over the shoulders, coming to a point behind: how far in from its edge.
+    let shawl = |p: Vec3| (p.z + 0.12 - 0.75 * p.x.abs() + 0.012 * (p.x * 30.0).sin()).min(0.40 - p.z).min(p.y - 0.10 + 0.02 * (p.z * 20.0).sin());
     let arm = |s: f32| [v3(s * 0.165, 0.300, 0.330), v3(s * 0.235, 0.105, 0.430), v3(s * 0.105, 0.060, 0.640)];
     let f = move |p: Vec3| {
         let a = p.x.atan2(p.y);
@@ -1181,10 +1188,22 @@ fn prostrate(h: &Hands) -> Soul {
         let k = Quat::from_rotation_x(1.75).inverse() * (p - v3(0.0, 0.215, 0.42));
         let hood = smin(ellipsoid(k, v3(0.0, 0.100, 0.0), v3(0.098, 0.150, 0.112)), limb(k, v3(0.0, 0.16, -0.05), v3(0.02, 0.25, -0.12), 0.060, 0.012), 0.05);
         d = smin(d, hood + 0.007 * (1.0 - fold(k.y * 24.0 + 1.5 * noise3(p * 9.0))), 0.035);
-        d.max(-0.05 - p.y)
+        d.max(-0.05 - p.y) - 0.011 * smooth(-0.004, 0.004, shawl(p)) * smooth(0.03, 0.06, p.y)
     };
     let mut g = new();
-    sewn(&mut g, v3(-0.42, -0.06, -0.50), v3(0.42, 0.47, 0.78), 0.0125, Mat::Cloth, &f, |_| false, |p| worn(cloak, p));
+    // Without the shawl, and a scarf round the head, they could be taken for a sheep.
+    let dyed = |p: Vec3| {
+        let s = shawl(p);
+        if p.z > 0.415 && p.x.abs() < 0.150 && p.y > 0.07 {
+            [0.400, 0.360, 0.280].map(|c| c * (0.8 + 0.4 * noise3(p * 40.0)))
+        } else if s > 0.0 {
+            let band = (0.012..0.024).contains(&s) || (0.036..0.044).contains(&s);
+            if band { [0.420, 0.300, 0.130] } else { [0.300, 0.085, 0.050].map(|c| c * (0.75 + 0.5 * noise3(p * 26.0))) }
+        } else {
+            worn(cloak, p)
+        }
+    };
+    sewn(&mut g, v3(-0.42, -0.06, -0.50), v3(0.42, 0.47, 0.78), 0.0105, Mat::Cloth, &f, |_| false, dyed);
     sewn(&mut g, v3(-0.16, -0.01, -0.56), v3(0.16, 0.12, -0.28), 0.0095, Mat::Leather, &soles, |_| false, |_| BOOT);
     for s in [-1.0f32, 1.0] {
         let [_, el, wr] = arm(s);
@@ -1688,7 +1707,7 @@ fn laden(boot: &Mesh) -> Soul {
         d
     };
     let pack = |p: Vec3| {
-        let q = p - v3(0.0, 1.150, -0.265);
+        let q = p - v3(0.0, 1.150, -0.247);
         let mut d = boxd(q, Vec3::ZERO, v3(0.165, 0.205, 0.105), 0.075);
         d += 0.012 * (1.0 - fold(q.y * 13.0 + q.x * 5.0 + noise3(q * 9.0))) - 0.006;
         // A blanket rolled on top of it.
@@ -1698,16 +1717,16 @@ fn laden(boot: &Mesh) -> Soul {
     };
     let mut g = new();
     boots(&mut g, boot, 0.098, 0.20);
-    sewn(&mut g, v3(-0.33, 0.16, -0.30), v3(0.33, 1.46, 0.32), 0.0165, Mat::Cloth, &f, |p| p.y > 0.80 && round(p, 0.0) > 0.35, |p| worn(under, p));
+    sewn(&mut g, v3(-0.33, 0.16, -0.30), v3(0.33, 1.46, 0.32), 0.0165, Mat::Cloth, &f, |p| p.y > 0.80 && (0.35..1.75).contains(&round(p, 0.0)), |p| worn(under, p));
     sewn(&mut g, v3(-0.24, 0.92, -0.40), v3(0.24, 1.50, -0.13), 0.0110, Mat::Cloth, &pack, |_| false, |p| if p.y > 1.335 { [0.235, 0.170, 0.095].map(|c| c * (0.8 + 0.4 * noise3(p * 20.0))) } else { worn([0.175, 0.145, 0.095], p) });
     g.mat(Mat::Leather, [0.075, 0.050, 0.034]);
     for s in [-1.0f32, 1.0] {
         let path: Vec<Vec3> = (0..=10).map(|i| {
             let a = -0.7 + 4.6 * i as f32 / 10.0;
-            v3(s * 0.095, 1.150 + 0.222 * a.sin(), -0.265 - 0.121 * a.cos())
+            v3(s * 0.095, 1.150 + 0.222 * a.sin(), -0.247 - 0.121 * a.cos())
         }).collect();
         g.sweep(&[v2(-0.014, -0.003), v2(0.014, -0.003), v2(0.014, 0.003), v2(-0.014, 0.003)], &path, Vec3::X, false, true);
-        g.bar(v3(s * 0.12, 1.36, -0.345), v3(s * 0.12, 1.36, -0.185), 0.006, 0.006, 5);
+        g.bar(v3(s * 0.12, 1.36, -0.327), v3(s * 0.12, 1.36, -0.167), 0.006, 0.006, 5);
     }
     let neck = v3(0.0, 1.405, 0.012);
     // In front only: the pack is over the rest.
@@ -1715,7 +1734,7 @@ fn laden(boot: &Mesh) -> Soul {
     cloth(&mut g, 101, &p, false, 0.007, cloak.map(|c| c * 0.6), |p| ashen(worn(cloak, p), p, 1.42), |p| v3(p.x, 0.12, p.z));
     let face = head_at(&mut g, neck, Quat::from_rotation_y(0.18) * Quat::from_rotation_x(0.08), |g| {
         who.head(g, 0.0044, |p| p.z < 0.0);
-        let p = hood(56, 30, 0.006, 0.03, 5.0);
+        let p = hood(56, 30, 0.026, 0.90, 0.03, 5.0);
         cloth(g, 57, &p, false, 0.007, cloak.map(|c| c * 0.35), |q| ashen(worn(cloak, q + Vec3::Y * 0.6), q, 0.36), |q| q - v3(0.0, 0.17, -0.03));
     });
     collar(&mut g, neck, cloak, 3.0);

@@ -155,6 +155,7 @@ pub fn porch(g: &mut Geo, stone: [f32; 3]) {
     g.at(v3(0.0, 0.0, 0.7), |g| g.wall_top(-13.6, 13.6, 0.0, 3.4, &[gable], &line, 22));
     g.split = 1e9;
     g.mat(Mat::Carved, stone);
+    let saint = figures::hooded(0.15);
     for s in [-1.0f32, 1.0] {
         // Raking cornice with crockets.
         let (a, b) = (v3(s * 14.6, line(14.6), 0.9), v3(0.0, 61.2, 0.9));
@@ -171,12 +172,8 @@ pub fn porch(g: &mut Geo, stone: [f32; 3]) {
             g.at(v3(0.0, 26.0, 0.0), |g| g.taper(&q(1.7), 0.0, 1.0, 0.72, v2(0.0, 0.0)));
             g.prism(&q(1.05), 26.0, 40.0);
             g.at(v3(0.0, 40.0, 0.0), |g| g.taper(&q(1.45), 0.0, 13.0, 0.03, v2(0.0, 0.0)));
-            for y in [3.0f32, 14.0] {
-                g.mat(Mat::Wax, [0.05, 0.05, 0.055]);
-                g.boxy(v3(-0.72, y, 1.40), v3(0.72, y + 7.0, 1.47));
-                g.mat(Mat::Carved, stone.map(|c| c * 0.95));
-                g.at(v3(0.0, y, 1.9), |g| g.lathe(&[v2(0.55, -0.9), v2(0.55, 0.0), v2(0.45, 2.4), v2(0.50, 4.2), v2(0.25, 4.8), v2(0.30, 5.5), v2(0.0, 6.4)], 8));
-                g.at(v3(0.0, y - 0.9, 1.6), |g| g.taper(&q(0.5), -1.6, 0.0, 1.7, v2(0.0, 0.0)));
+            for y in [3.2f32, 14.2] {
+                tower::niche(g, 0.86, y, 5.0, 1.45, stone, &saint);
             }
             g.mat(Mat::Carved, stone);
         });

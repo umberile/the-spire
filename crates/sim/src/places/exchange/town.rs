@@ -704,7 +704,7 @@ pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32, close: bool) {
         g.mat(Mat::Leather, shade(dye, 1.25));
         g.place(at(t) + d * 0.045, Quat::from_rotation_arc(Vec3::Y, d), |g| g.lathe(&[v2(0.004, -0.045), v2(0.016, -0.012), v2(0.016, 0.016), v2(0.003, 0.040)], 5));
         g.mat(Mat::Leather, shade(dye, 1.1));
-        blade(g, at(t) + d * 0.075, a, l * 1.15, 0.050, (2, 8));
+        blade(g, at(t) + d * 0.075, a, l * 1.15, 0.050, (2, 17));
     }
     for v in &mut g.mesh.verts[first..] {
         let t = ((v.pos[1] - foot) / h).clamp(0.0, 1.0);

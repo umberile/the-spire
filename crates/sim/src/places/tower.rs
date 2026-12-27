@@ -303,7 +303,7 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], saint: Opti
 
 /// Somebody carved, half in the wall and half out, on a corbel that grows from
 /// it, with a gabled hood over them. `n` is half the width of the opening.
-fn niche(g: &mut Geo, n: f32, y: f32, tall: f32, z: f32, stone: [f32; 3], saint: &Mesh) {
+pub(super) fn niche(g: &mut Geo, n: f32, y: f32, tall: f32, z: f32, stone: [f32; 3], saint: &Mesh) {
     use super::figures;
     let pale = times(stone, 0.95);
     let k = tall * 0.86 / 10.0;

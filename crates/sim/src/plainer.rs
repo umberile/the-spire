@@ -1,7 +1,7 @@
 //! Plainer copies of finely made things, for when they are too far off for
 //! anybody to see what was left out.
 
-use crate::geo::{pack_n, Mesh, Vertex};
+use crate::geo::{pack_n, Mat, Mesh, Vertex};
 use crate::world::World;
 use glam::{Vec2, Vec3};
 use std::collections::{HashMap, HashSet};
@@ -69,11 +69,22 @@ pub fn plainer(m: &Mesh, cell: f32) -> Mesh {
     let mut out = Mesh { verts, idx: vec![] };
     let mut had: HashSet<[u32; 3]> = HashSet::new();
     for t in m.idx.chunks_exact(3) {
-        let t = [0, 1, 2].map(|i| to[t[i] as usize]);
+        let o = [t[0], t[1], t[2]];
+        // Lines of writing are thinner than the cells, and would come out as blots.
+        if o.iter().all(|i| m.verts[*i as usize].mat == Mat::Ash as u32) {
+            continue;
+        }
+        let t = o.map(|i| to[i as usize]);
         let p = t.map(|i| out.verts[i as usize].p());
         if (p[1] - p[0]).cross(p[2] - p[0]).length_squared() < 1e-14 {
             continue;
         }
+        // Drawn in to a few corners, a small face can end up inside out.
+        let facing = |p: [Vec3; 3], n: Vec3| (p[1] - p[0]).cross(p[2] - p[0]).dot(n);
+        let own = o.map(|i| &m.verts[i as usize]);
+        let mean = |v: [Vec3; 3]| v[0] + v[1] + v[2];
+        let inside_out = facing(own.map(|v| v.p()), mean(own.map(|v| v.n()))) > 0.0 && facing(p, mean(t.map(|i| out.verts[i as usize].n()))) < 0.0;
+        let t = if inside_out { [t[0], t[2], t[1]] } else { t };
         // Begun at its lowest corner, so that the same one is known again.
         let first = (0..3).min_by_key(|&i| t[i]).unwrap();
         let t = [t[first], t[(first + 1) % 3], t[(first + 2) % 3]];

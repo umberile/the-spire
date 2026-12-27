@@ -538,6 +538,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let bent = normalize(dir - s.n * 0.55 * nv);
         var past = sky_soft(bent) * z.sky * open * V.ground.w;
         if (V.probe_o.w > 0.5) { past = towards(round_at(i.pos, -geo_n), bent, 0.95); }
+        // And where it can be seen in the picture, what is really behind.
+        let back = mirrored(i.pos + bent * 0.17, bent, 0.10, i.clip.xy);
+        past = mix(past * 0.6, back.rgb * 1.3, back.a);
         ambient += past * tint * mix(tint * 0.30, vec3f(0.75), smoothstep(0.05, 0.70, nv)) * 0.62;
         ambient += shine * 0.9 * pow(1.0 - nv, 3.0);
     }

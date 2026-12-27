@@ -172,6 +172,76 @@ pub fn sculpt_near(lo: Vec3, hi: Vec3, cell: f32, trust: f32, mat: Mat, tint: [f
     drop_crumbs(mesh)
 }
 
+/// Make the part of a shape where `side` is below nothing out of something else,
+/// and cut the triangles where the two meet, so that the join runs where it
+/// ought to and not in steps from one corner to the next.
+pub fn inlay(m: &mut Mesh, mat: Mat, side: impl Fn(Vec3, Vec3) -> f32) {
+    let s: Vec<f32> = m.verts.iter().map(|v| side(v.p(), v.n())).collect();
+    let old = std::mem::take(&mut m.idx);
+    // Every corner may be needed once on either side.
+    let mut twin = vec![u32::MAX; s.len()];
+    let mut met = std::collections::HashMap::<(u32, u32, bool), u32>::new();
+    let mut corner = |verts: &mut Vec<Vertex>, i: u32, inner: bool| {
+        if !inner {
+            return i;
+        }
+        if twin[i as usize] == u32::MAX {
+            twin[i as usize] = verts.len() as u32;
+            let v = verts[i as usize];
+            verts.push(Vertex { mat: mat as u32, ..v });
+        }
+        twin[i as usize]
+    };
+    let mut between = |verts: &mut Vec<Vertex>, a: u32, b: u32, inner: bool| {
+        let (a, b) = (a.min(b), a.max(b));
+        *met.entry((a, b, inner)).or_insert_with(|| {
+            let (v, w) = (verts[a as usize], verts[b as usize]);
+            let (x, y) = (s[a as usize], s[b as usize]);
+            let t = (x / (x - y)).clamp(0.03, 0.97);
+            let mix = |p: [f32; 2], q: [f32; 2]| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+            // Laid out flat the same way as its neighbours, or near enough.
+            verts.push(Vertex { pos: v.p().lerp(w.p(), t).into(), normal: pack_n(v.n().lerp(w.n(), t).normalize_or(Vec3::Y), 0.0), uv: mix(v.uv, w.uv), mat: if inner { mat as u32 } else { v.mat }, ..v });
+            verts.len() as u32 - 1
+        })
+    };
+    for t in old.chunks_exact(3) {
+        let inner = [0, 1, 2].map(|k| s[t[k] as usize] < 0.0);
+        if inner[0] == inner[1] && inner[1] == inner[2] {
+            for i in t {
+                let i = corner(&mut m.verts, *i, inner[0]);
+                m.idx.push(i);
+            }
+            continue;
+        }
+        // One corner is on its own; turn it to the front.
+        let k = (0..3).find(|k| inner[*k] != inner[(k + 1) % 3] && inner[*k] != inner[(k + 2) % 3]).unwrap();
+        let (a, b, c, i) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3], inner[k]);
+        let v = &mut m.verts;
+        let (a1, ab, ac) = (corner(v, a, i), between(v, a, b, i), between(v, a, c, i));
+        m.idx.extend([a1, ab, ac]);
+        let (b1, c1, ab, ac) = (corner(v, b, !i), corner(v, c, !i), between(v, a, b, !i), between(v, a, c, !i));
+        m.idx.extend([ab, b1, c1, ab, c1, ac]);
+    }
+}
+
+/// Where a corner faces quite another way from everything round it, it is the
+/// measuring that was at fault: a crease finer than the cells. It takes the way
+/// its triangles face.
+pub fn agree(m: &mut Mesh) {
+    let mut sum = vec![Vec3::ZERO; m.verts.len()];
+    for t in m.idx.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| m.verts[t[k] as usize].p());
+        let n = (b - a).cross(c - a);
+        t.iter().for_each(|i| sum[*i as usize] += n);
+    }
+    for (v, n) in m.verts.iter_mut().zip(sum) {
+        let n = n.normalize_or_zero();
+        if n != Vec3::ZERO && v.n().dot(n) < 0.80 {
+            v.normal = pack_n(n, 0.0);
+        }
+    }
+}
+
 /// Sculpt directly into a builder.
 pub fn sculpt_into(g: &mut Geo, lo: Vec3, hi: Vec3, cell: f32, f: &(dyn Fn(Vec3) -> f32 + Sync)) {
     let mut m = sculpt(lo, hi, cell, g.mat, g.tint, f);

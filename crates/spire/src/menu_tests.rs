@@ -491,3 +491,103 @@ fn a_french_keyboard_is_told_its_own_letters() {
     assert_eq!(g.lettered("1 to 4, Q or wheel"), "1 to 4, Q or wheel");
     done(g);
 }
+
+/// Going round with Q shows each discipline's reminder for a moment. That is not
+/// having read it, and it is there again the next time.
+#[test]
+fn a_reminder_gone_past_is_not_used_up() {
+    let mut ui = Ui::new();
+    let mut g = lab("reminder", &mut ui);
+    for a in Art::ALL {
+        g.sim.as_mut().unwrap().flags.insert(a.flag().into());
+    }
+    g.told = [false; 4];
+    (g.hint, g.reminding) = (None, None);
+    let shown = |g: &Game, a: Art| g.hint.as_ref().is_some_and(|h| h.text.contains(how(a)[0].1));
+    for _ in 0..8 {
+        key(&mut g, K::KeyQ);
+        run(&mut g, 0.2);
+    }
+    for (k, a) in [(K::Digit1, Art::Ignis), (K::Digit2, Art::Manus), (K::Digit3, Art::Vox), (K::Digit4, Art::Gravitas)] {
+        if g.sim.as_ref().unwrap().chosen != Some(a) {
+            key(&mut g, k);
+        }
+        assert!(shown(&g, a), "nothing about {}: {:?}", a.name(), g.hint.as_ref().map(|h| &h.text));
+        run(&mut g, 4.0);
+    }
+    // Now they have been read, and are not said again; nor is one of them left
+    // up over the wrong discipline.
+    for (k, a) in [(K::Digit1, Art::Ignis), (K::Digit2, Art::Manus)] {
+        key(&mut g, k);
+        assert!(Art::ALL.iter().all(|a| !shown(&g, *a)), "{} was explained twice", a.name());
+        run(&mut g, 0.5);
+    }
+    done(g);
+}
+
+/// Text size is changed by the person who needs it larger, with the page growing
+/// at every click: the arrow stays under the pointer until the pointer moves.
+#[test]
+fn text_can_be_made_larger_without_touching_the_volume() {
+    let mut ui = Ui::new();
+    let mut g = game("text");
+    settle(&mut g);
+    for size in [(1280, 720), (1920, 1080), (3840, 2160)] {
+        g.size = size;
+        (g.set.text, g.set.volume) = (0.8, 0.8);
+        click(&mut g, &mut ui, "Settings");
+        draw(&mut g, &mut ui);
+        let (r, i, _) = *g.hot.iter().find(|h| h.1 == 9 && h.2 == 1).unwrap();
+        assert_eq!(g.settings()[i].name, "Text size");
+        g.point((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);
+        for _ in 0..12 {
+            tap(&mut g, Btn::Mouse(0));
+            draw(&mut g, &mut ui);
+        }
+        assert_eq!((g.set.text, g.set.volume), (1.6, 0.8), "at {size:?}");
+        let small = g.hot[0].0;
+        g.point(2.0, 2.0);
+        draw(&mut g, &mut ui);
+        assert!(g.hot[0].0[3] - g.hot[0].0[1] > (small[3] - small[1]) * 1.05, "the page never took the new size");
+        key(&mut g, K::Escape);
+    }
+    done(g);
+}
+
+/// At the largest text, what the disciplines do is on lines of its own sooner
+/// than small.
+#[test]
+fn large_text_is_large_on_the_controls_page() {
+    let mut ui = Ui::new();
+    let mut g = lab("large", &mut ui);
+    for a in Art::ALL {
+        g.sim.as_mut().unwrap().flags.insert(a.flag().into());
+    }
+    g.size = (1920, 1080);
+    // With SPIRE_TOUR=folder it also takes a picture of each.
+    let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);
+    let mut tall = |g: &mut Game, text: f32| {
+        g.set.text = text;
+        key(g, K::Escape);
+        click(g, &mut ui, "Controls");
+        draw(g, &mut ui);
+        let row = ui.marks.iter().find(|m| m.text.as_deref().is_some_and(|t| t.contains(how(Art::Vox)[0].1))).unwrap().rect;
+        assert!(ui.marks.iter().all(|m| m.rect[0] >= 0.0 && m.rect[1] >= 0.0 && m.rect[2] <= 1920.0 && m.rect[3] <= 1080.0));
+        if let Some(d) = &dir {
+            let mut r = crate::shot::renderer(spire_render::Quality::level(0)).unwrap();
+            r.set_world(&g.sim.as_ref().unwrap().world);
+            r.ui.begin(1920.0, 1080.0);
+            pages::draw(g, &mut r.ui);
+            let px = r.snapshot(1920, 1080, g.frame().as_ref());
+            std::fs::create_dir_all(d).unwrap();
+            crate::shot::save_png(&d.join(format!("controls-{text}.png")), 1920, 1080, &px).unwrap();
+        }
+        key(g, K::Escape);
+        key(g, K::Escape);
+        row[3] - row[1]
+    };
+    let (usual, large) = (tall(&mut g, 1.0), tall(&mut g, 1.6));
+    println!("{usual} and {large}");
+    assert!(large > usual * 1.2, "{large} is hardly larger than {usual}");
+    done(g);
+}

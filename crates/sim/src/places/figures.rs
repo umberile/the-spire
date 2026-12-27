@@ -190,10 +190,18 @@ fn part(cell: f32, y0: f32, y1: f32, faced: bool) -> Mesh {
     let (lo, hi) = (v3(-2.7, y0.max(0.0) - 0.7, -2.4), v3(2.7, y1.min(10.2) + 0.7, 2.9));
     let (lo, hi) = if y0 > 7.0 { (lo.with_x(-1.7).with_z(-1.7), hi.with_x(1.7).with_z(1.8)) } else { (lo, hi) };
     let mut m = sculpt_near(lo, hi, cell, 1.5, Mat::Carved, [1.0; 3], &f);
+    if lined > 0.1 {
+        agree(&mut m);
+    }
+    inlay(&mut m, Mat::Rock, |p, _| {
+        let fresh = (-0.8 - beyond(p)).max(body(p) - cell * (0.4 * noise3(p * 5.0) - 0.5));
+        let (at, gone) = if faced { face(p) } else { (9.0, -9.0) };
+        fresh.min((gone.abs() - 0.6 * cell).max(at))
+    });
     for v in &mut m.verts {
         let (p, n) = (v.p(), v.n());
-        let (near, in_face) = (beyond(p), if faced { face(p) } else { (9.0, -9.0) });
-        let broken = near > -0.8 && body(p) < cell * (0.4 * noise3(p * 5.0) - 0.5) || in_face.1.abs() < 0.6 * cell && in_face.0 < 0.0;
+        let in_face = if faced { face(p) } else { (9.0, -9.0) };
+        let broken = v.mat == Mat::Rock as u32;
         // Rain has not been at the inside of the stone for as long.
         let mut c = if broken { 0.86 + 0.24 * noise3(p * 4.0) } else { 1.0 };
         let mut sky = 1.0;
@@ -214,9 +222,6 @@ fn part(cell: f32, y0: f32, y1: f32, faced: bool) -> Mesh {
         c *= 1.0 - if lined > 0.1 { 0.20 } else { 0.55 } * (1.0 - f(p + n * e) / e).clamp(0.0, 1.0).powi(2);
         let c = (c * 255.0).min(255.0) as u8;
         v.color = [c, c, c, (255.0 * sky) as u8];
-        if broken {
-            v.mat = Mat::Rock as u32;
-        }
         // Laid on from the sides, wherever it ends up.
         v.mat |= FROM_SIDES;
     }

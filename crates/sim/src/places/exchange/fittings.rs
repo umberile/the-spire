@@ -109,7 +109,9 @@ pub fn sack(g: &mut Geo, cloth: Tint, seed: f32) {
         // It is gathered in towards the string, and sags between.
         let pleat = 1.0 + 0.10 * smooth(0.55, 0.95, t) * (a * 9.0 + seed).sin() + 0.035 * noise3(v3(a.cos() * 2.0 + seed, a.sin() * 2.0, t * 4.0));
         let sew = 1.0 + 0.5 * smooth(0.10, 0.0, t);
-        let p = v3(mix(-l, l, t), r.x * k * pleat * a.sin() + 0.030 * neck, r.y * k * pleat * sew * a.cos());
+        // The bottom is a flat seam, and the sack fills out from it.
+        let full = mix(0.07, 1.0, smooth(0.0, 0.17, t).sqrt());
+        let p = v3(mix(-l, l, t), r.x * k * full * pleat * a.sin() + 0.030 * neck, r.y * k * pleat * sew * a.cos());
         let low = -r.x * 0.62;
         p.with_y(if p.y < low { low - (low - p.y) * 0.10 } else { p.y } - low + r.x * 0.036)
     };

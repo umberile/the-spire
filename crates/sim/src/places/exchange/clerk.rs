@@ -197,6 +197,13 @@ pub fn body() -> Mesh {
     g.uv_scale = 0.5;
     g.mat(Mat::Leather, OILSKIN);
     sculpt_into(&mut g, v3(-0.42, 0.24, -0.40), v3(0.42, 1.42, 0.50), 0.0078, &coat);
+    // The sleeves are open at the end, and the cuffs hide where they stop.
+    let shut = |p: Vec3| [-1.0f32, 1.0].into_iter().any(|s| {
+        let (_, el, wrist) = arm(s);
+        (p - wrist).length() < 0.080 && (p - wrist).dot((wrist - el).normalize()) > -0.004
+    });
+    let m = &mut g.mesh;
+    m.idx = m.idx.chunks_exact(3).filter(|t| !t.iter().all(|i| shut(m.verts[*i as usize].p()))).flatten().copied().collect();
     let first = g.mesh.verts.len();
 
     // On to the coat from somewhere outside it.
@@ -293,8 +300,8 @@ pub fn body() -> Mesh {
             let knit = |u: f32, v: f32| {
                 let a = u * TAU;
                 // The arm that writes is pushed further into its cuff.
-                let snug = if s > 0.0 { 0.0065 * (1.0 - v) } else { 0.0 };
-                ring(0.0455 + snug - 0.0135 * v * v + 0.0013 * (a * 26.0).cos(), a, 0.012 + 0.052 * v)
+                let snug = if s > 0.0 { 0.0110 - 0.0060 * v } else { 0.0 };
+                ring(0.0455 + snug - 0.0135 * v * v + 0.0013 * (a * 26.0).cos(), a, 0.064 - 0.078 * (1.0 - v))
             };
             piece(g, 208, 6, 0.0, None, |p| v3(p.x, 0.0, p.z), knit);
         });
