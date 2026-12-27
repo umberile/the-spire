@@ -177,7 +177,7 @@ fn floor(w: &mut World, b: &mut AreaBuilder, area: usize) {
     });
     // Boards, with what things fetched on the last day.
     let boards: [(f32, &'static str); 2] = [
-        (-3.35, "CLOSING PRICES\n\nFog, per bank ...... 11\nTides (spring) ..... 40\nTides (neap) ....... 12\nGulls, assorted ..... 0\nHarbour, one ...... 900\nLighthouse, w. light 210"),
+        (-3.35, "CLOSING PRICES\n\nFog, per bank ....... 8\nTides (spring) ..... 35\nTides (neap) ....... 12\nGulls, assorted ..... 0\nHarbour, one ...... 640\nLighthouse, w. light 210"),
         (3.35, "LAST LOT\n\nVoice, one city's,\ncomplete: bells, cries,\nshutters, rain on slates,\nchildren, and Sundays.\n\nSOLD"),
     ];
     for (x, text) in boards {

@@ -971,7 +971,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     b.interact(Interact::new("property-book", "Read the book", Verb::Read("property"), table + v3(0.05, 0.82, 0.05), 0.32, 2.4).dark());
     b.interact(Interact::new("small-boots", "Look at the boots", Verb::Listen(&["A pilgrim's boots, and not old. The mud on them is from the valley road, and still damp."]), v3(hx - 0.55, 0.14, -long + 0.46), 0.26, 2.4).dark());
     b.interact(Interact::new("pegs", "Look at the coats", Verb::Listen(&[
-        "The labels have a number, a date and a room. None of the dates are the same year.",
+        "The labels have a number, a date and a room. No two of the dates are in the same year.",
         "You try a pocket. Two marks, a pencil, and a list that starts with bread.",
     ]), v3(-2.0, 1.45, -3.2), 0.55, 2.4).dark());
     b.portal("in", Iso::yaw(v3(0.0, 0.0, 0.4), PI), SNUG);

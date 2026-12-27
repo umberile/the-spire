@@ -1203,7 +1203,7 @@ pub fn build() -> World {
         art: Art::Vox,
         text: "primer-vox",
         thoughts: &[
-            "It is quiet the way a room is when somebody has only just stopped talking.",
+            "It is quiet the way a room goes quiet when you come into it.",
             "You hum, to hear how big it is. It tells you, a little late.",
             "There are other voices under yours. They have been going round a long time and have worn smooth.",
             "They have left room for one more note. You find it.",

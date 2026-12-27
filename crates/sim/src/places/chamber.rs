@@ -360,7 +360,7 @@ fn engine(w: &mut World, b: &mut AreaBuilder) {
     }
     b.interact(Interact::new("bars", "Look behind the bars", Verb::Listen(&["Bars, let into the stone at both ends, with a cold brazier behind them. There is no lock. Whoever built this did not mean to come and light it by hand."]), side(2).point(v3(0.0, 1.35, A)), 0.55, 2.8).until("fire-2"));
     for (flag, id, text) in [
-        ("fire-1", FIRE_IDS[0], "The big wheel in the wall gives a quarter turn, thinks better of it, and then goes on."),
+        ("fire-1", FIRE_IDS[0], "The big wheel in the wall gives a quarter turn, sulks, and then goes on."),
         ("fire-2", FIRE_IDS[1], "Behind the wall something draws breath. A second wheel starts to turn."),
         ("fire-3", FIRE_IDS[2], "Dust comes down from the hanging bowl. The far wheel shakes off its own weight in rust and turns."),
     ] {

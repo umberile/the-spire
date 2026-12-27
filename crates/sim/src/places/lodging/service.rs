@@ -284,7 +284,7 @@ pub fn build() -> World {
     let shelf = Iso::yaw(v3(UHI.x - 0.022, 0.0, 2.45), -FRAC_PI_2);
     b.solid("linen shelves", Support::Rests, |g| g.place(shelf.p, shelf.q, |g| linen(g, 3.9, 2.3)));
     // A paper label pasted on the edge of each shelf, hanging a little below it.
-    let labels = [("SEVEN", 1.02f32), ("FORTY-ONE", 1.02), ("ELEVEN HUNDRED", 1.02), ("DROWNED", 1.48), ("EVERYBODY", 0.56), ("ROOF, UNDERSIDE", 1.48)].into_iter().enumerate().map(|(k, (t, y))| (t, v3([-1.3f32, 0.0, 1.3][k % 3], y - 0.027, 0.4715)));
+    let labels = [("SEVEN", 1.02f32), ("NINETY-TWO", 1.02), ("SIX HUNDRED", 1.02), ("DROWNED", 1.48), ("EVERYBODY", 0.56), ("ROOF, UNDERSIDE", 1.48)].into_iter().enumerate().map(|(k, (t, y))| (t, v3([-1.3f32, 0.0, 1.3][k % 3], y - 0.027, 0.4715)));
     let labels: Vec<_> = labels.collect();
     b.ghost("linen labels", Support::Fixed, |g| g.place(shelf.p, shelf.q, |g| {
         g.mat(Mat::Paper, [0.90, 0.84, 0.70]);
@@ -297,7 +297,7 @@ pub fn build() -> World {
         b.a.signs.push(Sign { text, pose: Iso::new(shelf.point(p + Vec3::Z * 0.0006), shelf.q), w: 0.06 + 0.017 * text.len() as f32, h: 0.040, size: 0.024, ink: [0.10, 0.07, 0.05], ..Default::default() });
     }
     b.interact(Interact::new("linen", "Look at the linen", Verb::Listen(&[
-        "Sheets, sorted by floor, and each floor's shelf is labelled. The pile for ELEVEN HUNDRED is the same size as the pile for SEVEN.",
+        "Sheets, sorted by floor, and each floor's shelf is labelled. The pile for SIX HUNDRED is the same size as the pile for SEVEN.",
         "The ones for ROOF, UNDERSIDE have tapes sewn on, to tie them to the beds.",
     ]), shelf.point(v3(0.35, 1.30, 0.40)), 0.55, 2.4));
     let hamper = v3(1.35, 0.004, 4.28);
