@@ -1275,7 +1275,9 @@ mod tests {
         for name in ["lab", "approach"] {
             let w = places::by_name(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
-            all.extend(w.tuned.iter().map(|t| t.deaf.to_string()));
+            all.extend(w.tuned.iter().flat_map(|t| [t.deaf.to_string(), t.faint.to_string()]));
+            all.extend(w.nodes.iter().map(|n| n.sung.to_string()));
+            all.extend(w.damp.iter().map(|d| d.text.to_string()).chain(w.penned.iter().map(|c| c.text.to_string())));
             all.extend(w.echoes.iter().flat_map(|e| e.lines.iter().map(|s| s.to_string())));
             all.extend(w.circles.iter().flat_map(|c| c.thoughts.iter().map(|s| s.to_string())));
             for a in &w.areas {

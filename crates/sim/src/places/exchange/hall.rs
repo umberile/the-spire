@@ -129,7 +129,9 @@ pub fn build(w: &mut World, (body, head, dark): (usize, usize, usize)) -> AreaBu
     vault(w, &mut b, area);
     shaft(w, &mut b, area);
     let on = |x: f32, z: f32, rest: f32| (v3(x, 0.0, z), rest);
-    w.auditors.push(Auditor { id: "hall", area, round: vec![on(-3.9, -12.2, 2.5), on(3.9, -12.2, 2.0), on(3.9, -2.9, 2.5), on(-3.9, -2.9, 1.5)], ring: true, face: Vec3::Z, leash: (v3(-8.3, 0.0, VAULT + 0.8), v3(8.3, 0.0, FRONT - 0.9)), keen: 13.0, done: SHAFT.with_y(0.0), body, head, dark });
+    // Up one side and down the other, past the vault, and never across the door:
+    // whoever comes in has the length of the room to see it in.
+    w.auditors.push(Auditor { id: "hall", area, round: vec![on(-3.9, -5.0, 2.5), on(-3.9, -12.2, 2.0), on(3.9, -12.2, 2.0), on(3.9, -5.0, 2.5)], ring: false, face: Vec3::Z, leash: (v3(-8.3, 0.0, VAULT + 0.8), v3(8.3, 0.0, FRONT - 0.9)), keen: 13.0, done: SHAFT.with_y(0.0), body, head, dark });
     b.a.zones.push(Zone { name: "hall hush", center: v3(0.0, 18.0, -9.0), half: v3(X, 24.0, 9.6), yaw: 0.0, sky: 1.0, echo: 0.9, fill: Vec3::ZERO, soft: 1.0, hush: 1.0 });
     b.a.zones.push(Zone { name: "vault", center: v3(0.0, VTOP * 0.5, (VAULT + BACK) * 0.5 - 0.15), half: v3(VX, VTOP * 0.5, (VAULT - BACK) * 0.5 - 0.15), yaw: 0.0, sky: 0.25, echo: 0.2, fill: Vec3::ZERO, soft: 0.4, hush: 0.0 });
     b.a.triggers.push(Trigger { id: "exchange-hall", center: v3(0.0, 1.5, -2.6), half: v3(6.0, 1.8, 1.6), text: "They kept the floor swept, right up to the day. You can still see where everybody stood.", checkpoint: true });
@@ -455,7 +457,7 @@ fn shaft(w: &mut World, b: &mut AreaBuilder, area: usize) {
     g.at(v3(0.0, -0.28, 0.0), |g| bell(g, 1.18, shade(bell::METAL, 0.9)));
     w.meshes.push(g.mesh);
     let mesh = w.meshes.len() - 1;
-    w.nodes.push(Node { name: "great bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh, every: 0.0, note: 98.0, ring: "", when: "" });
+    w.nodes.push(Node { name: "great bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh, every: 0.0, note: 98.0, ring: "", when: "", ..Default::default() });
     w.great.push(w.nodes.len() - 1);
     // Something plain to bump into, on the way up.
     b.solid("great bell, felt", Support::Fixed, |g| g.at(at - Vec3::Y * 0.28, |g| {
@@ -465,7 +467,7 @@ fn shaft(w: &mut World, b: &mut AreaBuilder, area: usize) {
     })).unseen = true;
     // The same bell as the street sees it.
     let out = street::hall_front();
-    w.nodes.push(Node { name: "great bell from below", area: 0, pose: Iso::new(out.point(at + Vec3::Y * street::HALL_UP), out.q), axis: Vec3::X, mesh, every: 0.0, note: 98.0, ring: "", when: "" });
+    w.nodes.push(Node { name: "great bell from below", area: 0, pose: Iso::new(out.point(at + Vec3::Y * street::HALL_UP), out.q), axis: Vec3::X, mesh, every: 0.0, note: 98.0, ring: "", when: "", ..Default::default() });
     w.great.push(w.nodes.len() - 1);
     // A grille across the foot of the shaft: two leaves that lift.
     for s in [-1.0f32, 1.0] {

@@ -345,7 +345,7 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
     g.mat(Mat::Iron, IRON);
     g.bar(v3(0.0, -0.02, 0.0), v3(0.0, -0.10, 0.0), 0.03, 0.03, 8);
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "tide bell", area: 0, pose: Iso::new(TIDE, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 392.0, ring: "bell-2", when: "tide-hung" });
+    w.nodes.push(Node { name: "tide bell", area: 0, pose: Iso::new(TIDE, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 392.0, ring: "bell-2", when: "tide-hung", ..Default::default() });
     let board = Iso::yaw(v3(TIDE.x + 0.92, QUAY + 1.32, TIDE.z), FRAC_PI_2).then_z(0.095);
     sign(b, "tide bell board", board, 0.34, 0.42, 0.040, "TIDE BELL\n\nremoved for\nits own\nsafety\n\nC.V.");
     b.interact(Interact::new("tide-ring", "Ring the bell", Verb::Ring { node: 0, note: 392.0 }, TIDE - Vec3::Y * 0.65, 0.42, 2.6).after("tide-hung").until("bell-2"));
@@ -836,7 +836,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let open = Iso::new(pose.p, pose.q * Quat::from_rotation_z(-1.35));
         part(w, if s > 0.0 { "louvre" } else { "louvre-2" }, 0, open, g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.35 }, Drive::Flag("louvre-shut"), 1.4, Noise::Iron);
     }
-    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0 });
+    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0, faint: "Up in the roof of the market something answers, faintly." });
     w.rules.push(Rule { flag: "net-dry", when: vec![When::Since("louvre-shut", 3.5), When::Flag("louvre-shut")], text: "Up in the lantern a flap has shut on the water. The net stops dripping, and begins to look like string.", keeps: false });
     w.damp.push(Damp { part: "net", dry: "net-dry", text: "It hisses, or would. The net is soaked through, and more is coming down on it all the time." });
     // The bell, under its net.
@@ -844,7 +844,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     stock(&mut g, 0.86, 0.20);
     g.at(v3(0.0, -0.16, 0.0), |g| bell(g, 0.55, bell::METAL));
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "market bell", area: 0, pose: Iso::new(MARKET, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 523.25, ring: "bell-1", when: "burnt:net" });
+    w.nodes.push(Node { name: "market bell", area: 0, pose: Iso::new(MARKET, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 523.25, ring: "bell-1", when: "burnt:net", sung: "It hears you, and leans, and settles. It wants a shove." });
     let mut g = Geo::default();
     g.at(Vec3::Y * 0.80, |g| net(g, 0.86, 1.40, 77));
     let k = part(w, "net", 0, Iso::new(MARKET - Vec3::Y * 0.68, Quat::IDENTITY), g.mesh, Motion::Burn { half: v2(0.95, 0.85) }, Drive::Heat, 0.30, Noise::None);
@@ -1291,7 +1291,7 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     w.meshes.extend([super::people::auditor_body(), super::people::auditor_head(true), super::people::auditor_head(false)]);
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [
-        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
+        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(-8.2, 50.3, 0.0), on(2.5, 50.3, 0.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
         ("market", vec![on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0), on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 11.0),
         ("street", vec![on(-2.6, 85.0, 3.0), on(1.4, 100.0, 1.5), on(-2.0, 118.0, 3.5)], false, (v3(-9.4, 0.0, 78.0), v3(7.6, 0.0, 126.0)), 14.0),
     ] {

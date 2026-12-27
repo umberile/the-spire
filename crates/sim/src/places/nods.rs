@@ -690,7 +690,7 @@ pub fn sword(w: &mut World, b: &mut AreaBuilder, area: usize, foot: Vec3, rail: 
     w.meshes.push(g.mesh);
     w.parts.push(Part { on: None, id: "sword", area, pose: Iso::new(pin, Quat::IDENTITY), mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: side, angle: -turn }, by: Drive::Flag("sword"), speed: 0.55, noise: Noise::None, plumb: false });
     let mid = foot + lean * 0.62;
-    w.tuned.push(Tuned { id: "sword", area, pos: foot + Vec3::Y * 0.7, note: 523.25, flag: "sword", toggles: false, when: "", deaf: "", within: 2.6 });
+    w.tuned.push(Tuned { id: "sword", area, pos: foot + Vec3::Y * 0.7, note: 523.25, flag: "sword", toggles: false, when: "", deaf: "", within: 2.6, faint: "" });
     b.interact(Interact::new("sword-leaning", "Look at the sword", Verb::Listen(&[
         "A sword, left leaning on the rail. The flat of it is scuffed in two places, about a stride apart, and there is mud in the scuffs.",
         "You give the blade a flick. It rings for longer than it should, as if it were waiting for you to go on.",

@@ -192,7 +192,11 @@ pub struct Sim {
     ages: BTreeMap<&'static str, f32>,
     /// How long since something last did not know which way is down.
     pub(crate) puzzled: f32,
+    /// Seconds until an answer in words has been read.
+    pub(crate) reading: f32,
     pub watchers: Vec<Watcher>,
+    /// How long since the traveller came in at a door.
+    pub(crate) arrived: f32,
     /// Being shown out, and for how long.
     pub led: Option<f32>,
     /// Where the sea last felt a bell, and how long ago.
@@ -310,7 +314,9 @@ impl Sim {
             astray: vec![0.0; world.cradles.len()],
             ages: BTreeMap::new(),
             puzzled: 9.0,
+            reading: 0.0,
             watchers: world.auditors.iter().map(Watcher::new).collect(),
+            arrived: 0.0,
             led: None,
             tolled: None,
             pealing: None,
@@ -340,6 +346,12 @@ impl Sim {
             let (a, p) = self.wick_pos(i);
             let d = p.distance(at);
             if a != area || d > reach {
+                continue;
+            }
+            if let Some(d) = self.shut_in(i) {
+                if std::mem::take(&mut self.puzzled) > 4.0 {
+                    self.events.push(Event::Say(d));
+                }
                 continue;
             }
             self.wicks[i].heat += amount * (1.0 - 0.5 * d / reach);
@@ -373,6 +385,11 @@ impl Sim {
                 self.events.push(Event::Lit { area, pos: at });
             }
         }
+    }
+
+    /// What is said when somebody tries to light something no fire can get at.
+    fn shut_in(&self, wick: usize) -> Option<&'static str> {
+        self.world.damp.iter().find(|d| d.part == self.world.wicks[wick].id && !self.flags.contains(d.dry)).map(|d| d.text)
     }
 
     fn holding_flame(&self) -> Option<usize> {
@@ -446,7 +463,7 @@ impl Sim {
         for i in 0..self.wicks.len() {
             let (ar, at) = self.wick_pos(i);
             let in_hand = w.wicks[i].body.is_some() && w.wicks[i].body == self.held.map(|h| h.0);
-            if self.wicks[i].spent || in_hand {
+            if self.wicks[i].spent || in_hand || self.shut_in(i).is_some() {
                 continue;
             }
             let Some(by) = seen_from(ar, at) else { continue };
@@ -464,7 +481,7 @@ impl Sim {
         }
         if self.held.is_none() {
             for (i, b) in self.bodies.iter().enumerate() {
-                if self.hung(i) {
+                if self.hung(i) || self.penned(i).is_some() {
                     continue;
                 }
                 if let Some(by) = seen_from(b.area, b.pos) {
@@ -586,6 +603,7 @@ impl Sim {
     /// Everything remembered from before a threshold comes along.
     pub(crate) fn came_through(&mut self, xf: Iso) {
         let area = self.player.area;
+        self.arrived = 0.0;
         self.prev.transform(&xf, area);
         self.prev.yaw = self.player.yaw;
         if let Some(h) = &mut self.held {
@@ -882,6 +900,13 @@ impl Sim {
             e.vel += Vec3::NEG_Y * 0.9 * DT;
             let step = e.vel * DT;
             let l = step.length();
+            if self.watcher_at(e.area, e.pos + step) {
+                self.warm(e.area, e.pos, 0.55, 2.4, None);
+                if std::mem::take(&mut self.puzzled) > 4.0 {
+                    self.say("It goes out on the bronze. The Auditor makes a note of the time.");
+                }
+                return false;
+            }
             if let Some(h) = self.cast(e.area, e.pos, step / l, l + 0.05, true) {
                 self.warm(h.area, h.pos, 0.55, 2.4, None);
                 return false;
@@ -965,7 +990,10 @@ impl Sim {
             }
         }
         self.aimed = match self.chosen {
-            Some(Art::Manus) if self.held.is_none() => self.aim().0,
+            Some(Art::Manus) if self.held.is_none() => match self.aim().0 {
+                works::Aim::Body(i) if self.penned(i).is_some() => works::Aim::Nothing,
+                a => a,
+            },
             Some(Art::Gravitas) => self.sight().map_or(works::Aim::Nothing, |s| works::Aim::Rose(s.0)),
             _ => works::Aim::Nothing,
         };
@@ -1100,7 +1128,7 @@ impl Sim {
             sim.reshape(k);
         }
         for (i, d) in world.auditors.iter().enumerate() {
-            if let Some(a) = s.watchers.get(d.id).filter(|a| a.sound() && a.next < d.round.len()) {
+            if let Some(a) = s.watchers.get(d.id).filter(|a| a.sound() && a.next < d.round.len() && a.afoot(d)) {
                 sim.watchers[i] = a.clone();
             }
         }

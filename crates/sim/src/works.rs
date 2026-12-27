@@ -18,6 +18,8 @@ pub const HEAVY: f32 = 45.0;
 /// How far Manus reaches, and how far a voice carries.
 pub const REACH: f32 = 14.0;
 pub const EARSHOT: f32 = 26.0;
+/// Metres a sung note covers in a second.
+pub const CARRIES: f32 = 17.0;
 /// How far off a plumb plate can still be made out.
 pub const PLUMB: f32 = 70.0;
 /// Weight of the traveller, boots and all.
@@ -60,6 +62,8 @@ pub struct Pulse {
     pub area: usize,
     pub pos: Vec3,
     pub r: f32,
+    /// The one thing that will answer it in words, and the words.
+    pub word: Option<(usize, &'static str)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -282,6 +286,12 @@ impl Sim {
                 }
             }
             let m = *m;
+            // It has come to rest once it has all but stopped. What follows a slow
+            // thing catches up with it on every tick, and must not say so each time.
+            let slow = 0.1 * p.speed;
+            if was.v.abs() > slow && m.v.abs() <= slow && !matches!(p.motion, Motion::Spin { .. } | Motion::Burn { .. }) && !self.about_to_catch(p) {
+                self.events.push(Event::Stops { area: p.area, pos: self.poses[k].p, noise: p.noise });
+            }
             let towed = p.on.is_some_and(|j| self.poses[j].p != self.prev_poses[j].p || self.poses[j].q != self.prev_poses[j].q);
             if m.x == was.x && !towed {
                 continue;
@@ -291,9 +301,6 @@ impl Sim {
             self.poses[k] = new;
             if was.v == 0.0 && m.x != was.x {
                 self.events.push(Event::Starts { area: p.area, pos: new.p, noise: p.noise });
-            }
-            if m.x == m.to && m.x != was.x && !matches!(p.motion, Motion::Spin { .. }) {
-                self.events.push(Event::Stops { area: p.area, pos: new.p, noise: p.noise });
             }
             if let Motion::Burn { .. } = p.motion {
                 if (was.x <= 0.5) != (m.x <= 0.5) {
@@ -364,6 +371,13 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// Whether it waits on a plate that has all it needs and is a moment from
+    /// catching, which will move it the last of the way.
+    fn about_to_catch(&self, p: &Part) -> bool {
+        let Drive::Plate(id) = p.by else { return false };
+        self.world.plates.iter().zip(&self.loads).any(|(q, l)| q.id == id && *l >= q.need * 0.96 && !self.flags.contains(q.flag))
     }
 
     /// Turn a part that turns by hand, pushing along `d` at a point on it.
@@ -552,11 +566,30 @@ impl Sim {
         (best.1, hit)
     }
 
+    /// Whether a loose thing is shut in somewhere, and not to be had yet.
+    pub fn penned(&self, body: usize) -> Option<&Penned> {
+        self.world.penned.iter().find(|c| c.body == body && !self.flags.contains(c.until))
+    }
+
+    /// The same, saying so.
+    fn refused(&mut self, body: usize) -> bool {
+        let Some(text) = self.penned(body).map(|c| c.text) else { return false };
+        self.events.push(Event::Fizzle);
+        self.events.push(Event::Say(text));
+        true
+    }
+
     pub(crate) fn take_hold(&mut self) {
-        if let (Aim::Body(i), _) = self.aim() {
+        if let (Aim::Body(i), hit) = self.aim() {
+            if self.refused(i) {
+                return;
+            }
             let p = &self.player;
-            let d = self.world.trace(p.area, p.eye(), p.eye() + p.look() * REACH);
-            let via = if self.bodies[i].area == p.area { Iso::ID } else { d.via };
+            // By the way it was seen, which may lead back into this same place.
+            let via = match hit {
+                Some(h) if h.body == i as u32 => h.via,
+                _ => self.world.trace(p.area, p.eye(), p.eye() + p.look() * hit.map_or(REACH, |h| h.dist)).via,
+            };
             let far = via.point(p.eye()).distance(self.bodies[i].pos);
             self.held = Some((i, via));
             self.mind = Some(far.clamp(1.3 + self.world.bodies[i].half.max_element() * 1.5, REACH - 3.0));
@@ -574,6 +607,11 @@ impl Sim {
         let end = hit.map_or(REACH, |h| h.dist);
         let path = self.world.trace(p.area, p.eye(), p.eye() + p.look() * end);
         let d = path.via.dir(p.look());
+        if let Aim::Body(i) = what {
+            if self.refused(i) {
+                return;
+            }
+        }
         self.events.push(Event::Shove);
         match what {
             Aim::Body(i) => {
@@ -782,9 +820,46 @@ impl Sim {
     pub(crate) fn sing(&mut self) {
         let p = &self.player;
         if self.pulses.len() < 4 {
-            self.pulses.push(Pulse { area: p.area, pos: p.eye(), r: 0.0 });
+            let (area, pos) = (p.area, p.eye());
+            let word = self.word(area, pos);
+            if let Some((i, text)) = word {
+                self.reading = self.world.tuned[i].pos.distance(pos) / CARRIES + reading(text);
+            }
+            self.pulses.push(Pulse { area, pos, r: 0.0, word });
             self.events.push(Event::Sang);
         }
+    }
+
+    /// Whether a tuned thing has anything left to do when it is sung to.
+    pub fn listens(&self, t: &Tuned) -> bool {
+        t.toggles || !self.flags.contains(t.flag)
+    }
+
+    /// Who will answer a note in words, if anybody. When something does as it
+    /// is told nobody need say a thing. Otherwise what is not awake says so;
+    /// and what is only out of reach gives a hint, unless there are voices here
+    /// that have not been heard yet.
+    fn word(&self, area: usize, from: Vec3) -> Option<(usize, &'static str)> {
+        let w = &self.world;
+        let far = |at: Vec3| at.distance(from);
+        let near: Vec<(usize, &Tuned)> = w.tuned.iter().enumerate().filter(|(_, t)| t.area == area && far(t.pos) < EARSHOT && self.listens(t)).collect();
+        let awake = |t: &Tuned| t.when.is_empty() || self.flags.contains(t.when);
+        if near.iter().any(|(_, t)| awake(t) && far(t.pos) <= t.within) {
+            return None;
+        }
+        let nearest = |asleep: bool| {
+            near.iter()
+                .filter(|(_, t)| awake(t) != asleep)
+                .map(|(i, t)| (*i, if asleep { t.deaf } else { t.faint }))
+                .filter(|x| !x.1.is_empty())
+                .min_by(|a, b| far(w.tuned[a.0].pos).total_cmp(&far(w.tuned[b.0].pos)))
+        };
+        nearest(true).or_else(|| if self.unheard(area, from) { None } else { nearest(false) })
+    }
+
+    /// Whether a note from here will come to a voice nobody has listened to yet.
+    fn unheard(&self, area: usize, from: Vec3) -> bool {
+        self.world.echoes.iter().any(|e| e.area == area && e.pos.distance(from) < EARSHOT && !self.flags.contains(&format!("heard:{}", e.id)))
     }
 
     pub(crate) fn resound(&mut self) {
@@ -792,23 +867,23 @@ impl Sim {
         let mut pulses = std::mem::take(&mut self.pulses);
         for q in &mut pulses {
             let from = q.r;
-            q.r += 17.0 * DT;
+            q.r += CARRIES * DT;
             let passes = |a: usize, at: Vec3| a == q.area && {
                 let l = at.distance(q.pos);
                 l >= from && l < q.r
             };
-            for t in &w.tuned {
+            for (i, t) in w.tuned.iter().enumerate() {
                 if !passes(t.area, t.pos) {
                     continue;
                 }
                 self.events.push(Event::Chime { area: t.area, pos: t.pos, note: t.note });
-                if !t.when.is_empty() && !self.flags.contains(t.when) {
-                    if !t.deaf.is_empty() {
-                        self.events.push(Event::Say(t.deaf));
-                    }
-                } else if q.pos.distance(t.pos) > t.within {
-                    self.events.push(Event::Say("It answers, faintly. You are too far off for it to make out the words."));
-                } else if self.flags.contains(t.flag) {
+                if let Some((_, text)) = q.word.filter(|x| x.0 == i) {
+                    self.events.push(Event::Say(text));
+                }
+                if (!t.when.is_empty() && !self.flags.contains(t.when)) || q.pos.distance(t.pos) > t.within {
+                    continue;
+                }
+                if self.flags.contains(t.flag) {
                     if t.toggles {
                         self.flags.remove(t.flag);
                     }
@@ -824,15 +899,22 @@ impl Sim {
                 }
             }
             for (i, e) in w.echoes.iter().enumerate() {
-                // One at a time, and one you have not heard before one you have.
+                // One at a time, and one you have not heard before one you have,
+                // even if it is further off.
                 let old = |i: usize| self.flags.contains(&format!("heard:{}", w.echoes[i].id));
-                if passes(e.area, e.pos) && self.speaking.is_none_or(|s| s.0 != i && old(s.0) && !old(i)) {
+                if passes(e.area, e.pos) && self.speaking.is_none_or(|s| s.0 != i && old(s.0) && !old(i)) && !(old(i) && self.unheard(q.area, q.pos)) {
                     self.speaking = Some((i, 0, 0.0));
                 }
             }
             for (i, n) in w.nodes.iter().enumerate() {
                 if passes(n.area, n.pose.p) {
                     self.swings[i].vel += 0.7;
+                    // A bell that has only swayed looks very like one that has rung.
+                    let bare = n.when.is_empty() || self.flags.contains(n.when);
+                    if !n.sung.is_empty() && bare && !self.flags.contains(n.ring) && q.pos.distance(n.pose.p) < 9.0 {
+                        self.events.push(Event::Say(n.sung));
+                        self.reading = reading(n.sung);
+                    }
                 }
             }
         }
@@ -842,10 +924,12 @@ impl Sim {
             *t += DT;
             *t < SHOWN
         });
+        self.reading = (self.reading - DT).max(0.0);
         if let Some((i, line, wait)) = self.speaking {
             let e = &w.echoes[i];
-            self.speaking = if wait > 0.0 {
-                Some((i, line, wait - DT))
+            // The dead can wait until the living have been read.
+            self.speaking = if wait > 0.0 || self.reading > 0.0 {
+                Some((i, line, (wait - DT).max(0.0)))
             } else if let Some(t) = e.lines.get(line) {
                 self.events.push(Event::Echo { area: e.area, pos: e.pos, text: t });
                 Some((i, line + 1, 1.9 + t.len() as f32 * 0.052))
@@ -899,6 +983,11 @@ impl Sim {
         p.pos += flat * 0.05;
         self.rapt = Some((i, to));
     }
+}
+
+/// How long a line spoken at the foot of the screen stays there.
+pub fn reading(text: &str) -> f32 {
+    2.2 + text.len() as f32 * 0.058
 }
 
 /// Seconds that sung writing stays to be read.

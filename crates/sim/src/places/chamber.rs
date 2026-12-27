@@ -670,6 +670,7 @@ fn cars(w: &mut World) {
             when: "engine",
             deaf: "The horn gives you your own note back, politely. Nothing behind it is awake.",
             within: 3.4,
+            faint: "The horn in the car answers, faintly. It is used to being spoken into.",
         });
     }
 }

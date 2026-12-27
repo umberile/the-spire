@@ -387,7 +387,7 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
     stock(&mut g, 0.52, 0.14);
     g.at(v3(0.0, -0.12, 0.0), |g| bell(g, 0.42, bell::METAL));
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "clearance bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 659.25, ring: "bell-3", when: "slats-open" });
+    w.nodes.push(Node { name: "clearance bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 659.25, ring: "bell-3", when: "slats-open", ..Default::default() });
     let node = w.nodes.len() - 1;
     // Slats over the mouth of it, which answer to a note.
     let n = 6;
@@ -402,7 +402,8 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let z = WELL.z - WELL_R + wide * (k as f32 + 0.5);
         part(w, ID[k], area, Iso::new(v3(WELL.x, TOP + 0.10 + 0.014 * (k % 2) as f32, z), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::X, angle: 1.45 }, Drive::Flag("slats-open"), 1.1, if k == 2 { Noise::Wood } else { Noise::None });
     }
-    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 6.0 });
+    // From up there, and not from the floor: a jump right under them comes to 3.9.
+    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 3.5, faint: "Something shut answers from the ceiling, faintly. It would have to hear you from nearer than this." });
     b.interact(Interact::new("third-bell", "Ring the bell", Verb::Ring { node, note: 659.25 }, at - Vec3::Y * 0.50, 0.90, 3.0).after("slats-open").until("bell-3"));
     b.opening_up("over the lobby", Vec3::NEG_Y, &[v3(-9.2, TOP, -4.4), v3(-7.2, TOP, -5.3)]);
 }

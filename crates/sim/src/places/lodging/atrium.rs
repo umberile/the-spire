@@ -617,7 +617,7 @@ pub fn build() -> World {
     b.interact(Interact::new("guest-ledger", "Read the register", Verb::Read("guest-ledger"), desk.point(v3(-0.35, 1.13, 0.14)), 0.34, 2.6));
     let bell = desk.point(v3(0.62, 1.15, 0.22));
     w.meshes.push(Mesh::default());
-    w.nodes.push(Node { name: "desk bell", area: 0, pose: Iso::new(bell, desk.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 1568.0, ring: "", when: "" });
+    w.nodes.push(Node { name: "desk bell", area: 0, pose: Iso::new(bell, desk.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 1568.0, ring: "", when: "", ..Default::default() });
     b.interact(Interact::new("desk-bell", "Ring for attention", Verb::Ring { node: 0, note: 1568.0 }, bell, 0.14, 2.6));
     // What comes of ringing, once nobody is watching for it.
     let tea = Iso::new(desk.point(v3(0.25, 1.0855, 0.17)), desk.q);
