@@ -190,7 +190,7 @@ fn nave(w: &mut World) -> AreaBuilder {
     };
     b.a.probes = Some((v3(-AX + 0.3, 0.3, -LONG + 0.3), v3(AX - 0.3, 19.6, -0.3), 1.9));
     // The outside of the doors, which only the porter's hall ever sees.
-    b.a.zones.push(Zone { name: "porch", center: v3(0.0, 3.4, 0.55), half: v3(3.0, 4.5, 0.62), yaw: 0.0, sky: 0.0, echo: 1.0, fill: v3(0.026, 0.025, 0.026), soft: 0.1 });
+    b.a.zones.push(Zone { name: "porch", center: v3(0.0, 3.4, 0.55), half: v3(3.0, 4.5, 0.62), yaw: 0.0, sky: 0.0, echo: 1.0, fill: v3(0.026, 0.025, 0.026), soft: 0.1, hush: 0.0 });
     let trim = shade(STONE, 1.04);
     let mid = |k: usize| -BAY * (k as f32 + 0.5);
 

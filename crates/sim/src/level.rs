@@ -179,6 +179,8 @@ pub struct Env {
     pub stars: f32,
     /// Height of a sea of cloud that goes on to the horizon, if there is one.
     pub sea: Option<f32>,
+    /// Height of the sea overhead, if this is the bottom of one.
+    pub under: Option<f32>,
 }
 
 impl Default for Env {
@@ -212,6 +214,7 @@ impl Default for Env {
             motes: 0.3,
             stars: 0.0,
             sea: None,
+            under: None,
         }
     }
 }
@@ -238,6 +241,8 @@ pub struct Zone {
     /// Light of its own, added inside.
     pub fill: Vec3,
     pub soft: f32,
+    /// How completely nothing in it makes a sound, until it has its voice back.
+    pub hush: f32,
 }
 
 impl Zone {
@@ -705,6 +710,87 @@ pub struct Node {
     /// Rings itself this often, in seconds (never, if 0), on this note.
     pub every: f32,
     pub note: f32,
+    /// Set when it is struck, by hand or by force ...
+    pub ring: &'static str,
+    /// ... once this flag is.
+    pub when: &'static str,
+}
+
+/// One of his: goes a round of the streets with a ledger, looks about, and
+/// shows out anybody who is not in it.
+#[derive(Clone, Debug)]
+pub struct Auditor {
+    pub id: &'static str,
+    pub area: usize,
+    /// Where it goes, and how long it stays at each. There and back again,
+    /// unless it is a ring.
+    pub round: Vec<(Vec3, f32)>,
+    pub ring: bool,
+    /// Which way it faces when it has only one place to be.
+    pub face: Vec3,
+    /// It goes no further than this, whoever it is after.
+    pub leash: (Vec3, Vec3),
+    /// How far off it can make somebody out.
+    pub keen: f32,
+    /// Where it looks when it has been let off.
+    pub done: Vec3,
+    /// Everything up to the neck, and the head, which turns at (0, NECK, 0).
+    pub body: usize,
+    pub head: usize,
+}
+
+impl Auditor {
+    pub const NECK: f32 = 2.42;
+}
+
+/// Where something loose belongs: brought near enough, it hangs from the node
+/// and stays there.
+#[derive(Clone, Debug)]
+pub struct Cradle {
+    pub body: usize,
+    pub node: usize,
+    /// Its middle, from the node's pivot.
+    pub at: Vec3,
+    pub near: f32,
+    pub flag: &'static str,
+    pub text: &'static str,
+}
+
+/// A bell that the sea overhead can feel, and the place it feels it.
+#[derive(Clone, Debug)]
+pub struct Toll {
+    pub flag: &'static str,
+    pub over: Vec3,
+}
+
+/// Fish that go round and round the same way, a little apart, and make room.
+#[derive(Clone, Debug)]
+pub struct Shoal {
+    pub area: usize,
+    /// Nose along +x.
+    pub mesh: usize,
+    /// A closed way, smoothed.
+    pub path: Vec<Vec3>,
+    pub pace: f32,
+    pub count: usize,
+    /// How far they string out, and how wide.
+    pub long: f32,
+    pub wide: f32,
+    pub size: f32,
+    pub seed: f32,
+}
+
+/// Living, and going nowhere: breathes, and looks round at whoever comes near.
+#[derive(Clone, Debug)]
+pub struct Person {
+    pub area: usize,
+    pub pose: Iso,
+    pub body: usize,
+    pub head: usize,
+    /// Where the head turns, from the pose.
+    pub neck: Vec3,
+    /// Notices from this close.
+    pub near: f32,
 }
 
 /// A mesh repeated many times and never collided with: grass, papers, birds.

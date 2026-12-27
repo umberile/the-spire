@@ -11,6 +11,7 @@ pub mod player;
 pub mod rng;
 pub mod sdf;
 pub mod sim;
+pub mod watch;
 pub mod words;
 pub mod works;
 pub mod world;

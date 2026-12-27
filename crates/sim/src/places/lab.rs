@@ -51,6 +51,7 @@ pub fn build() -> World {
         motes: 1.0,
         stars: 0.0,
         sea: None,
+        under: None,
     };
     b.a.zones.push(Zone {
         name: "hall",
@@ -61,6 +62,7 @@ pub fn build() -> World {
         echo: 0.6,
         fill: v3(0.012, 0.011, 0.010),
         soft: 0.6,
+        hush: 0.0,
     });
     b.a.zones.push(Zone {
         name: "cell",
@@ -71,6 +73,7 @@ pub fn build() -> World {
         echo: 0.3,
         fill: v3(0.004, 0.004, 0.005),
         soft: 0.4,
+        hush: 0.0,
     });
 
     // Shell. The floor and ceiling run on under and over the walls.

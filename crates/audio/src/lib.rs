@@ -91,13 +91,15 @@ pub struct Scene {
     pub waltz: f32,
     pub waltz_pan: f32,
     pub waltz_dull: f32,
+    /// Nothing is heard at all: 0 to 1.
+    pub hush: f32,
     /// Master volume, 0..1.
     pub volume: f32,
     pub paused: bool,
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, volume: 0.8, paused: false }
+        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, hush: 0.0, volume: 0.8, paused: false }
     }
 }
 
@@ -347,7 +349,7 @@ impl Mixer {
     }
 
     fn play(&mut self, c: Cue, at: At) {
-        if at.gain < 0.002 || self.voices.len() >= 48 {
+        if at.gain < 0.002 || self.voices.len() >= 48 || self.scene.hush > 0.97 {
             return;
         }
         let r = self.bank.find(c);
@@ -400,6 +402,11 @@ impl Mixer {
             n.waltz_pan += (s.waltz_pan - n.waltz_pan) * k * 3.0;
             n.waltz_dull += (s.waltz_dull - n.waltz_dull) * k * 3.0;
             n.volume += (s.volume - n.volume) * dt * 12.0;
+            // It closes over you, and is gone all at once.
+            n.hush += (s.hush - n.hush) * dt * if s.hush < n.hush { 40.0 } else { 5.0 };
+            if n.hush > 0.999 && s.hush >= 1.0 {
+                n.hush = 1.0;
+            }
             self.duck += (if s.paused { 0.12 } else { 1.0 } - self.duck) * dt * 7.0;
             let now = *n;
 
@@ -449,7 +456,7 @@ impl Mixer {
             let wet = 0.10 + 0.75 * now.echo;
             l += a * wet;
             r += b * wet;
-            let g = now.volume * now.volume * self.duck * 1.15;
+            let g = now.volume * now.volume * self.duck * 1.15 * (1.0 - now.hush).powi(2);
             f[0] = soft(l * g);
             f[1] = soft(r * g);
         }

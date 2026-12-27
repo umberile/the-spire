@@ -1127,7 +1127,7 @@ pub fn build() -> World {
     };
     b.a.probes = Some((v3(-HX + 0.3, 0.3, -LONG + 0.3), v3(HX - 0.3, 21.4, -0.3), 2.0));
     // Closed doors have an outside, which only the next room sees.
-    b.a.zones.push(Zone { name: "past the lamp door", center: v3(-HX - 0.75, 1.9, LAMPS_AT), half: v3(0.33, 2.2, 1.4), yaw: 0.0, sky: 0.0, echo: 1.0, fill: v3(0.03, 0.028, 0.024), soft: 0.1 });
+    b.a.zones.push(Zone { name: "past the lamp door", center: v3(-HX - 0.75, 1.9, LAMPS_AT), half: v3(0.33, 2.2, 1.4), yaw: 0.0, sky: 0.0, echo: 1.0, fill: v3(0.03, 0.028, 0.024), soft: 0.1, hush: 0.0 });
     shell(&mut b);
     galleries(&mut b);
     bookcases(&mut b);

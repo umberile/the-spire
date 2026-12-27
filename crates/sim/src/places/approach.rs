@@ -215,6 +215,7 @@ pub fn build() -> World {
         motes: 0.5,
         stars: 0.0,
         sea: None,
+        under: None,
     };
     let mut s = Site { b, land, taken: vec![(0.0, 20.0, 46.0)] };
     {
@@ -929,7 +930,7 @@ fn chapel(s: &mut Site, w: &mut World) {
     g.at(v3(0.0, -0.97, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.06)), |g| ball(g, 10)));
     w.meshes.push(g.mesh);
     let pivot = at.point(bell_at + v3(0.0, 2.43, 0.0));
-    w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 196.0 });
+    w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 196.0, ring: "", when: "" });
     let mouth = pivot - Vec3::Y * 0.65;
     b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
     b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
@@ -954,7 +955,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         (v3(0.0, 3.4, 0.0), v3(hx + 0.4, 3.6, hz + 0.4), 0.62, 0.35, "chapel"),
         (v3(2.55, 1.35, -11.05), v3(1.75, 1.5, 1.95), 0.0, 0.30, "sexton's room"),
     ] {
-        b.a.zones.push(Zone { name, center: at.point(center), half, yaw: FRAC_PI_2, sky, echo, fill: Vec3::splat(0.0035), soft: 0.5 });
+        b.a.zones.push(Zone { name, center: at.point(center), half, yaw: FRAC_PI_2, sky, echo, fill: Vec3::splat(0.0035), soft: 0.5, hush: 0.0 });
     }
 }
 

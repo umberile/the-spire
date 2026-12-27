@@ -26,6 +26,18 @@ pub struct World {
     pub beds: Vec<Bed>,
     pub rounds: Vec<Round>,
     pub tunes: Vec<Tune>,
+    pub auditors: Vec<Auditor>,
+    pub cradles: Vec<Cradle>,
+    pub tolls: Vec<Toll>,
+    pub shoals: Vec<Shoal>,
+    pub people: Vec<Person>,
+    /// Where trespassers are shown back to, what is said, and what is left in
+    /// their hand.
+    pub harbour: Option<(usize, Iso)>,
+    pub courtesies: &'static [&'static str],
+    pub slip: Option<&'static str>,
+    /// The bell that rings itself once a city has its voice back.
+    pub great: Option<usize>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -148,7 +160,20 @@ impl World {
         o.beds.iter_mut().for_each(|x| x.area += a0);
         o.rounds.iter_mut().for_each(|x| x.area += a0);
         o.tunes.iter_mut().for_each(|x| x.area += a0);
+        o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
+        o.people.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
+        o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
+        o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
+        self.great = self.great.or(o.great.map(|n| n + n0));
+        if let Some((a, at)) = o.harbour {
+            (self.harbour, self.courtesies, self.slip) = (Some((a + a0, at)), o.courtesies, o.slip);
+        }
         self.areas.append(&mut o.areas);
+        self.auditors.append(&mut o.auditors);
+        self.people.append(&mut o.people);
+        self.cradles.append(&mut o.cradles);
+        self.tolls.append(&mut o.tolls);
+        self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);
         self.wicks.append(&mut o.wicks);

@@ -94,6 +94,8 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::Tipped => (Cue::Plumb, here(0.9)),
         Event::Lay => (Cue::Sheets, here(0.9)),
         Event::Woke => (Cue::Sheets, here(0.5)),
+        Event::Led => (Cue::Cross, here(0.4)),
+        Event::Noticed { .. } | Event::Coming { .. } | Event::Lulled { .. } => return None,
         Event::Say(_) | Event::Think(_) | Event::Checkpoint | Event::Finished => return None,
     })
 }
@@ -107,7 +109,9 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             (sky, echo) = (z.sky, z.echo);
         }
     }
-    let mut wind = a.env.wind * (0.2 + 0.8 * sky);
+    // At the bottom of a sea there is always something going over.
+    let sea = if a.env.under.is_some() { 0.34 } else { 0.0 };
+    let mut wind = a.env.wind.max(sea) * (0.2 + 0.8 * sky);
     // A windy place is heard through its doorway.
     for d in &a.portals {
         if let Some(b) = sim.world.areas.get(d.to_area) {
@@ -158,7 +162,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             waltz = At { dull: (h.dull + t.wall).min(1.0), ..h };
         }
     }
-    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), volume, paused }
+    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
 }
 
 /// The speakers, if there are any. Without them the game plays on in silence.

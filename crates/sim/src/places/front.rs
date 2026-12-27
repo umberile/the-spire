@@ -245,7 +245,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
         ..Default::default()
     };
     // What daylight finds its way in by the crack.
-    b.a.zones.push(Zone { name: "hall", center: v3(0.0, h * 0.5, (z0 + z1) * 0.5), half: v3(hx + 1.0, h, 9.0), yaw: 0.0, sky: 0.0, echo: 0.85, fill: v3(0.020, 0.021, 0.026), soft: 0.5 });
+    b.a.zones.push(Zone { name: "hall", center: v3(0.0, h * 0.5, (z0 + z1) * 0.5), half: v3(hx + 1.0, h, 9.0), yaw: 0.0, sky: 0.0, echo: 0.85, fill: v3(0.020, 0.021, 0.026), soft: 0.5, hush: 0.0 });
     b.a.probes = Some((v3(-hx + 0.3, 0.25, z1 + 0.3), v3(hx - 0.3, h - 0.5, z0 - 0.3), 1.7));
     b.solid("hall doors", Support::Shell, |g| doors(g, hx + 1.0, h, true, stone));
     b.solid("hall floor", Support::Shell, |g| {

@@ -519,11 +519,11 @@ impl Sim {
         let (o, d) = (p.eye(), p.look());
         let hit = self.cast(p.area, o, d, REACH, true);
         if let Some(h) = hit.filter(|h| h.body != u32::MAX) {
-            if h.body & PART == 0 {
+            if h.body & PART == 0 && !self.hung(h.body as usize) {
                 return (Aim::Body(h.body as usize), hit);
             }
             let k = (h.body & !PART) as usize;
-            if self.world.parts[k].by == Drive::Hand {
+            if h.body & PART != 0 && self.world.parts[k].by == Drive::Hand {
                 return (Aim::Part(k), hit);
             }
         }
@@ -535,7 +535,7 @@ impl Sim {
         for (i, b) in self.bodies.iter().enumerate() {
             let to = b.pos - from;
             let along = to.dot(d2);
-            if b.area == path.area && along > 0.3 && along < end + 0.6 && self.held.is_none_or(|h| h.0 != i) {
+            if b.area == path.area && !self.hung(i) && along > 0.3 && along < end + 0.6 && self.held.is_none_or(|h| h.0 != i) {
                 let off = ((to - d2 * along).length() - self.world.bodies[i].half.min_element()).max(0.0) / along;
                 if off < best.0 {
                     best = (off, Aim::Body(i));
@@ -583,7 +583,7 @@ impl Sim {
                 b.still = 0.0;
             }
             Aim::Part(k) => self.turn_part(k, hit.unwrap().pos, d),
-            Aim::Node(i) => self.swings[i].vel += 3.2,
+            Aim::Node(i) => self.strike(i, 3.2),
             Aim::Rose(_) | Aim::Nothing => {}
         }
         // Small flames do not stand up to it.
