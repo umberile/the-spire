@@ -20,6 +20,9 @@ const DEEP: f32 = 14.0;
 const HIGH: f32 = 9.8;
 /// Along from one door to the other. The library has the same between them.
 const UPPER: f32 = 7.5;
+/// How high the wall beside the stair begins. A jump from the floor clears 1.4 m,
+/// and the three crates in here make a pile of 1.56.
+const GUARD: f32 = 3.3;
 /// Edge of the balcony, inside of the stair, and where it starts.
 const EDGE: f32 = -2.4;
 const SIDE: f32 = 9.9;
@@ -132,14 +135,22 @@ fn shell(b: &mut AreaBuilder) {
             let z = FOOT + run * k as f32;
             g.mat(Mat::Carved, shade(STONE, if k % 2 == 0 { 1.0 } else { 0.94 }));
             g.bevel(v3(SIDE - 0.02, rise * (k + 1) as f32 - 0.06, z - 0.03), v3(X1, rise * (k + 1) as f32, EDGE + 0.02), 0.012);
+            // What the tread lies on, down into the one before.
+            g.boxy(v3(SIDE - 0.02, rise * k as f32 - 0.02, z + 0.01), v3(X1, rise * (k + 1) as f32 - 0.05, EDGE + 0.01));
         }
-        // The wall beside it, with a coping that climbs.
+        // Closed behind, for whoever looks under the balcony.
         g.mat(Mat::Ashlar, shade(STONE, 1.05));
-        let slope = |z: f32| ((z - FOOT) / (EDGE - FOOT)).clamp(0.0, 1.0) * GY + 1.05;
-        g.place(v3(SIDE - 0.15, 0.0, 0.0), Quat::from_rotation_y(-FRAC_PI_2), |g| g.wall_top(FOOT, EDGE - 0.06, 0.0, 0.30, &[], &slope, 24));
+        g.boxy(v3(SIDE - 0.02, -0.02, EDGE - 0.12), v3(X1, GY - 0.29, EDGE + 0.05));
+        // The wall beside it: level as far as anybody could get over it, with
+        // a coping that climbs from there.
+        g.mat(Mat::Ashlar, shade(STONE, 1.05));
+        let end = EDGE - 0.06;
+        let slope = |z: f32| (((z - FOOT) / (EDGE - FOOT)).clamp(0.0, 1.0) * GY + 1.05).max(GUARD);
+        let knee = FOOT + (EDGE - FOOT) * (GUARD - 1.05) / GY;
+        g.place(v3(SIDE - 0.15, 0.0, 0.0), Quat::from_rotation_y(-FRAC_PI_2), |g| g.wall_top(FOOT, end, 0.0, 0.30, &[], &slope, 24));
         g.mat(Mat::Carved, shade(STONE, 1.25));
         let sec = [v2(-0.20, -0.02), v2(0.20, -0.02), v2(0.20, 0.06), v2(0.13, 0.11), v2(-0.13, 0.11), v2(-0.20, 0.06)];
-        g.sweep(&sec, &[v3(SIDE - 0.15, slope(FOOT), FOOT), v3(SIDE - 0.15, slope(EDGE), EDGE - 0.06)], Vec3::Y, false, true);
+        g.sweep(&sec, &[v3(SIDE - 0.15, GUARD, FOOT), v3(SIDE - 0.15, GUARD, knee), v3(SIDE - 0.15, slope(end), end)], Vec3::Y, false, true);
         // The balcony.
         g.mat(Mat::Wood, [0.46, 0.34, 0.25]);
         g.boxy(v3(5.4, GY - 0.08, EDGE), v3(X1, GY, 0.0));
@@ -293,27 +304,91 @@ fn lesson(b: &mut AreaBuilder) {
     b.interact(Interact::new("ring-manus", "Sit in the ring", Verb::Sit("ring-manus"), RING + Vec3::Y * 0.02, 0.62, 3.0));
 }
 
-/// A flask, retort or jar out of thick greenish glass with something in it.
-fn vessel(g: &mut Geo, r: &mut Rng) {
-    let k = r.range(0.7, 1.15);
-    let glass: Tint = [[0.52, 0.70, 0.62], [0.62, 0.70, 0.72], [0.70, 0.62, 0.40]][r.int(3)];
-    g.mat(Mat::Marble, glass);
-    match r.int(4) {
-        0 => g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.085, 0.035), v2(0.090, 0.075), v2(0.060, 0.125), v2(0.022, 0.155), v2(0.020, 0.27), v2(0.030, 0.28), v2(0.0, 0.275)].map(|p| p * k), 18),
-        1 => g.lathe(&[v2(0.0, 0.0), v2(0.085, 0.0), v2(0.090, 0.01), v2(0.026, 0.17), v2(0.024, 0.24), v2(0.034, 0.25), v2(0.0, 0.245)].map(|p| p * k), 18),
-        2 => {
-            g.lathe(&[v2(0.0, 0.0), v2(0.060, 0.0), v2(0.066, 0.01), v2(0.066, 0.17), v2(0.050, 0.195), v2(0.050, 0.21), v2(0.0, 0.21)].map(|p| p * k), 16);
-            g.mat(Mat::Wood, [0.50, 0.38, 0.26]);
-            g.lathe(&[v2(0.0, 0.205), v2(0.044, 0.205), v2(0.048, 0.24), v2(0.0, 0.243)].map(|p| p * k), 12);
-        }
-        _ => {
-            g.lathe(&[v2(0.0, 0.03), v2(0.05, 0.035), v2(0.082, 0.07), v2(0.085, 0.11), v2(0.055, 0.155), v2(0.0, 0.17)].map(|p| p * k), 18);
-            let p = [v3(0.0, 0.15, 0.0), v3(0.05, 0.185, 0.0), v3(0.12, 0.16, 0.0), v3(0.24, 0.06, 0.0)].map(|p| p * k);
-            g.sweep(&ngon(8, 0.018 * k, 0.0), &p, Vec3::Z, false, true);
-            g.mat(Mat::Iron, BLACK);
-            g.lathe(&[v2(0.045, 0.0), v2(0.055, 0.0), v2(0.055, 0.045), v2(0.045, 0.045)].map(|p| p * k), 14);
+/// Something blown: an outline drawn smoothly through a few points, with
+/// `what` in it up to `full`.
+fn blown(g: &mut Geo, keys: &[Vec2], glass: Tint, what: Tint, full: f32) {
+    let at = |i: isize| keys[i.clamp(0, keys.len() as isize - 1) as usize];
+    let mut line = vec![keys[0]];
+    for i in 0..keys.len() as isize - 1 {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        let n = ((c - b).length() / 0.012).ceil().clamp(2.0, 6.0) as usize;
+        for k in 1..=n {
+            let t = k as f32 / n as f32;
+            let p = 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+            line.push(v2(p.x.max(0.0), p.y));
         }
     }
+    let first = g.mesh.verts.len();
+    let top = line.iter().position(|p| p.y > full).unwrap_or(line.len() - 1).max(1);
+    g.mat(Mat::Wax, what);
+    g.lathe(&line[..=top], 20);
+    g.mat(Mat::Wax, glass);
+    g.lathe(&line[top..], 20);
+    for v in &mut g.mesh.verts[first..] {
+        v.mat |= BLOWN;
+    }
+}
+
+/// A flask, retort or jar of thick greenish glass, with something in most.
+fn vessel(g: &mut Geo, r: &mut Rng) {
+    let k = r.range(0.7, 1.15);
+    let glass: Tint = [[0.60, 0.82, 0.72], [0.74, 0.84, 0.86], [0.80, 0.64, 0.36]][r.int(3)];
+    let kind = r.int(4);
+    // The rest of it goes by the size, so that the benches stay as they were laid.
+    let odd = (k * 9973.0) as usize;
+    let what: Tint = [[0.62, 0.20, 0.10], [0.18, 0.36, 0.52], [0.66, 0.50, 0.14], [0.24, 0.42, 0.20], [0.38, 0.17, 0.36], shade(glass, 0.8)][odd % 6];
+    let full = if odd % 7 == 0 { 0.0 } else { 0.05 + 0.02 * (odd % 4) as f32 };
+    let cork = |g: &mut Geo, y: f32, w: f32| {
+        g.mat(Mat::Leather, [0.60, 0.44, 0.28]);
+        g.lathe(&[v2(w * 0.86, y - 0.012), v2(w * 1.10, y + 0.020), v2(w * 1.02, y + 0.024), v2(0.0, y + 0.024)], 12);
+    };
+    let label = |g: &mut Geo, r: f32, y: f32, h: f32| {
+        // Pasted on, and written on twice.
+        let (a, b) = (0.5 + odd as f32, 1.7 + odd as f32);
+        g.mat(Mat::Paper, shade([0.90, 0.84, 0.68], 0.8 + 0.05 * (odd % 4) as f32));
+        g.lathe_arc(&[v2(r + 0.0008, y - h), v2(r + 0.0008, y + h)], 8, a, b);
+        g.mat(Mat::Ash, [0.20, 0.13, 0.10]);
+        for (e, w) in [(0.35f32, 0.10f32), (-0.05, 0.25), (-0.40, 0.45)] {
+            g.lathe_arc(&[v2(r + 0.0013, y + h * (e - 0.06)), v2(r + 0.0013, y + h * (e + 0.06))], 6, a + 0.15, b - 0.15 - w);
+        }
+    };
+    g.with(Affine3A::from_scale(Vec3::splat(k)), |g| match kind {
+        0 => {
+            blown(g, &[v2(0.0, 0.0), v2(0.045, 0.0), v2(0.078, 0.028), v2(0.092, 0.075), v2(0.074, 0.122), v2(0.034, 0.152), v2(0.022, 0.175), v2(0.020, 0.262), v2(0.031, 0.274), v2(0.027, 0.281), v2(0.017, 0.276), v2(0.0, 0.262)], glass, what, full);
+            if odd % 3 == 0 {
+                cork(g, 0.281, 0.021);
+            }
+        }
+        1 => {
+            blown(g, &[v2(0.0, 0.0), v2(0.078, 0.0), v2(0.089, 0.012), v2(0.066, 0.080), v2(0.036, 0.158), v2(0.025, 0.186), v2(0.024, 0.236), v2(0.034, 0.247), v2(0.030, 0.253), v2(0.021, 0.249), v2(0.0, 0.236)], glass, what, full);
+            if odd % 3 == 1 {
+                cork(g, 0.253, 0.025);
+            }
+        }
+        2 => {
+            blown(g, &[v2(0.0, 0.0), v2(0.056, 0.0), v2(0.066, 0.012), v2(0.066, 0.090), v2(0.066, 0.160), v2(0.052, 0.190), v2(0.050, 0.204), v2(0.056, 0.210), v2(0.0, 0.210)], glass, what, 0.02 + full * 1.3);
+            label(g, 0.066, 0.092, 0.034);
+            g.mat(Mat::Panel, [0.62, 0.46, 0.32]);
+            g.lathe(&[v2(0.0, 0.205), v2(0.044, 0.205), v2(0.050, 0.216), v2(0.048, 0.236), v2(0.016, 0.242), v2(0.012, 0.250), v2(0.017, 0.262), v2(0.0, 0.268)], 14);
+        }
+        _ => {
+            blown(g, &[v2(0.0, 0.030), v2(0.045, 0.034), v2(0.078, 0.064), v2(0.086, 0.100), v2(0.066, 0.146), v2(0.032, 0.166), v2(0.0, 0.172)], glass, what, 0.035 + full * 0.6);
+            let keys = [v3(0.0, 0.148, 0.0), v3(0.050, 0.182, 0.0), v3(0.115, 0.166, 0.0), v3(0.180, 0.115, 0.0), v3(0.245, 0.058, 0.0)];
+            let bend = |t: f32| { let i = (t as usize).min(3); let f = t - i as f32; let q = |j: isize| keys[j.clamp(0, 4) as usize]; let i = i as isize; 0.5 * (2.0 * q(i) + (q(i + 1) - q(i - 1)) * f + (2.0 * q(i - 1) - 5.0 * q(i) + 4.0 * q(i + 1) - q(i + 2)) * f * f + (3.0 * q(i) - q(i - 1) - 3.0 * q(i + 1) + q(i + 2)) * f * f * f) };
+            let first = g.mesh.verts.len();
+            g.mat(Mat::Wax, glass);
+            g.loft(13, Vec3::Z, false, true, 10, |i| bend(i as f32 / 3.0), |i, j| Vec2::from_angle(TAU * j as f32 / 10.0) * (0.030 - 0.0017 * i as f32));
+            for v in &mut g.mesh.verts[first..] {
+                v.mat |= BLOWN;
+            }
+            g.mat(Mat::Iron, BLACK);
+            g.lathe(&[v2(0.052, 0.040), v2(0.058, 0.040), v2(0.058, 0.047), v2(0.052, 0.047), v2(0.052, 0.040)], 18);
+            for e in 0..3 {
+                let d = Vec2::from_angle(TAU * e as f32 / 3.0 + 0.5);
+                g.bar(v3(d.x * 0.072, 0.0, d.y * 0.072), v3(d.x * 0.055, 0.043, d.y * 0.055), 0.0035, 0.0035, 6);
+            }
+        }
+    });
 }
 
 /// A beam balance as tall as a child, its pans level.
@@ -519,7 +594,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             let at = facing(p, n);
             g.place(at.p, at.q, |g| lit.push(at.point(stacks::sconce(g))));
         }
-    });
+    })
+    .shadowless = true;
     for (k, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("lab-sconce-{k}"), area: 0, pos: p, body: None, fuel: if k == 1 || k == 3 || k == 6 { Fuel::Lamp } else { Fuel::Candle }, lit: k != 4, shadow: k == 5 || k == 3, mesh: None });
     }

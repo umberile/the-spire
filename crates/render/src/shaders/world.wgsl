@@ -438,6 +438,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
     s.v = -dir;
     s.rough = clamp(rough, 0.08, 1.0);
     s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
+    // Blown glass: hardly anything of its own to light, and very smooth.
+    let blown = (i.mat & 0x2000u) != 0u;
+    if (blown) { s.base = tint * 0.05; s.rough = 0.10; s.metal = 0.0; s.n = normalize(mix(geo_n, n, 0.15)); }
 
     let z = zones_at(i.pos);
     let open = i.color.a;
@@ -458,6 +461,16 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
     ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
     ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
+    if (blown) {
+        // The light of the room comes through it from the far side, bent, and
+        // tinted twice over where one looks along the wall of it.
+        let nv = saturate(dot(s.n, -dir));
+        let bent = normalize(dir - s.n * 0.55 * nv);
+        var past = sky_soft(bent) * z.sky * open * V.ground.w;
+        if (V.probe_o.w > 0.5) { past = towards(round_at(i.pos, -geo_n), bent, 0.95); }
+        ambient += past * tint * mix(tint * 0.30, vec3f(0.75), smoothstep(0.05, 0.70, nv)) * 0.62;
+        ambient += shine * 0.9 * pow(1.0 - nv, 3.0);
+    }
     // Glass is lit from behind.
     if (m == GLASS) { ambient += pow(al.rgb, vec3f(1.2)) * (sky_soft(dir) * 2.6 + V.sun_col.rgb * 0.035 + V.sun_col.rgb * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 24.0) * 0.6) * V.ground.w; }
 
