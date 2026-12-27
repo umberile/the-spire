@@ -488,7 +488,7 @@ Don't come, though.
 
 The sea is overhead. The light comes down through it and wanders about on the walls, and there are fish going round the masts.
 
-A shutter comes loose on the third floor of the nearest house. You watch it swing back, and hit the stone, and stay there.
+A shutter comes loose on the third floor of the nearest house. You watch it swing shut, and hit the stone, and stay there.
 
 It takes you a moment to notice that you did not hear it.
 
@@ -637,7 +637,7 @@ Well.
 
 In, one bell, bronze, from the harbour. Weight as stated. Dropped it on the stairs to see. Nothing.
 
-In, seventeen crates, various. One of them asked for water.
+In, seventeen crates, various. One of them put out a note, asking for water.
 
 In, one carpet. Will not stay down. Have tied it to the floor.
 
@@ -657,7 +657,7 @@ You ask whether you might have a chair.
 
 C.V.
 
-~No chair came. I bring a crate up from the back, the one that hums. J.O."),
+~No chair came. I bring a crate up from the back, the one that is always warm. J.O."),
     d("store-list", "What is up here", Kind::Ledger,
 "In his own hand, very fast, with blots. There are no quantities.
 
