@@ -88,6 +88,60 @@ to solve). Don't build these or offer them again in other clothes.
 
 # New ideas
 
-None yet. What the approved three have in common: one plain rule that can be watched at work
+What the approved three have in common: one plain rule that can be watched at work
 once and then used, a joke at Vael's expense or a picture nobody has seen before, and very
 little to be told in words. New ones are offered here, and nothing is built until it is picked.
+
+## Out of doors
+
+The user asked for these in December: a floor under open sky, to make a player wonder
+whether they are in the tower at all. Four offered, none picked yet. In all of them the
+tower is never mentioned. No wall, no ceiling, and one small thing wrong that nobody points out.
+
+### The Valley, as He Remembers It
+
+**Look.** The lift opens and you are outside, at the bottom, where the game began. The same
+road, camp and chapel on a fine morning, and people round the fire. There is no tower. The
+road that used to lead to it goes over a hill.
+
+**The idea.** He had the valley made from memory. Whatever he remembered wrongly was never
+fastened down, so it can be lifted, turned or walked through. The puzzle is how well you
+remember the real one.
+
+**Vael.** The colossus is still standing, and is a good deal taller. He has left out the graves.
+
+**What changes.** One thing you carry out of here is missing from the real valley when you go back.
+
+### The Allotments
+
+**Look.** Back gardens at the edge of some town: sheds, bean rows, water butts, washing. A
+wireless on a windowsill two plots over. Hedges, and always another plot behind them.
+
+**The idea.** What you bury comes up next door, bigger. A key, a candle, a bell, a chair.
+
+**Vael.** He had a plot. Second prize, eleven years running. The marrow is under lock and key.
+
+**What changes.** Something planted here is found to have come up through a floor lower down.
+
+### The Common
+
+**Look.** A hill at night, long grass, small fires a long way off, and more stars than there ought to be.
+
+**The idea.** The land is a map of the sky, not the other way about. Take hold of a star and
+move it, and the hill, the ford or the standing stone beneath it moves too.
+
+**Vael.** One constellation is him. It has been put in by hand, and it is not straight. The
+people at the fires have their own name for it.
+
+**What changes.** The stars seen from the First Landing are as you left them.
+
+### First Snow
+
+**Look.** A white plain under a white sky, falling snow, a fence, and one line of footprints. They fit your boots.
+
+**The idea.** Things go where feet have been. Tread a path, and water runs along it, a blind
+ox follows it, and a lost lantern comes home by it. Fresh snow slowly takes the path away again.
+
+**Vael.** His prints go a long way round to avoid a snowman.
+
+**What changes.** A line of wet footprints crosses the carpet in the Lodging, from no door to no door.
