@@ -29,6 +29,7 @@ pub struct World {
     pub auditors: Vec<Auditor>,
     pub cradles: Vec<Cradle>,
     pub tolls: Vec<Toll>,
+    pub damp: Vec<Damp>,
     pub shoals: Vec<Shoal>,
     pub people: Vec<Person>,
     /// Where trespassers are shown back to, what is said, and what is left in
@@ -160,7 +161,7 @@ impl World {
         o.beds.iter_mut().for_each(|x| x.area += a0);
         o.rounds.iter_mut().for_each(|x| x.area += a0);
         o.tunes.iter_mut().for_each(|x| x.area += a0);
-        o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
+        o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head, x.dark) = (x.area + a0, x.body + m0, x.head + m0, x.dark + m0));
         o.people.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
@@ -173,6 +174,7 @@ impl World {
         self.people.append(&mut o.people);
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
+        self.damp.append(&mut o.damp);
         self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);

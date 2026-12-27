@@ -737,6 +737,8 @@ pub struct Auditor {
     /// Everything up to the neck, and the head, which turns at (0, NECK, 0).
     pub body: usize,
     pub head: usize,
+    /// The head with nobody's lamp in it.
+    pub dark: usize,
 }
 
 impl Auditor {
@@ -761,6 +763,14 @@ pub struct Cradle {
 pub struct Toll {
     pub flag: &'static str,
     pub over: Vec3,
+}
+
+/// Too wet to burn, until this flag says otherwise.
+#[derive(Clone, Debug)]
+pub struct Damp {
+    pub part: &'static str,
+    pub dry: &'static str,
+    pub text: &'static str,
 }
 
 /// Fish that go round and round the same way, a little apart, and make room.

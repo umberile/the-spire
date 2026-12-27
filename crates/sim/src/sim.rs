@@ -339,6 +339,12 @@ impl Sim {
             if l.distance(on.extend(0.0)) > reach {
                 continue;
             }
+            if let Some(d) = self.world.damp.iter().find(|d| d.part == p.id && !self.flags.contains(d.dry)) {
+                if std::mem::take(&mut self.puzzled) > 4.0 {
+                    self.events.push(Event::Say(d.text));
+                }
+                continue;
+            }
             let m = &mut self.parts[k];
             m.heat += amount;
             if m.heat >= 1.0 {

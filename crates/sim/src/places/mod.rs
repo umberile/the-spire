@@ -3,6 +3,7 @@ pub mod approach;
 pub mod ascent;
 pub mod chamber;
 pub mod cliff;
+pub mod exchange;
 pub mod figures;
 pub mod angel;
 pub mod emblem;
@@ -61,6 +62,7 @@ pub fn by_name(name: &str) -> Option<World> {
         "service" => Some(lodging::service::build()),
         "atrium" => Some(lodging::atrium::build()),
         "chapel" => Some(lodging::chapel::build()),
+        "auditors" => Some(exchange::showing()),
         "porch" => Some(lodging::porch::build()),
         "approach" => Some(tower()),
         _ => None,

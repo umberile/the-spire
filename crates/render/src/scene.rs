@@ -177,7 +177,7 @@ impl<'a> Frame<'a> {
             let at = Iso::new(a.pos + bob, a.iso().q * lean);
             self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None });
             let neck = Iso::new(at.point(Vec3::Y * Auditor::NECK), at.q * Quat::from_rotation_y(a.turn) * Quat::from_rotation_x(a.bow));
-            self.things.push(Thing { area: d.area, iso: neck, mesh: d.head, burn: None });
+            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None });
             let hot = if done { 0.0 } else if matches!(a.mood, spire_sim::watch::Mood::Ledger(_)) { 0.35 } else { 0.62 + 0.75 * a.sure };
             let hot = hot * (1.0 + (wobble(time, 4.0 + k as f32) - 1.0) * 0.5);
             if hot <= 0.0 {
@@ -186,11 +186,11 @@ impl<'a> Frame<'a> {
             let c = Vec3::new(1.0, 0.66, 0.30);
             for x in [-1.0f32, 1.0] {
                 let eye = neck.point(Vec3::new(x * 0.098, 0.355, 0.262));
-                self.fx.push((d.area, eye, Fx::Glow { size: 0.075 + 0.05 * hot, color: c * 0.9 * hot, floor: None }));
+                self.fx.push((d.area, eye, Fx::Glow { size: 0.050 + 0.035 * hot, color: c * 0.16 * hot, floor: None }));
             }
             // What they look at is lit by their looking.
-            let ahead = neck.point(Vec3::new(0.0, 0.30, 0.85));
-            self.lights.push(DynLight { area: d.area, pos: ahead, color: c * 1.9 * hot, steady: c * 0.9, radius: 6.5, shadow: false, shade: false });
+            let ahead = neck.point(Vec3::new(0.0, 0.05, 1.7));
+            self.lights.push(DynLight { area: d.area, pos: ahead, color: c * 1.1 * hot, steady: c * 0.55, radius: 6.5, shadow: false, shade: false });
         }
         for p in &self.world.people {
             let breath = (time * 1.35).sin();

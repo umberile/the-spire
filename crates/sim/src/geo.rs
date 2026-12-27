@@ -89,6 +89,10 @@ pub const FROM_SIDES: u32 = 0x100;
 pub const DULL: u32 = 0x200;
 /// Added to a vertex's material: lets light through, and so throws no shadow.
 pub const CLEAR: u32 = 0x400;
+/// Added to `Glow`: the underside of a sea.
+pub const OVERHEAD: u32 = 0x800;
+/// Added to a vertex's material: part of something that swims, nose along +x.
+pub const SWIM: u32 = 0x1000;
 
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
