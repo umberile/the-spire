@@ -287,7 +287,7 @@ impl<'a> Frame<'a> {
         let world = &*sim.world;
         let up = p.up().lerp(q.up(), t).normalize_or(q.up());
         let feet = p.pos.lerp(q.pos, t);
-        let h = (p.height() + p.ease) * (1.0 - t) + (q.height() + q.ease) * t - 0.14;
+        let h = p.eye_height() * (1.0 - t) + q.eye_height() * t;
         let ((sa, la), (sb, lb)) = (p.behind(), q.behind());
         let rot = sa.slerp(sb, t) * q.look_rot();
         let want = feet + up * h + la.lerp(lb, t) + rot * bob;
