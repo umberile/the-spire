@@ -587,7 +587,10 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
             let mut z = 4.0;
             while z < 170.0 {
                 let wide = r.range(7.0, 13.0);
-                let (h, x) = (r.range(9.0, 19.0), s * r.range(25.0, 31.0));
+                let (h, x) = (r.range(9.0, 19.0), r.range(25.0, 31.0));
+                // Clear of the net loft, and of the wall behind the market.
+                let by = |z0: f32, z1: f32| z < z1 && z + wide > z0;
+                let x = s * x.max(if by(0.0, 16.0) { 26.2 } else if s > 0.0 && by(56.0, 78.5) { 27.3 } else { 0.0 });
                 g.mat(Mat::Rubble, shade([0.40, 0.40, 0.37], r.range(0.7, 1.1)));
                 let (a, c, t) = (wide * 0.5 - 0.2, 5.0f32, h + r.range(2.5, 5.0));
                 g.at(v3(x, BED - 1.0, z + wide * 0.5), |g| {

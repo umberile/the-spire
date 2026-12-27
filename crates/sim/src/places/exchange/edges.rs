@@ -246,7 +246,7 @@ fn net_loft(b: &mut AreaBuilder) {
         g.at(v3(-12.55, y, 6.70), |g| cask(g, 0.30, 0.84, false));
         g.at(v3(-12.05, y, 7.10), |g| basket(g, 0.26, 0.24));
     });
-    growth(b, "loft weed", at, 40, &[(-HALF + 0.2, HALF - 0.3, 3.02, 0.10), (-HALF + 0.3, HALF - 0.3, 5.98, 0.09)], &|x, y| (x > -HALF + 0.15 && x < -0.4 && !(-4.95..=-1.45).contains(&x) && y < 2.9).then_some(0.0));
+    growth(b, "loft weed", at, 40, &[(-HALF + 0.2, HALF - 0.3, 3.02, 0.10), (-HALF + 0.3, 1.9, 5.98, 0.09)], &|x, y| (x > -HALF + 0.15 && x < -0.4 && !(-4.95..=-1.45).contains(&x) && y < 2.9).then_some(0.0));
 }
 
 /// Weed from the ledges, and barnacles as high as the water used to stand.
