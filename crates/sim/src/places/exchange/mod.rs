@@ -10,6 +10,7 @@ pub mod people;
 pub mod store;
 pub mod street;
 pub mod town;
+pub mod voices;
 
 use crate::geo::*;
 use crate::level::*;

@@ -6,6 +6,7 @@
 mod band;
 mod synth;
 
+use std::sync::Arc;
 pub use synth::Bank;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,19 @@ pub enum Cue {
     Plumb,
     /// Bedclothes.
     Sheets,
+    /// People saying things to one another, too far off for words: a man, a
+    /// woman or a child.
+    Talk(Throat),
+    /// A ship's timbers taking the strain.
+    Timber,
+    /// A line slapping at a mast.
+    Rigging,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Throat {
+    Man,
+    Woman,
+    Child,
 }
 
 /// Where a sound comes from, worked out by whoever knows where the ears are.
@@ -91,6 +105,8 @@ pub struct Scene {
     pub waltz: f32,
     pub waltz_pan: f32,
     pub waltz_dull: f32,
+    /// Water against stone and wood, rising and falling: 0..1.
+    pub water: f32,
     /// Nothing is heard at all: 0 to 1.
     pub hush: f32,
     /// Master volume, 0..1.
@@ -99,13 +115,16 @@ pub struct Scene {
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, hush: 0.0, volume: 0.8, paused: false }
+        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, water: 0.0, hush: 0.0, volume: 0.8, paused: false }
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Msg {
     Play(Cue, At),
+    /// A menu's own sound. It is no part of the world, so neither a pause nor
+    /// a silence takes anything off it.
+    Menu(Cue, At),
     Scene(Scene),
 }
 
@@ -119,11 +138,17 @@ struct Voice {
     k: f32,
     z: f32,
     send: f32,
+    menu: bool,
 }
+
+/// Beyond this much hush a sound is not even begun.
+const DEAF: f32 = 0.97;
+/// How loud everything is at full volume.
+const LOUD: f32 = 1.15;
 
 pub struct Mixer {
     rate: f32,
-    bank: Bank,
+    bank: Arc<Bank>,
     voices: Vec<Voice>,
     scene: Scene,
     now: Scene,
@@ -131,10 +156,13 @@ pub struct Mixer {
     wind: [Wind; 2],
     fire: Fire,
     works: Works,
+    water: Water,
     band: band::Band,
     wall: [f32; 2],
     hall: Hall,
     duck: f32,
+    /// A silence has just been lifted, and goes at once.
+    lifted: bool,
     settle_in: f32,
     ring_in: f32,
     last: usize,
@@ -284,6 +312,59 @@ impl Works {
     }
 }
 
+/// The sea at a wall: it gathers itself, comes up, and runs off again, and
+/// what is caught underneath gulps.
+struct Water {
+    /// How far through this wave, how many seconds it takes, and its size.
+    at: f32,
+    secs: f32,
+    size: f32,
+    body: [Svf; 2],
+    wash: [Svf; 2],
+    /// Loudness, turn, pitch and side of each gulp.
+    gulps: [[f32; 4]; 4],
+    rng: Rng,
+}
+impl Water {
+    fn new() -> Water {
+        Water { at: 0.0, secs: 7.0, size: 0.7, body: Default::default(), wash: Default::default(), gulps: [[0.0; 4]; 4], rng: Rng::new(1911) }
+    }
+    /// Left and right.
+    fn next(&mut self, amount: f32, rate: f32) -> (f32, f32) {
+        self.at += 1.0 / (self.secs * rate);
+        if self.at >= 1.0 {
+            // No two alike. Everything hung on the wave is nothing at this moment.
+            self.at -= 1.0;
+            self.secs = self.rng.range(5.2, 9.4);
+            self.size = self.rng.range(0.45, 1.0);
+        }
+        let rise = (std::f32::consts::PI * self.at).sin().powi(2) * self.size;
+        let run = ((self.at - 0.42) / 0.58).max(0.0);
+        let off = (run * 3.2).min(1.0).powi(2) * (1.0 - run).powi(2) * self.size;
+        let mut out = [0.0f32; 2];
+        for (k, o) in out.iter_mut().enumerate() {
+            let n = self.rng.s();
+            let body = self.body[k].run(n, 170.0 + 190.0 * rise, 0.7, rate).0;
+            let wash = self.wash[k].run(n, 700.0 + 1500.0 * (1.0 - run), 0.7, rate).1;
+            *o = body * (0.16 + 0.50 * rise) + wash * 0.22 * off;
+        }
+        for g in &mut self.gulps {
+            if g[0] < 0.001 && self.rng.f() < (0.25 + 1.3 * rise) / rate {
+                *g = [1.0, 0.0, self.rng.range(210.0, 560.0), self.rng.s() * 0.7];
+            }
+            if g[0] >= 0.001 {
+                g[0] *= 1.0 - 24.0 / rate;
+                // A bubble's note goes up as it closes.
+                g[1] = (g[1] + g[2] * (1.0 + 0.8 * (1.0 - g[0])) / rate).fract();
+                let x = (std::f32::consts::TAU * g[1]).sin() * g[0] * (1.0 - g[0]) * 0.20 * (0.4 + 0.6 * self.size);
+                out[0] += x * (1.0 - g[3]);
+                out[1] += x * (1.0 + g[3]);
+            }
+        }
+        (out[0] * amount, out[1] * amount)
+    }
+}
+
 /// Echo: eight delay lines feeding one another.
 struct Hall {
     line: Vec<Vec<f32>>,
@@ -320,10 +401,16 @@ impl Hall {
 
 impl Mixer {
     pub fn new(rate: u32) -> Mixer {
+        Mixer::with(rate, Arc::new(Bank::new(rate as f32)))
+    }
+
+    /// Making the recordings is nearly all of the work, so one set of them,
+    /// made for this rate, does for every device that wants it.
+    pub fn with(rate: u32, bank: Arc<Bank>) -> Mixer {
         let r = rate as f32;
         Mixer {
             rate: r,
-            bank: Bank::new(r),
+            bank,
             voices: Vec::with_capacity(64),
             scene: Scene::default(),
             now: Scene { volume: 0.0, ..Scene::default() },
@@ -331,10 +418,12 @@ impl Mixer {
             wind: [Wind::new(5), Wind::new(91)],
             fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
             works: Works { stone: Default::default(), slip: 0.0, links: Svf::default(), link: 0.0, due: 0.0, ph: [0.0; 5], breath: Svf::default(), rng: Rng::new(303) },
+            water: Water::new(),
             band: band::Band::new(),
             wall: [0.0; 2],
             hall: Hall::new(r),
             duck: 1.0,
+            lifted: false,
             settle_in: 22.0,
             ring_in: 55.0,
             last: usize::MAX,
@@ -343,13 +432,18 @@ impl Mixer {
 
     pub fn send(&mut self, m: Msg) {
         match m {
-            Msg::Scene(s) => self.scene = s,
-            Msg::Play(c, at) => self.play(c, at),
+            Msg::Scene(s) => {
+                self.lifted |= self.scene.hush > DEAF && s.hush == 0.0;
+                self.scene = s;
+            }
+            Msg::Play(c, at) if self.scene.hush <= DEAF => self.play(c, at, false),
+            Msg::Play(..) => {}
+            Msg::Menu(c, at) => self.play(c, at, true),
         }
     }
 
-    fn play(&mut self, c: Cue, at: At) {
-        if at.gain < 0.002 || self.voices.len() >= 48 || self.scene.hush > 0.97 {
+    fn play(&mut self, c: Cue, at: At, menu: bool) {
+        if at.gain < 0.002 || self.voices.len() >= 48 {
             return;
         }
         let r = self.bank.find(c);
@@ -379,15 +473,21 @@ impl Mixer {
             z: 0.0,
             send: match c {
                 Cue::Tick => 0.0,
-                Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank => 1.0,
+                Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank | Cue::Talk(_) | Cue::Timber | Cue::Rigging => 1.0,
                 _ => 0.55 + 0.45 * at.dull,
             },
+            menu,
         });
     }
 
     /// Fill a buffer with left, right, left, right...
     pub fn render(&mut self, out: &mut [f32]) {
         let dt = 1.0 / self.rate;
+        for v in self.voices.iter_mut().filter(|v| v.menu && v.pos == 0.0) {
+            // At the volume just asked for, so that it can be judged by ear.
+            let g = self.scene.volume * self.scene.volume * LOUD;
+            (v.left, v.right) = (v.left * g, v.right * g);
+        }
         for f in out.chunks_exact_mut(2) {
             let (n, s) = (&mut self.now, &self.scene);
             let k = dt * 2.2;
@@ -401,9 +501,12 @@ impl Mixer {
             n.waltz += (s.waltz - n.waltz) * k * 2.0;
             n.waltz_pan += (s.waltz_pan - n.waltz_pan) * k * 3.0;
             n.waltz_dull += (s.waltz_dull - n.waltz_dull) * k * 3.0;
+            n.water += (s.water - n.water) * k;
             n.volume += (s.volume - n.volume) * dt * 12.0;
             // It closes over you, and is gone all at once.
-            n.hush += (s.hush - n.hush) * dt * if s.hush < n.hush { 40.0 } else { 5.0 };
+            // What ends a silence outright must not lose its own beginning to it.
+            self.lifted &= n.hush > 0.001 && s.hush == 0.0;
+            n.hush += (s.hush - n.hush) * dt * if self.lifted { 300.0 } else if s.hush < n.hush { 40.0 } else { 5.0 };
             if n.hush > 0.999 && s.hush >= 1.0 {
                 n.hush = 1.0;
             }
@@ -428,6 +531,12 @@ impl Mixer {
                 r += x;
                 echo += x * 0.45;
             }
+            if now.water > 1e-4 {
+                let (a, b) = self.water.next(now.water, self.rate);
+                l += a;
+                r += b;
+                echo += (a + b) * 0.2;
+            }
             let x = self.band.next(if now.waltz > 1e-4 { now.waltz } else { 0.0 }, self.rate);
             if x != 0.0 {
                 // Walls keep the top of it for themselves.
@@ -440,6 +549,7 @@ impl Mixer {
                 r += y * (1.0 + now.waltz_pan * 0.7);
                 echo += y * 0.6;
             }
+            let mut menu = [0.0f32; 2];
             for v in &mut self.voices {
                 let c = &self.bank.clips[v.clip];
                 let i = v.pos as usize;
@@ -448,6 +558,11 @@ impl Mixer {
                 let b = c.get(i + 1).copied().unwrap_or(0.0);
                 v.z += (a + (b - a) * t - v.z) * v.k;
                 v.pos += v.rate;
+                if v.menu {
+                    menu[0] += v.z * v.left;
+                    menu[1] += v.z * v.right;
+                    continue;
+                }
                 l += v.z * v.left;
                 r += v.z * v.right;
                 echo += v.z * (v.left + v.right) * 0.5 * v.send;
@@ -456,9 +571,9 @@ impl Mixer {
             let wet = 0.10 + 0.75 * now.echo;
             l += a * wet;
             r += b * wet;
-            let g = now.volume * now.volume * self.duck * 1.15 * (1.0 - now.hush).powi(2);
-            f[0] = soft(l * g);
-            f[1] = soft(r * g);
+            let g = now.volume * now.volume * self.duck * LOUD * (1.0 - now.hush).powi(2);
+            f[0] = soft(l * g + menu[0]);
+            f[1] = soft(r * g + menu[1]);
         }
         let bank = &self.bank;
         self.voices.retain(|v| (v.pos as usize) < bank.clips[v.clip].len());
@@ -470,12 +585,12 @@ impl Mixer {
             if self.settle_in < 0.0 {
                 self.settle_in = self.rng.range(28.0, 80.0);
                 let at = At { gain: self.rng.range(0.10, 0.28) + 0.25 * self.scene.echo, pan: self.rng.s() * 0.8, dull: 0.35 };
-                self.play(Cue::Settle, at);
+                self.send(Msg::Play(Cue::Settle, at));
             }
             if self.ring_in < 0.0 {
                 self.ring_in = self.rng.range(70.0, 170.0);
                 let at = At { gain: 0.10, pan: self.rng.s() * 0.6, dull: 0.1 };
-                self.play(Cue::Ring, at);
+                self.send(Msg::Play(Cue::Ring, at));
             }
         }
     }

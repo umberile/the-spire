@@ -52,6 +52,7 @@ pub fn build() -> World {
         stars: 0.0,
         sea: None,
         under: None,
+        swell: 0.0,
     };
     b.a.zones.push(Zone {
         name: "hall",

@@ -181,6 +181,8 @@ pub struct Env {
     pub sea: Option<f32>,
     /// Height of the sea overhead, if this is the bottom of one.
     pub under: Option<f32>,
+    /// Water lapping at the foot of the place, as loud as this: 0 to 1.
+    pub swell: f32,
 }
 
 impl Default for Env {
@@ -215,6 +217,7 @@ impl Default for Env {
             stars: 0.0,
             sea: None,
             under: None,
+            swell: 0.0,
         }
     }
 }

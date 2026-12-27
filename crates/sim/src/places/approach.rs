@@ -216,6 +216,7 @@ pub fn build() -> World {
         stars: 0.0,
         sea: None,
         under: None,
+        swell: 0.0,
     };
     let mut s = Site { b, land, taken: vec![(0.0, 20.0, 46.0)] };
     {

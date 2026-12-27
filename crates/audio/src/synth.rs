@@ -1,6 +1,6 @@
 //! The recordings, except that nothing was recorded.
 
-use crate::{Cue, Rng, Surface, Svf, SURFACES};
+use crate::{Cue, Rng, Surface, Svf, Throat, SURFACES};
 use std::f32::consts::TAU;
 
 pub const BELL_HZ: f32 = 196.0;
@@ -209,6 +209,63 @@ fn ring(rate: f32) -> Vec<f32> {
     m.done(0.30)
 }
 
+/// Half a sentence with the voice left in and the words left out: a buzz in a
+/// throat, through a mouth that keeps changing its mind.
+fn talk(rate: f32, who: Throat, seed: u32) -> Vec<f32> {
+    let (hz, mouth, seeds) = match who {
+        Throat::Man => (108.0, 1.0, 300),
+        Throat::Woman => (196.0, 1.16, 320),
+        Throat::Child => (285.0, 1.34, 340),
+    };
+    let mut m = Make::new(rate, seeds + seed, 3.4);
+    // Where the mouth is for a, e, i, o and u.
+    const VOWELS: [(f32, f32); 5] = [(730.0, 1090.0), (530.0, 1750.0), (310.0, 2150.0), (520.0, 880.0), (350.0, 760.0)];
+    let words = 5 + (m.rng.f() * 7.0) as usize;
+    let ask = m.rng.f() < 0.35;
+    let mut f = [Svf::default(); 4];
+    let (mut ph, mut slow, mut at) = (0.0f32, 0.0f32, 0.04f32);
+    let mut from = VOWELS[(m.rng.f() * 5.0) as usize % 5];
+    let mut tune = 1.1;
+    for k in 0..words {
+        let last = k + 1 == words;
+        let secs = if last { m.rng.range(0.24, 0.36) } else { m.rng.range(0.10, 0.19) };
+        let to = VOWELS[(m.rng.f() * 5.0) as usize % 5];
+        let lean = m.rng.range(0.92, 1.20);
+        let loud = m.rng.range(0.55, 1.0);
+        // It runs downhill to the full stop, unless it is a question.
+        let fall = 1.12 - 0.30 * k as f32 / words as f32;
+        let hiss = m.rng.f() < 0.4;
+        let (a, n) = ((at * rate) as usize, (secs * rate) as usize);
+        for i in 0..n {
+            let Some(o) = m.out.get_mut(a + i) else { break };
+            let t = i as f32 / n as f32;
+            let bend = if last { if ask { 0.9 + 0.5 * t } else { 1.0 - 0.18 * t } } else { 1.0 };
+            // The voice slides from one syllable to the next. Only machines step.
+            tune += (lean * fall * bend - tune) * (14.0 / rate);
+            ph = (ph + hz * tune * (1.0 + 0.012 * (TAU * 5.3 * (at + t * secs)).sin()) / rate).fract();
+            // A throat is no saw: take the edge off it.
+            slow += ((1.0 - 2.0 * ph) - slow) * (TAU * 900.0 / rate).min(1.0);
+            let e = (t * 7.0).min(1.0) * ((1.0 - t) * 4.0).min(1.0) * loud;
+            let w = (t * 2.5).min(1.0);
+            let (p, q) = ((from.0 + (to.0 - from.0) * w) * mouth, (from.1 + (to.1 - from.1) * w) * mouth);
+            let air = m.rng.s();
+            let x = slow + air * 0.05;
+            let mut y = f[0].run(x, p, 5.0, rate).1 + f[1].run(x, q, 7.0, rate).1 * 0.55 + f[2].run(x, 2600.0 * mouth, 7.0, rate).1 * 0.18 + slow * 0.10;
+            if hiss && t < 0.3 {
+                y += f[3].run(air, 3900.0, 1.5, rate).1 * 0.35 * (t / 0.3 * std::f32::consts::PI).sin();
+            }
+            *o += y * e;
+        }
+        from = to;
+        at += secs + if m.rng.f() < 0.16 { m.rng.range(0.10, 0.26) } else { m.rng.range(0.005, 0.045) };
+        if at > 2.9 {
+            break;
+        }
+    }
+    m.out.truncate(((at + 0.06) * rate) as usize);
+    m.done(0.24)
+}
+
 impl Bank {
     pub fn new(rate: f32) -> Bank {
         let mut b = Bank { clips: vec![], index: vec![] };
@@ -398,6 +455,46 @@ impl Bank {
             }
             m.note(0.10, 92.0, 0.20, 0.16);
             m.done(0.20)
+        }));
+        for who in [Throat::Man, Throat::Woman, Throat::Child] {
+            b.add(Cue::Talk(who), (0..if who == Throat::Child { 3 } else { 5 }).map(|i| talk(rate, who, i)));
+        }
+        b.add(Cue::Timber, (0..3).map(|i| {
+            // Oak on oak: it sticks, and slips, and sticks, quicker as she leans.
+            let mut m = Make::new(rate, 360 + i, 2.9);
+            let b = m.rng.range(0.85, 1.15);
+            let long = m.rng.range(1.5, 2.3);
+            let mut t = 0.05;
+            while t < long {
+                let x = t / long;
+                let g = (x * std::f32::consts::PI).sin().powf(1.5) * m.rng.range(0.5, 1.0);
+                for (hz, k, d) in [(196.0, 0.8, 0.05), (415.0, 0.55, 0.035), (930.0, 0.25, 0.02)] {
+                    m.note(t, hz * b * (1.0 + 0.10 * x), k * g, d);
+                }
+                t += m.rng.range(0.8, 1.2) / (16.0 + 26.0 * (x * 2.6).sin().abs());
+            }
+            m.note(long + 0.12, 88.0, 0.9, 0.22);
+            m.noise(long + 0.12, 0.05, 0.8, 0, |t| (0.5 * (1.0 - t).powi(2), 420.0));
+            m.done(0.30)
+        }));
+        b.add(Cue::Rigging, (0..3).map(|i| {
+            // A gust, a wet rope, a long hollow pole: never two slaps alike.
+            let mut m = Make::new(rate, 370 + i, 3.0);
+            let b = m.rng.range(0.9, 1.12);
+            let slaps = 4 + (m.rng.f() * 5.0) as usize;
+            let mut t = 0.03;
+            for k in 0..slaps {
+                let g = m.rng.range(0.35, 1.0) * (1.0 - 0.6 * k as f32 / slaps as f32);
+                for (hz, k, d) in [(372.0, 0.7, 0.10), (811.0, 0.42, 0.07), (1540.0, 0.18, 0.05), (2710.0, 0.06, 0.12)] {
+                    m.note(t, hz * b, k * g, d);
+                }
+                m.noise(t, 0.02, 0.9, 1, move |t| (0.4 * g * (1.0 - t).powi(2), 1700.0));
+                t += m.rng.range(0.13, 0.46);
+                if t > 2.6 {
+                    break;
+                }
+            }
+            m.done(0.26)
         }));
         b.add(Cue::Tick, [{
             let mut m = Make::new(rate, 150, 0.08);

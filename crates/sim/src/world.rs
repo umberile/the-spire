@@ -39,6 +39,8 @@ pub struct World {
     pub slip: Option<&'static str>,
     /// The bell that rings itself once a city has its voice back.
     pub great: Vec<usize>,
+    /// And who is heard now and then after that.
+    pub haunts: Vec<crate::harbour::Haunt>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -164,6 +166,7 @@ impl World {
         o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head, x.dark) = (x.area + a0, x.body + m0, x.head + m0, x.dark + m0));
         o.people.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
+        o.haunts.iter_mut().for_each(|x| x.area += a0);
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
         self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
@@ -175,6 +178,7 @@ impl World {
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
         self.damp.append(&mut o.damp);
+        self.haunts.append(&mut o.haunts);
         self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);

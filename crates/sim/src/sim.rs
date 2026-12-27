@@ -71,6 +71,8 @@ pub enum Event {
     /// Lies down, and is somewhere else on waking.
     Lay,
     Woke,
+    /// Somebody else's business, heard in passing.
+    Stir { area: usize, pos: Vec3, life: crate::harbour::Life },
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -821,6 +823,7 @@ impl Sim {
         self.doze();
         self.see_out();
         self.peal();
+        self.stir();
         self.tolled = self.tolled.map(|t| (t.0, t.1 + DT)).filter(|t| t.1 < 14.0);
         self.go_round();
         self.puzzled += DT;

@@ -427,9 +427,12 @@ impl Sim {
             let s = &mut self.swings[k];
             s.vel += if s.vel < 0.0 { -1.5 } else { 1.5 };
         }
-        let near = w.great.iter().map(|&k| &w.nodes[k]).find(|n| n.area == self.player.area);
-        let pos = near.map_or(self.player.eye() + Vec3::Y * 24.0, |n| n.pose.p);
-        self.events.push(Event::Bell { area: self.player.area, pos, note: w.nodes[w.great[0]].note });
+        // From where it hangs, if that is here or through a doorway. Otherwise from over everything.
+        let me = self.player.area;
+        let nodes = || w.great.iter().map(|&k| &w.nodes[k]);
+        let near = nodes().find(|n| n.area == me).or_else(|| nodes().find(|n| w.areas[me].portals.iter().any(|p| p.to_area == n.area)));
+        let (area, pos) = near.map_or((me, self.player.eye() + Vec3::Y * 24.0), |n| (n.area, n.pose.p));
+        self.events.push(Event::Bell { area, pos, note: w.nodes[w.great[0]].note });
         if let Some(t) = w.tolls.iter().find(|t| t.flag == VOICE) {
             self.tolled = Some((t.over, 0.0));
         }

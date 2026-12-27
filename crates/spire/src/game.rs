@@ -119,6 +119,8 @@ pub struct Game {
     pub stats: Stats,
     /// Screens this computer has, for the settings page.
     pub monitors: Vec<String>,
+    /// Which of them is the main one.
+    pub main: usize,
     /// What the graphics and sound are running on, for the overlay and report.
     pub about: String,
     /// Milliseconds: whole frames lately, and the last frame's parts.
@@ -156,6 +158,7 @@ pub struct Game {
 
 pub const HOME: &str = "approach";
 const LAB: &str = "lab";
+const LEAVE: &str = "Leave";
 
 fn ask(title: &str, text: String, rows: &[(&str, Act)]) -> Page {
     Page::Ask { title: title.into(), text, rows: rows.iter().map(|(a, b)| (a.to_string(), b.clone())).collect() }
@@ -189,6 +192,7 @@ impl Game {
             overlay: false,
             stats: Stats::default(),
             monitors: vec!["Main screen".into()],
+            main: 0,
             about: String::new(),
             frames: VecDeque::new(),
             saved: false,
@@ -465,6 +469,11 @@ impl Game {
         }
     }
 
+    /// The screen to be on: the one chosen, if it is there, or else the main one.
+    pub fn screen(&self) -> usize {
+        self.set.monitor.filter(|n| *n < self.monitors.len()).unwrap_or(self.main)
+    }
+
     pub fn settings(&self) -> Vec<Setting> {
         let s = &self.set;
         let yes = |b: bool| if b { "On" } else { "Off" }.to_string();
@@ -472,7 +481,7 @@ impl Game {
         let l = |name, value| Setting { name, value };
         vec![
             l("Display", match s.display { Display::Windowed => "Window", Display::Borderless => "Borderless", Display::Fullscreen => "Fullscreen" }.into()),
-            l("Screen", self.monitors.get(s.monitor).or(self.monitors.first()).cloned().unwrap_or_default()),
+            l("Screen", self.monitors.get(self.screen()).cloned().unwrap_or_default()),
             l("Wait for the screen (V-sync)", yes(s.vsync)),
             l("Picture quality", ["Low", "Medium", "High"][s.quality.min(2) as usize].into()),
             l("Field of view", format!("{:.0}°", s.fov)),
@@ -493,10 +502,11 @@ impl Game {
             if wrap && n > hi + 1e-4 { lo } else { n.clamp(lo, hi) }
         };
         let was = self.set.clone();
+        let screen = self.screen();
         let s = &mut self.set;
         match i {
             0 => s.display = [Display::Windowed, Display::Borderless, Display::Fullscreen][turn(s.display as usize, 3)],
-            1 => s.monitor = turn(s.monitor.min(self.monitors.len().saturating_sub(1)), self.monitors.len()),
+            1 if self.monitors.len() > 1 => s.monitor = Some(turn(screen, self.monitors.len())),
             2 => s.vsync = !s.vsync,
             3 => s.quality = turn(s.quality as usize, 3) as u8,
             4 => s.fov = slide(s.fov, 5.0, 65.0, 115.0),
@@ -520,11 +530,25 @@ impl Game {
         if s.vsync != was.vsync {
             self.wants.push(Want::Vsync);
         }
+        if s.volume != was.volume {
+            // Something to judge it by, as loud as it would be in the world.
+            self.sounds.extend(self.air());
+            return self.menu_sound(Cue::Put, 1.0);
+        }
         self.tick_sound();
     }
 
     fn tick_sound(&mut self) {
-        self.sounds.push(Msg::Play(Cue::Tick, At::HERE));
+        self.menu_sound(Cue::Tick, 1.0);
+    }
+
+    /// The menus are not in the world, and a pause does not turn them down. Books
+    /// are in it: where nothing makes a sound, neither do they.
+    fn menu_sound(&mut self, c: Cue, gain: f32) {
+        let book = c == Cue::Page || matches!(self.pages.first(), Some(Page::Journal | Page::Reader { .. }));
+        if !(book && self.playing && self.sim.as_ref().is_some_and(|s| s.hush() > 0.5)) {
+            self.sounds.push(Msg::Menu(c, At { gain, ..At::HERE }));
+        }
     }
 
     pub fn act(&mut self, a: Act) {
@@ -560,7 +584,7 @@ impl Game {
             Act::Journal => self.open(Page::Journal),
             Act::Open(doc) => {
                 self.open(Page::Reader { doc, leaf: 0 });
-                self.sounds.push(Msg::Play(Cue::Page, At { gain: 0.8, ..At::HERE }));
+                self.menu_sound(Cue::Page, 0.8);
             }
             Act::Save => {
                 self.save(true);
@@ -582,7 +606,7 @@ impl Game {
                 if self.save(false) {
                     self.wants.push(Want::Quit);
                 } else {
-                    self.open(ask("Leave", "The game could not be saved. If you leave now you will lose what you have done since the last save.".into(), &[("Go back", Act::Back), ("Leave anyway", Act::None)]));
+                    self.open(ask(LEAVE, "The game could not be saved. If you leave now you will lose what you have done since the last save.".into(), &[("Go back", Act::Back), ("Leave anyway", Act::None)]));
                 }
             }
             Act::Back => self.close(),
@@ -595,6 +619,17 @@ impl Game {
         }
     }
 
+    /// The window's own cross, or Alt and F4. It saves and leaves, and says so if it
+    /// cannot save. Whoever asks a second time has read that, or cannot see it.
+    pub fn close_window(&mut self) {
+        if matches!(self.pages.last(), Some(Page::Ask { title, .. }) if title == LEAVE) {
+            self.save(false);
+            self.wants.push(Want::Quit);
+        } else {
+            self.act(Act::Quit);
+        }
+    }
+
     /// Turn over, or close the last leaf.
     fn turn(&mut self, d: i32) {
         let n = self.leaves;
@@ -604,7 +639,7 @@ impl Game {
                 self.close();
             } else if to >= 0 {
                 *leaf = to as usize;
-                self.sounds.push(Msg::Play(Cue::Page, At { gain: 0.7, ..At::HERE }));
+                self.menu_sound(Cue::Page, 0.7);
             }
         }
     }
@@ -837,10 +872,13 @@ impl Game {
             }
         }
         self.toasts.retain_mut(step);
-        if let Some(s) = &self.sim {
-            let paused = self.playing && matches!(self.pages.first(), Some(Page::Pause | Page::End));
-            self.sounds.push(Msg::Scene(sound::scene(s, self.set.volume, paused)));
-        }
+        self.sounds.extend(self.air());
+    }
+
+    /// What the air is doing now.
+    fn air(&self) -> Option<Msg> {
+        let paused = self.playing && matches!(self.pages.first(), Some(Page::Pause | Page::End));
+        self.sim.as_ref().map(|s| Msg::Scene(sound::scene(s, self.set.volume, paused)))
     }
 
     fn tick(&mut self, inp: Input) {
@@ -852,10 +890,11 @@ impl Game {
         if !self.playing {
             return;
         }
-        for e in &events {
-            if let Some((c, at)) = sound::cue(s, e) {
-                self.sounds.push(Msg::Play(c, at));
-            }
+        let cues: Vec<_> = events.iter().filter_map(|e| sound::cue(s, e)).collect();
+        if !cues.is_empty() {
+            // How the place sounds now comes first: what breaks a silence must be heard to.
+            self.sounds.push(Msg::Scene(sound::scene(s, self.set.volume, false)));
+            self.sounds.extend(cues.into_iter().map(|(c, at)| Msg::Play(c, at)));
         }
         let area = s.player.area;
         let title = s.world.areas[area].title;
@@ -987,6 +1026,10 @@ impl Game {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "heard.rs"]
+mod heard;
 
 #[cfg(test)]
 mod tests {

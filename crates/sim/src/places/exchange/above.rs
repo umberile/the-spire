@@ -29,6 +29,7 @@ pub fn build() -> AreaBuilder {
         sun_dir: v3(-0.30, 0.27, 0.91).normalize(),
         sun: v3(1.0, 0.70, 0.40) * 4.6,
         sky: true,
+        swell: 0.8,
         zenith: v3(0.16, 0.30, 0.52),
         horizon: v3(0.72, 0.58, 0.40),
         glow: v3(0.60, 0.34, 0.13),
