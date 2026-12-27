@@ -28,6 +28,8 @@ const PATIENCE: f32 = 1.5;
 const ROUND: f32 = 12.0;
 /// How long they look something up for, once reminded.
 pub const LOOKING_UP: f32 = 7.0;
+/// How long it takes over offering one, however near it was to begin with.
+const OFFER: f32 = 1.0;
 /// Close enough to offer an arm.
 const ARM: f32 = 1.45;
 /// Seconds: the arm is taken, the walk is over, and you are on your own again.
@@ -233,6 +235,9 @@ impl Sim {
                     // Nothing that size sets off all at once.
                     a.wait += DT;
                     pace = COMING * (0.25 + 0.75 * a.wait).min(1.0);
+                    if sees > 0.0 && goal.with_y(0.0).distance(a.pos.with_y(0.0)) < ARM * 0.8 {
+                        pace = 0.0;
+                    }
                     a.mood = if lost > 3.2 || (lost > 0.8 && goal.with_y(0.0).distance(a.pos.with_y(0.0)) < 0.8) { Mood::Back } else { Mood::Coming(lost) };
                     if a.mood == Mood::Back {
                         a.sure = 0.0;
@@ -338,9 +343,10 @@ impl Sim {
                     }
                 }
             }
-            // Close enough.
+            // Close enough; and never in the same breath as making up its mind, or
+            // somebody who met one coming round a corner would have no time to sing.
             let reach = (me - a.pos).with_y(0.0).length();
-            if matches!(a.mood, Mood::Coming(_)) && sees > 0.0 && reach < ARM && (me.y - a.pos.y).abs() < 1.6 && self.player.up().y > 0.9 && self.asleep.is_none() && self.rapt.is_none() {
+            if matches!(a.mood, Mood::Coming(_)) && a.wait > OFFER && sees > 0.0 && reach < ARM && (me.y - a.pos.y).abs() < 1.6 && self.player.up().y > 0.9 && self.asleep.is_none() && self.rapt.is_none() {
                 self.drop_held(Vec3::ZERO);
                 self.led = Some(0.0);
                 a.mood = Mood::Back;
