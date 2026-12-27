@@ -46,13 +46,13 @@ pub fn build() -> World {
         exposure: 1.25,
         shadow_range: 40.0,
         wind: 0.4,
+        water: 0.0,
         echo: 0.6,
         weather: 0.35,
         motes: 1.0,
         stars: 0.0,
         sea: None,
         under: None,
-        swell: 0.0,
     };
     b.a.zones.push(Zone {
         name: "hall",

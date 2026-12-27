@@ -169,6 +169,8 @@ pub struct Env {
     /// How far sun shadows reach.
     pub shadow_range: f32,
     pub wind: f32,
+    /// Water moving against something near by, 0..1.
+    pub water: f32,
     /// Echo of the place: 0 open field, 1 cathedral.
     pub echo: f32,
     /// How much rain, soot and moss the stone has taken.
@@ -181,8 +183,6 @@ pub struct Env {
     pub sea: Option<f32>,
     /// Height of the sea overhead, if this is the bottom of one.
     pub under: Option<f32>,
-    /// Water lapping at the foot of the place, as loud as this: 0 to 1.
-    pub swell: f32,
 }
 
 impl Default for Env {
@@ -211,13 +211,13 @@ impl Default for Env {
             exposure: 1.0,
             shadow_range: 60.0,
             wind: 0.0,
+            water: 0.0,
             echo: 0.2,
             weather: 0.0,
             motes: 0.3,
             stars: 0.0,
             sea: None,
             under: None,
-            swell: 0.0,
         }
     }
 }

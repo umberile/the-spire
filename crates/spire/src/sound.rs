@@ -138,20 +138,17 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     // At the bottom of a sea there is always something going over.
     let sea = if a.env.under.is_some() { 0.34 } else { 0.0 };
     let mut wind = a.env.wind.max(sea) * (0.2 + 0.8 * sky);
-    // A windy place is heard through its doorway.
+    // A windy place is heard through its doorway, and so is a wet one.
+    let mut water = a.env.water;
+    // And there is one overhead, once there is anybody to hear it.
+    if a.env.under.is_some() && sim.flags.contains(VOICE) {
+        water = water.max(0.22 * (0.2 + 0.8 * sky));
+    }
     for d in &a.portals {
         if let Some(b) = sim.world.areas.get(d.to_area) {
             let l = p.eye().distance(d.pose.p + d.pose.dir(Vec3::Y));
             wind = wind.max(b.env.wind * 0.55 / (1.0 + (l / 3.0).powi(2)));
-        }
-    }
-    // The sea at the door, or overhead once there is anybody to hear it.
-    let mut water = a.env.swell.max(if a.env.under.is_some() && sim.flags.contains(VOICE) { 0.22 } else { 0.0 });
-    water *= 0.2 + 0.8 * sky;
-    for d in &a.portals {
-        if let Some(b) = sim.world.areas.get(d.to_area) {
-            let l = p.eye().distance(d.pose.p + d.pose.dir(Vec3::Y));
-            water = water.max(b.env.swell * 0.45 / (1.0 + (l / 3.0).powi(2)));
+            water = water.max(b.env.water * 0.45 / (1.0 + (l / 4.0).powi(2)));
         }
     }
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
@@ -197,7 +194,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             waltz = At { dull: (h.dull + t.wall).min(1.0), ..h };
         }
     }
-    Scene { water, waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
+    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, water, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
 }
 
 /// The recordings, made for one sample rate at a time. Making them takes a good
@@ -480,6 +477,25 @@ mod tests {
         let theirs = other.iter().map(|o| peak(o.0, o.0 + 3)).fold(-99.0, f32::max);
         println!("loudest: own {yours:.1} dB, other {theirs:.1} dB");
         assert!(theirs < yours - 3.0);
+    }
+
+    /// There is weather at the top of the sea, and none of it down in the street.
+    #[test]
+    fn wind_and_water_at_the_top_of_the_sea() {
+        let w = Arc::new(places::by_name("porch").unwrap());
+        let on = |area: &str, at: Vec3, flags: &[&str]| {
+            let mut s = Sim::new(w.clone());
+            s.flags.extend(flags.iter().map(|f| f.to_string()));
+            let a = w.area_named(area).unwrap();
+            stand(&mut s, a, at);
+            (scene(&s, 0.8, false), listen(&mut s, 20.0, Input::default()))
+        };
+        let (deck, top) = on("above-the-exchange", Vec3::new(0.0, 1.5, 0.0), &[]);
+        let (_, street) = on("exchange-porch", Vec3::new(0.0, -1.0, 60.0), &[]);
+        println!("on the deck {top:.0?}, in the street {street:.0?} (average, peak dB)");
+        assert!(deck.wind > 0.3 && deck.water > 0.5 && deck.hush == 0.0);
+        assert!(top.0 > -44.0 && top.0 < -24.0 && top.1 < -3.0, "{top:?}");
+        assert!(street.0 < top.0 - 12.0, "{street:?} against {top:?}");
     }
 
     #[test]

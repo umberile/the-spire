@@ -25,7 +25,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Silence.** `Zone::hush` says how completely nothing in a place is heard, until `VOICE` is set. The simulation still reports every sound; the mixer keeps it back. `Msg::Scene` has to reach the mixer before the sounds of the same tick, or whatever ends a silence is refused by it. The menus send `Msg::Menu`, which neither a silence nor a pause touches.
 
-**A city with its voice back** (`crates/sim/src/harbour.rs`). `World::haunts` are the windows, ships and far-off bells that may be heard. Everybody talks at once for a while after the great bell begins, and then something stirs every nine seconds or so. What and when follows from the hour alone, so there is nothing to save and the same game always sounds the same. `Env::swell` is water at the foot of a place.
+**A city with its voice back** (`crates/sim/src/harbour.rs`). `World::haunts` are the windows, ships and far-off bells that may be heard. Everybody talks at once for a while after the great bell begins, and then something stirs every nine seconds or so. What and when follows from the hour alone, so there is nothing to save and the same game always sounds the same. `Env::water` is the sea at the foot of a place.
 
 **Bells.** A `Node` is something that swings and rings. A `Cradle` takes a loose thing on to its hook when it is held near enough. `World::great` are the ones that ring by themselves at the end.
 

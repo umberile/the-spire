@@ -93,6 +93,8 @@ impl At {
 pub struct Scene {
     /// Wind heard, 0..1.
     pub wind: f32,
+    /// Water at one's feet, 0..1.
+    pub water: f32,
     /// 0 open field, 1 cathedral.
     pub echo: f32,
     pub fire: f32,
@@ -105,8 +107,6 @@ pub struct Scene {
     pub waltz: f32,
     pub waltz_pan: f32,
     pub waltz_dull: f32,
-    /// Water against stone and wood, rising and falling: 0..1.
-    pub water: f32,
     /// Nothing is heard at all: 0 to 1.
     pub hush: f32,
     /// Master volume, 0..1.
@@ -115,7 +115,7 @@ pub struct Scene {
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, water: 0.0, hush: 0.0, volume: 0.8, paused: false }
+        Scene { wind: 0.0, water: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, hush: 0.0, volume: 0.8, paused: false }
     }
 }
 
@@ -154,9 +154,9 @@ pub struct Mixer {
     now: Scene,
     rng: Rng,
     wind: [Wind; 2],
+    water: [Water; 2],
     fire: Fire,
     works: Works,
-    water: Water,
     band: band::Band,
     wall: [f32; 2],
     hall: Hall,
@@ -245,6 +245,48 @@ impl Wind {
     }
 }
 
+/// Open water against a wall and a few posts: a swell that comes up every few
+/// seconds and runs off again, and small slaps underneath it.
+struct Water {
+    body: Svf,
+    foam: Svf,
+    cluck: Svf,
+    /// How far through this swell, how long it takes and how high it comes.
+    at: f32,
+    secs: f32,
+    high: f32,
+    slap: f32,
+    hz: f32,
+    due: f32,
+    rng: Rng,
+}
+impl Water {
+    fn new(seed: u32) -> Water {
+        Water { body: Svf::default(), foam: Svf::default(), cluck: Svf::default(), at: 0.0, secs: 5.0, high: 0.8, slap: 0.0, hz: 500.0, due: 1.0, rng: Rng::new(seed) }
+    }
+    fn next(&mut self, amount: f32, rate: f32) -> f32 {
+        self.at += 1.0 / (self.secs * rate);
+        if self.at >= 1.0 {
+            (self.at, self.secs, self.high) = (0.0, self.rng.range(4.0, 7.0), self.rng.range(0.55, 1.0));
+        }
+        // Up quicker than it goes down.
+        let up = (std::f32::consts::PI * self.at.powf(0.7)).sin().max(0.0).powi(2) * self.high;
+        self.due -= 1.0 / rate;
+        if self.due <= 0.0 {
+            self.due = self.rng.range(0.35, 1.9);
+            self.slap = self.rng.range(0.25, 1.0) * (0.45 + 0.55 * up);
+            self.hz = self.rng.range(330.0, 820.0);
+        }
+        self.slap *= 1.0 - 17.0 / rate;
+        let n = self.rng.s();
+        let body = self.body.run(n, 170.0 + 380.0 * up, 0.7, rate).0;
+        let foam = self.foam.run(n, 1500.0 + 900.0 * up, 0.8, rate).1;
+        // The pitch of a slap goes up as the hollow fills.
+        let cluck = self.cluck.run(n * self.slap, self.hz * (1.6 - 0.6 * self.slap), 5.0, rate).1;
+        (body * (0.16 + 0.62 * up) + foam * 0.075 * up * up + cluck * 0.55) * amount
+    }
+}
+
 /// A fire: a low mutter, and wood giving way.
 struct Fire {
     hum: Svf,
@@ -312,59 +354,6 @@ impl Works {
     }
 }
 
-/// The sea at a wall: it gathers itself, comes up, and runs off again, and
-/// what is caught underneath gulps.
-struct Water {
-    /// How far through this wave, how many seconds it takes, and its size.
-    at: f32,
-    secs: f32,
-    size: f32,
-    body: [Svf; 2],
-    wash: [Svf; 2],
-    /// Loudness, turn, pitch and side of each gulp.
-    gulps: [[f32; 4]; 4],
-    rng: Rng,
-}
-impl Water {
-    fn new() -> Water {
-        Water { at: 0.0, secs: 7.0, size: 0.7, body: Default::default(), wash: Default::default(), gulps: [[0.0; 4]; 4], rng: Rng::new(1911) }
-    }
-    /// Left and right.
-    fn next(&mut self, amount: f32, rate: f32) -> (f32, f32) {
-        self.at += 1.0 / (self.secs * rate);
-        if self.at >= 1.0 {
-            // No two alike. Everything hung on the wave is nothing at this moment.
-            self.at -= 1.0;
-            self.secs = self.rng.range(5.2, 9.4);
-            self.size = self.rng.range(0.45, 1.0);
-        }
-        let rise = (std::f32::consts::PI * self.at).sin().powi(2) * self.size;
-        let run = ((self.at - 0.42) / 0.58).max(0.0);
-        let off = (run * 3.2).min(1.0).powi(2) * (1.0 - run).powi(2) * self.size;
-        let mut out = [0.0f32; 2];
-        for (k, o) in out.iter_mut().enumerate() {
-            let n = self.rng.s();
-            let body = self.body[k].run(n, 170.0 + 190.0 * rise, 0.7, rate).0;
-            let wash = self.wash[k].run(n, 700.0 + 1500.0 * (1.0 - run), 0.7, rate).1;
-            *o = body * (0.16 + 0.50 * rise) + wash * 0.22 * off;
-        }
-        for g in &mut self.gulps {
-            if g[0] < 0.001 && self.rng.f() < (0.25 + 1.3 * rise) / rate {
-                *g = [1.0, 0.0, self.rng.range(210.0, 560.0), self.rng.s() * 0.7];
-            }
-            if g[0] >= 0.001 {
-                g[0] *= 1.0 - 24.0 / rate;
-                // A bubble's note goes up as it closes.
-                g[1] = (g[1] + g[2] * (1.0 + 0.8 * (1.0 - g[0])) / rate).fract();
-                let x = (std::f32::consts::TAU * g[1]).sin() * g[0] * (1.0 - g[0]) * 0.20 * (0.4 + 0.6 * self.size);
-                out[0] += x * (1.0 - g[3]);
-                out[1] += x * (1.0 + g[3]);
-            }
-        }
-        (out[0] * amount, out[1] * amount)
-    }
-}
-
 /// Echo: eight delay lines feeding one another.
 struct Hall {
     line: Vec<Vec<f32>>,
@@ -416,9 +405,9 @@ impl Mixer {
             now: Scene { volume: 0.0, ..Scene::default() },
             rng: Rng::new(77),
             wind: [Wind::new(5), Wind::new(91)],
+            water: [Water::new(17), Water::new(230)],
             fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
             works: Works { stone: Default::default(), slip: 0.0, links: Svf::default(), link: 0.0, due: 0.0, ph: [0.0; 5], breath: Svf::default(), rng: Rng::new(303) },
-            water: Water::new(),
             band: band::Band::new(),
             wall: [0.0; 2],
             hall: Hall::new(r),
@@ -436,13 +425,18 @@ impl Mixer {
                 self.lifted |= self.scene.hush > DEAF && s.hush == 0.0;
                 self.scene = s;
             }
-            Msg::Play(c, at) if self.scene.hush <= DEAF => self.play(c, at, false),
-            Msg::Play(..) => {}
-            Msg::Menu(c, at) => self.play(c, at, true),
+            Msg::Play(c, at) => self.play(c, at),
+            Msg::Menu(c, at) => self.start(c, at, true),
         }
     }
 
-    fn play(&mut self, c: Cue, at: At, menu: bool) {
+    fn play(&mut self, c: Cue, at: At) {
+        if self.scene.hush <= DEAF {
+            self.start(c, at, false);
+        }
+    }
+
+    fn start(&mut self, c: Cue, at: At, menu: bool) {
         if at.gain < 0.002 || self.voices.len() >= 48 {
             return;
         }
@@ -492,6 +486,7 @@ impl Mixer {
             let (n, s) = (&mut self.now, &self.scene);
             let k = dt * 2.2;
             n.wind += (s.wind - n.wind) * k;
+            n.water += (s.water - n.water) * k;
             n.echo += (s.echo - n.echo) * k;
             n.fire += (s.fire - n.fire) * k * 2.0;
             n.fire_pan += (s.fire_pan - n.fire_pan) * k * 3.0;
@@ -501,7 +496,6 @@ impl Mixer {
             n.waltz += (s.waltz - n.waltz) * k * 2.0;
             n.waltz_pan += (s.waltz_pan - n.waltz_pan) * k * 3.0;
             n.waltz_dull += (s.waltz_dull - n.waltz_dull) * k * 3.0;
-            n.water += (s.water - n.water) * k;
             n.volume += (s.volume - n.volume) * dt * 12.0;
             // It closes over you, and is gone all at once.
             // What ends a silence outright must not lose its own beginning to it.
@@ -519,6 +513,11 @@ impl Mixer {
             let m = (l + r) * 0.5;
             (l, r) = (m + (l - m) * 0.7, m + (r - m) * 0.7);
             let mut echo = 0.0;
+            if now.water > 1e-4 {
+                let (a, b) = (self.water[0].next(now.water, self.rate), self.water[1].next(now.water, self.rate));
+                l += a * 0.75 + b * 0.25;
+                r += b * 0.75 + a * 0.25;
+            }
             if now.fire > 1e-4 {
                 let x = self.fire.next(self.rate) * now.fire;
                 l += x * (1.0 - now.fire_pan * 0.6) * 0.8;
@@ -530,12 +529,6 @@ impl Mixer {
                 l += x;
                 r += x;
                 echo += x * 0.45;
-            }
-            if now.water > 1e-4 {
-                let (a, b) = self.water.next(now.water, self.rate);
-                l += a;
-                r += b;
-                echo += (a + b) * 0.2;
             }
             let x = self.band.next(if now.waltz > 1e-4 { now.waltz } else { 0.0 }, self.rate);
             if x != 0.0 {
@@ -585,12 +578,15 @@ impl Mixer {
             if self.settle_in < 0.0 {
                 self.settle_in = self.rng.range(28.0, 80.0);
                 let at = At { gain: self.rng.range(0.10, 0.28) + 0.25 * self.scene.echo, pan: self.rng.s() * 0.8, dull: 0.35 };
-                self.send(Msg::Play(Cue::Settle, at));
+                // It needs a building to do it in.
+                if self.scene.echo > 0.05 {
+                    self.play(Cue::Settle, at);
+                }
             }
             if self.ring_in < 0.0 {
                 self.ring_in = self.rng.range(70.0, 170.0);
                 let at = At { gain: 0.10, pan: self.rng.s() * 0.6, dull: 0.1 };
-                self.send(Msg::Play(Cue::Ring, at));
+                self.play(Cue::Ring, at);
             }
         }
     }

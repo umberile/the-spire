@@ -210,13 +210,13 @@ pub fn build() -> World {
         exposure: 1.45,
         shadow_range: 260.0,
         wind: 0.9,
+        water: 0.0,
         echo: 0.10,
         weather: 0.85,
         motes: 0.5,
         stars: 0.0,
         sea: None,
         under: None,
-        swell: 0.0,
     };
     let mut s = Site { b, land, taken: vec![(0.0, 20.0, 46.0)] };
     {

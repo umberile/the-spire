@@ -124,3 +124,20 @@ fn changing_the_scene_does_not_click() {
     }
     assert!(worst < 0.08, "a jump of {worst:.2} between two samples");
 }
+
+/// It comes and goes, as water does, and never all at once.
+#[test]
+fn water_swells_and_runs_off() {
+    let mut m = Mixer::new(RATE);
+    m.send(Msg::Scene(Scene { water: 1.0, echo: 0.0, volume: 1.0, ..Default::default() }));
+    run(&mut m, 2.0);
+    let x = run(&mut m, 40.0);
+    assert!(x.iter().all(|v| v.is_finite()) && db(peak(&x)) < -3.0, "peaks at {:.0} dB", db(peak(&x)));
+    // Quarter by quarter of a second.
+    let mut by: Vec<f32> = x.chunks(RATE as usize / 2).map(|c| db(rms(c))).collect();
+    by.sort_by(f32::total_cmp);
+    let (low, high) = (by[by.len() / 10], by[by.len() * 9 / 10]);
+    println!("water from {low:.0} to {high:.0} dB, average {:.0}, peak {:.0}", db(rms(&x)), db(peak(&x)));
+    assert!(low < high - 6.0, "a steady hiss");
+    assert!((-42.0..-20.0).contains(&db(rms(&x))), "{:.0} dB", db(rms(&x)));
+}
