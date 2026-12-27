@@ -838,6 +838,18 @@ pub struct Person {
     pub near: f32,
 }
 
+/// Somebody finely made who never stirs, not even to breathe. Kept out of the
+/// place's own pieces so as to be drawn more plainly from further off.
+#[derive(Clone, Debug)]
+pub struct Statue {
+    pub area: usize,
+    pub pose: Iso,
+    pub mesh: usize,
+    /// Throws its shadow, from however far it is seen, so that the shadow
+    /// keeps still too.
+    pub cast: usize,
+}
+
 /// A mesh repeated many times and never collided with: grass, papers, birds.
 #[derive(Clone, Debug)]
 pub struct Scatter {

@@ -273,7 +273,7 @@ const SIDES_AT_ONCE: usize = 4;
 fn lie_of<'a>(things: impl Iterator<Item = &'a Thing>) -> u32 {
     things.filter(|t| t.burn.is_none()).fold(1u32, |h, t| {
         let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
-        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.mesh as i32) << 7) as u32)
+        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.cast.unwrap_or(t.mesh) as i32) << 7) as u32)
     }).max(1)
 }
 
@@ -1417,7 +1417,7 @@ impl Renderer {
                     near = splits[i];
                     let slack = r * 0.10;
                     let aside = |p: Vec3| ((p - c) - env.sun_dir * (p - c).dot(env.sun_dir)).length();
-                    let mut movers = f.things.iter().filter(|t| t.area == v.area && gw.meshes[t.mesh].casts && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius).peekable();
+                    let mut movers = f.things.iter().filter(|t| t.area == v.area && t.cast.is_none() && gw.meshes[t.mesh].casts && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius).peekable();
                     let any = movers.peek().is_some();
                     let things = lie_of(movers);
                     let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.at.distance(c) < k.slack);
@@ -1448,7 +1448,7 @@ impl Renderer {
                     let need = splits[i] * (1.0 + tx * tx + ty * ty).sqrt();
                     let slack = (need * 0.06).max(2.0);
                     // Things close by are in the near slices; things far off are too small to see.
-                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && gw.meshes[t.mesh].casts && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
+                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && t.cast.is_none() && gw.meshes[t.mesh].casts && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
                         let q = (t.iso.p * 40.0).round().as_ivec3();
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
@@ -1908,9 +1908,14 @@ impl Renderer {
                 p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..*n, 0, 0..1);
             }
-            for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
-                let gm = &gw.meshes[*mesh];
-                if ar == area && gm.casts && burn.is_none() && !matches!(part, Part::Still { .. }) && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
+            for (i, Thing { area: ar, iso, mesh, burn, cast }) in f.things.iter().enumerate().take(511) {
+                let gm = &gw.meshes[cast.unwrap_or(*mesh)];
+                let turn = match part {
+                    Part::Whole => true,
+                    Part::Still { .. } => cast.is_some(),
+                    Part::Moving { .. } => cast.is_none(),
+                };
+                if ar == area && gm.casts && burn.is_none() && turn && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                     p.draw_indexed(0..gm.count, 0, i as u32 + 1..i as u32 + 2);
@@ -2151,7 +2156,7 @@ impl Draw<'_> {
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool| {
-            for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
+            for (k, Thing { area: ar, iso, mesh, burn, .. }) in self.f.things.iter().enumerate().take(511) {
                 let gm = &self.gw.meshes[*mesh];
                 if *ar == v.area && burn.is_some() == on_fire && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));

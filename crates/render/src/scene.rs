@@ -53,6 +53,8 @@ pub struct Thing {
     pub mesh: usize,
     /// Burning: where from (in the place's own terms) and how far it has got.
     pub burn: Option<(Vec3, f32)>,
+    /// It never moves, and this is the mesh that throws its shadow.
+    pub cast: Option<usize>,
 }
 
 pub struct Frame<'a> {
@@ -178,6 +180,7 @@ fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
         let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![] };
+        f.things = world.statues.iter().map(|s| Thing { area: s.area, iso: s.pose, mesh: s.mesh, burn: None, cast: Some(s.cast) }).collect();
         f.shoals = world.shoals.iter().map(|s| swim(s, time, if s.area == cam.area { cam.pose.p } else { Vec3::splat(1e6) })).collect();
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
@@ -207,9 +210,9 @@ impl<'a> Frame<'a> {
             let bob = Vec3::Y * (0.022 * (s * 2.0).cos() - 0.022);
             let lean = Quat::from_rotation_z(0.012 * s.sin());
             let at = Iso::new(a.pos + bob, a.iso().q * lean);
-            self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None });
+            self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None, cast: None });
             let neck = Iso::new(at.point(Vec3::Y * Auditor::NECK), at.q * Quat::from_rotation_y(a.turn) * Quat::from_rotation_x(a.bow));
-            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None });
+            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None, cast: None });
             let hot = if done { 0.0 } else if matches!(a.mood, spire_sim::watch::Mood::Ledger(_)) { 0.35 } else { 0.62 + 0.75 * a.sure };
             let hot = hot * (1.0 + (wobble(time, 4.0 + k as f32) - 1.0) * 0.5);
             if hot <= 0.0 {
@@ -227,7 +230,7 @@ impl<'a> Frame<'a> {
         for p in &self.world.people {
             let breath = (time * 1.35).sin();
             let at = Iso::new(p.pose.p, p.pose.q * Quat::from_rotation_x(0.004 * breath));
-            self.things.push(Thing { area: p.area, iso: at, mesh: p.body, burn: None });
+            self.things.push(Thing { area: p.area, iso: at, mesh: p.body, burn: None, cast: None });
             let neck = at.point(p.neck);
             // Looks up from the work when somebody is near, and at them.
             let to = p.pose.inv().dir(sim.player.eye() - neck);
@@ -243,7 +246,7 @@ impl<'a> Frame<'a> {
             yaw += (to.x.atan2(to.z).clamp(-1.05, 1.05) - yaw) * k;
             tip += ((-(to.y) / Vec2::new(to.x, to.z).length().max(0.2)).atan().clamp(-0.35, 0.45) - tip) * k;
             let q = at.q * Quat::from_rotation_y(yaw) * Quat::from_rotation_x(tip);
-            self.things.push(Thing { area: p.area, iso: Iso::new(neck, q), mesh: p.head, burn: None });
+            self.things.push(Thing { area: p.area, iso: Iso::new(neck, q), mesh: p.head, burn: None, cast: None });
         }
     }
 
@@ -365,19 +368,19 @@ impl<'a> Frame<'a> {
         };
         for (i, b) in sim.bodies.iter().enumerate() {
             let iso = mix(i);
-            f.things.push(Thing { area: b.area, iso, mesh: world.bodies[i].mesh, burn: None });
+            f.things.push(Thing { area: b.area, iso, mesh: world.bodies[i].mesh, burn: None, cast: None });
             // Half-way through a doorway, a thing is in both places.
             let r = world.bodies[i].half.length();
             for p in &world.areas[b.area].portals {
                 let l = p.local(iso.p);
                 if p.to_area != usize::MAX && l.z.abs() < r && p.inside(l, 0.0) {
-                    f.things.push(Thing { area: p.to_area, iso: iso.then(&p.xf), mesh: world.bodies[i].mesh, burn: None });
+                    f.things.push(Thing { area: p.to_area, iso: iso.then(&p.xf), mesh: world.bodies[i].mesh, burn: None, cast: None });
                 }
             }
         }
         for (n, (a, b)) in world.nodes.iter().zip(sim.prev_swings.iter().zip(&sim.swings)) {
             let q = n.pose.q * Quat::from_axis_angle(n.axis, a.angle + (b.angle - a.angle) * t);
-            f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None });
+            f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None, cast: None });
         }
         for (area, a) in world.areas.iter().enumerate() {
             for (i, p) in a.portals.iter().enumerate().filter(|(_, p)| !p.door.is_empty()) {
@@ -428,11 +431,11 @@ impl<'a> Frame<'a> {
                     }
                 }
             }
-            f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn });
+            f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn, cast: None });
         }
         for (d, w) in world.wicks.iter().zip(&sim.wicks) {
             if let (Some((mesh, iso)), false) = (d.mesh, w.spent) {
-                f.things.push(Thing { area: d.area, iso, mesh, burn: None });
+                f.things.push(Thing { area: d.area, iso, mesh, burn: None, cast: None });
             }
         }
         for (i, w) in sim.wicks.iter().enumerate() {

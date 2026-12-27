@@ -9,11 +9,12 @@ use super::land::{spread, Land};
 use super::{camp, cliff, emblem, front, nods, props, tower};
 use crate::geo::*;
 use crate::level::*;
+use crate::plainer::{plainer, Plainer};
 use crate::rng::{fbm2, fbm3, mix, noise2, noise3, smooth, Rng};
 use crate::words;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 
 /// Paved ground before the steps, and the terrace above them.
 const PAD: f32 = 6.0;
@@ -141,11 +142,15 @@ impl Site {
     /// A standing thing whose footprint fits in radius `r`, set `sink` into
     /// the lowest ground beneath it.
     fn stand(&mut self, name: &str, u: f32, z: f32, yaw: f32, r: f32, sink: f32, f: impl FnOnce(&mut Geo)) -> Iso {
-        let x = axis(z) + u;
-        let at = Iso::yaw(v3(x, self.land.low(x, z, r) - sink, z), yaw);
+        let at = self.spot(u, z, yaw, r, sink);
         self.b.solid(name, Support::Rests, |g| g.place(at.p, at.q, f));
-        self.taken.push((x, z, r + 0.5));
         at
+    }
+    /// Where such a thing would stand. Nothing else is put there afterwards.
+    fn spot(&mut self, u: f32, z: f32, yaw: f32, r: f32, sink: f32) -> Iso {
+        let x = axis(z) + u;
+        self.taken.push((x, z, r + 0.5));
+        Iso::yaw(v3(x, self.land.low(x, z, r) - sink, z), yaw)
     }
     fn free(&self, x: f32, z: f32, r: f32) -> bool {
         (x - axis(z)).abs() > r + 3.4 && self.taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > q + r)
@@ -1283,7 +1288,74 @@ fn chapel(s: &mut Site, w: &mut World) {
 
 const ALTAR: [(f32, f32); 3] = [(-0.62, 0.20), (0.0, 0.28), (0.62, 0.17)];
 
+/// Something to walk into in place of `m`: an upright block with eight sides
+/// that just holds all of it, up to height `top`. Any finer and somebody could
+/// climb it.
+fn block(m: &Mesh, top: f32) -> Mesh {
+    let way = |k: usize| Vec2::from_angle(k as f32 * PI / 4.0);
+    let (mut wide, mut lo, mut hi) = ([f32::MIN; 8], f32::MAX, f32::MIN);
+    for p in m.verts.iter().map(|v| v.p()).filter(|p| p.y < top) {
+        (lo, hi) = (lo.min(p.y), hi.max(p.y));
+        for (k, w) in wide.iter_mut().enumerate() {
+            *w = w.max(way(k).dot(v2(p.x, p.z)));
+        }
+    }
+    // Where one side meets the next.
+    let at = |k: usize, y: f32| {
+        let (a, b) = (wide[k % 8], wide[(k + 1) % 8]);
+        let p = way(k) * a + way(k).perp() * (b * SQRT_2 - a);
+        v3(p.x, y, p.y)
+    };
+    let mut g = Geo::default();
+    g.mat(Mat::Cloth, [0.3; 3]);
+    for k in 0..8 {
+        g.quad(at(k + 1, lo), at(k, lo), at(k, hi), at(k + 1, hi));
+    }
+    for k in [1, 3, 5] {
+        g.quad(at(0, hi), at(k + 2, hi), at(k + 1, hi), at(k, hi));
+        g.quad(at(0, lo), at(k, lo), at(k + 1, lo), at(k + 2, lo));
+    }
+    g.mesh
+}
+
+/// Puts the people of the camps where they belong. There are a hundred thousand
+/// triangles in some of them: enough to look at from an arm's length, far too
+/// many to walk into, and wasted on anybody across the valley.
+fn everybody(s: &mut Site, w: &mut World, folk: Vec<(&'static str, Iso, Mesh, f32, f32)>) {
+    let made: Vec<_> = std::thread::scope(|t| {
+        let all: Vec<_> = folk
+            .into_iter()
+            .map(|(name, at, m, k, face)| {
+                t.spawn(move || {
+                    let mut g = Geo::default();
+                    g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m));
+                    // The coat has nobody in it, and little to leave out.
+                    let steps = [(0.0125, 10.0), (0.030, 26.0), (0.060, 80.0)];
+                    let from = if g.mesh.idx.len() / 3 < 40_000 { 1 } else { 0 };
+                    let far: Vec<_> = steps[from..].iter().map(|&(cell, from)| (plainer(&g.mesh, cell), from)).collect();
+                    // Low enough to look them in the face over it.
+                    let rough = block(&g.mesh, face * k - 0.12);
+                    (name, at, g.mesh, far, rough)
+                })
+            })
+            .collect();
+        all.into_iter().map(|x| x.join().unwrap()).collect()
+    });
+    for (name, at, own, far, rough) in made {
+        s.b.rough(name, Support::Rests, |g| g.place(at.p, at.q, |g| g.add(&rough)));
+        let mesh = w.meshes.len();
+        w.meshes.push(own);
+        let cast = if far.len() == 3 { mesh + 1 } else { mesh };
+        for (m, from) in far {
+            w.plainer.push(Plainer { mesh, far: w.meshes.len(), from });
+            w.meshes.push(m);
+        }
+        w.statues.push(Statue { area: 0, pose: at, mesh, cast });
+    }
+}
+
 fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
+    let mut folk = vec![];
     // ---- The Kneelers, west of the road, out of the wind.
     let kneeling = [&f.prior, &f.praying, &f.shawled, &f.novice, &f.prostrate, &f.praying, &f.lorn];
     for (i, (u, z)) in [(-9.4f32, 112.0f32), (-11.6, 113.6), (-13.4, 111.4), (-15.6, 113.0), (-17.8, 111.6), (-12.4, 116.6), (-16.6, 116.2)].into_iter().enumerate() {
@@ -1296,7 +1368,8 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
             // Another cloak off the same bolt, washed more often.
             m.verts.iter_mut().for_each(|v| v.color = [scaled(v.color[0], 0.86), scaled(v.color[1], 0.96), v.color[2].saturating_add(v.color[2] / 7), v.color[3]]);
         }
-        let at = s.stand("kneeler", u, z, yaw, 0.35, 0.02, |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m)));
+        let at = s.spot(u, z, yaw, 0.35, 0.02);
+        folk.push(("kneeler", at, m, k, if i == 4 { f32::MAX } else { kneeling[i].face.y }));
         if i == 4 {
             // As long as they are, face down. No grass comes up through anybody.
             for d in [-0.45f32, 0.45] {
@@ -1367,7 +1440,8 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
             m.verts.iter_mut().for_each(|v| v.color = [v.color[0], scaled(v.color[1], 0.88), scaled(v.color[2], 0.80), v.color[3]]);
         }
         // Backs to the tower.
-        let at = s.stand("ashen", u, z, yaw, 0.3, 0.02, |g| g.with(Affine3A::from_scale(Vec3::splat(k)), |g| g.add(&m)));
+        let at = s.spot(u, z, yaw, 0.3, 0.02);
+        folk.push(("ashen", at, m, k, standing[i].face.y));
         let face = at.point(standing[i].face * k);
         match i {
             0 => s.say("marrable", "Listen", face, 0.40, 2.8, words::MARRABLE),
@@ -1378,7 +1452,7 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
     campfire(s, w, "ashen fire", 20.6, 121.4, 43);
     let seat = log_seat(s, 18.3, 122.6, 1.95);
     let on = Iso::new(seat.point(v3(0.0, 0.04, 0.10)), seat.q);
-    s.b.solid("ashen sitter", Support::Rests, |g| g.place(on.p, on.q, |g| g.add(&f.sitter.mesh)));
+    folk.push(("ashen sitter", on, f.sitter.mesh.clone(), 1.0, f.sitter.face.y));
     s.say("sitter", "Listen", on.point(f.sitter.face), 0.42, 2.8, words::SITTER);
     log_seat(s, 22.4, 123.8, -2.3);
     for (i, (u, z, yaw)) in [(27.5f32, 120.0f32, -1.4f32), (27.0, 127.5, -1.7), (20.0, 130.5, 3.0)].into_iter().enumerate() {
@@ -1397,9 +1471,10 @@ fn camps(s: &mut Site, w: &mut World, f: &camp::Folk) {
     });
     s.read("wages", "Read the list", bx.point(v3(0.10, 0.62, 0.02)), 0.24, 2.4, false);
     // A pole with nothing on it but a coat.
-    s.stand("coat pole", 8.6, 121.6, 0.3, 0.2, 0.35, |g| {
-        g.with(Affine3A::from_rotation_z(0.035), |g| g.add(&f.coat));
-    });
+    let mut coat = Geo::default();
+    coat.with(Affine3A::from_rotation_z(0.035), |g| g.add(&f.coat));
+    folk.push(("coat pole", s.spot(8.6, 121.6, 0.3, 0.2, 0.35), coat.mesh, 1.0, f32::MAX));
+    everybody(s, w, folk);
 
     // ---- Things to pick up.
     w.meshes.push(props::chamberstick());

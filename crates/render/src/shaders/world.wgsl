@@ -239,7 +239,9 @@ fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
                 continue;
             }
             let e = min(at, 1.0 - at);
-            let sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z) * clear_of(at, size, z, j);
+            var sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z);
+            // Twenty looks at the last picture, and wasted if this hardly shows.
+            if (sure > 0.02) { sure *= clear_of(at, size, z, j); }
             let lod = clamp(log2(1.0 + rough * rough * hi / max(-p.z, 0.3) * size.y * 0.9), 0.0, 4.0);
             return vec4f(min(textureSampleLevel(last_color, samp_clamp, at, lod).rgb, vec3f(12.0)) * sure, sure);
         }
@@ -281,8 +283,9 @@ fn from_sides(p: vec3f, n: vec3f, m: u32, scale: f32, px: vec3f, py: vec3f) -> T
 
 /// Where the eye really meets a surface with depth to it: follow the view
 /// down through the relief. `v` points to the eye; its z is out of the surface.
-fn delve(uv: vec2f, m: u32, v: vec3f, depth: f32, dx: vec2f, dy: vec2f) -> vec3f {
-    let n = ceil(mix(22.0, 8.0, v.z));
+/// `near` is how much of its full depth it has here: less of it takes fewer steps.
+fn delve(uv: vec2f, m: u32, v: vec3f, depth: f32, near: f32, dx: vec2f, dy: vec2f) -> vec3f {
+    let n = ceil(mix(22.0, 8.0, v.z) * mix(0.35, 1.0, near));
     let step = -v.xy / max(v.z, 0.14) * depth / n;
     var at = uv;
     var level = 1.0;
@@ -334,7 +337,7 @@ fn lay(uv: vec2f, m: u32, l: Lie) -> Laid {
     let near = smoothstep(20.0, 9.0, l.dist);
     if (RELIEF[m] <= 0.004 || near <= 0.0 || !l.known || V.prev_t.w < 0.5) { return Laid(plain(uv, m, l.dx, l.dy), 1.0); }
     let depth = RELIEF[m] / SCALE[m] * near;
-    let at = delve(uv, m, l.eye, depth, l.dx, l.dy);
+    let at = delve(uv, m, l.eye, depth, near, l.dx, l.dy);
     var sunk = 1.0;
     if (V.sun_col.w >= 0.0 && l.dist < 12.0) { sunk = relief_shade(at, m, l.sun, depth, l.dx, l.dy); }
     return Laid(plain(at.xy, m, l.dx, l.dy), sunk);
