@@ -689,6 +689,7 @@ impl Renderer {
                 put(&ta, i as u32, m, n >> m, &l.albedo[(m + skip) as usize]);
                 put(&ts, i as u32, m, n >> m, &l.surface[(m + skip) as usize]);
             }
+            gpu.uploaded(&format!("layer {i}, {n} across"));
         }
         let mean = layers
             .iter()
@@ -710,6 +711,7 @@ impl Renderer {
             texture_binding_view_dimension: None,
         });
         put(&tn, 0, 0, 256, &textures::noise_tile(256));
+        gpu.uploaded("noise");
 
         let (sun_tex, sun_view) = sun_map(&gpu, quality.shadow);
         let dt = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
@@ -1018,6 +1020,7 @@ impl Renderer {
                 gate_sun,
                 lids,
             });
+            self.gpu.uploaded(&format!("area {}: {} verts, {} indices", areas.len() - 1, a.mesh.verts.len(), a.mesh.idx.len()));
         }
         let t = self.gpu.device.create_texture(&TextureDescriptor {
             label: Some("inscriptions"),
@@ -1033,7 +1036,9 @@ impl Renderer {
         for (i, (n, px)) in atlas.shrunk().iter().enumerate() {
             write_r8(&self.gpu.queue, &t, i as u32, *n as u32, px);
         }
+        self.gpu.uploaded(&format!("inscriptions {}", atlas.n));
         let meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
+        self.gpu.uploaded("meshes");
         self.world = Some(GpuWorld { areas, meshes, glyphs: t.create_view(&Default::default()), bytes });
         self.bind = None;
     }

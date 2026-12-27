@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b, c, d, e, f, g, h, i, j]
+        part: [a, b, c, d, e, f]
     steps:
       - uses: actions/checkout@v5
       - name: Rust
@@ -30,13 +30,14 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build
         shell: bash
-        run: cargo build --release --locked -p spire
-      - name: Newer software driver
-        shell: bash
         run: |
-          curl -sSfL --retry 4 -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
-          echo "$DRIVER_SHA256 *driver.zip" | sha256sum -c
-          python -m zipfile -e driver.zip driver
+          cargo build --release --locked -p spire
+          cargo build --release --locked -p spire-render --example copies
       - name: Look
         shell: pwsh
-        run: tools/slow_first.ps1 -Exe target\release\spire.exe
+        timeout-minutes: 12
+        run: |
+          $c = Get-CimInstance Win32_Processor | Select-Object -First 1; Write-Host "CPU: $($c.Name)"
+          target\release\examples\copies.exe
+          $env:SPIRE_MARKS = '1'
+          target\release\spire.exe shots approach pics 922x653 q0 a:0:-7.76,50.18,545.38:335.1:0.0 b:0:-7.76,50.18,545.38:335.1:0.0 2>&1 | ForEach-Object { "$_" }
