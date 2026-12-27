@@ -134,17 +134,6 @@ impl Gpu {
         Err(if why.is_empty() { "No graphics card was found.".into() } else { why.join("\n") })
     }
 
-    /// TEMPORARY: with SPIRE_MARKS set, wait for all uploads so far and say how long they took.
-    pub fn uploaded(&self, what: &str) {
-        if std::env::var_os("SPIRE_MARKS").is_none() {
-            return;
-        }
-        let t = std::time::Instant::now();
-        self.queue.submit([]);
-        self.device.poll(PollType::Wait { submission_index: None, timeout: None }).unwrap();
-        eprintln!("mark {:8.3} s  {what}", t.elapsed().as_secs_f32());
-    }
-
     pub fn buffer(&self, label: &str, usage: BufferUsages, data: &[u8]) -> Buffer {
         let size = (data.len() as u64).max(16).next_multiple_of(4);
         let b = self.device.create_buffer(&BufferDescriptor {

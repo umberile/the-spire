@@ -418,7 +418,10 @@ impl App {
             self.shown = true;
             w.set_visible(true);
             w.focus_window();
-            log::info!("first picture after {:.2} s", self.began.elapsed().as_secs_f32());
+            let began = self.began;
+            log::info!("first picture after {:.2} s", began.elapsed().as_secs_f32());
+            // It is only handed over by then; the card still has the whole world to take in.
+            s.r.gpu.queue.on_submitted_work_done(move || log::info!("the card had drawn it after {:.2} s", began.elapsed().as_secs_f32()));
         }
     }
 }
