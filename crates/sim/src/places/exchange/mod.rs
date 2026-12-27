@@ -5,11 +5,14 @@ pub mod above;
 pub mod bell;
 pub mod clerk;
 pub mod custom;
+pub mod edges;
+pub mod fittings;
 pub mod hall;
 pub mod people;
 pub mod store;
 pub mod street;
 pub mod town;
+pub mod voices;
 
 use crate::geo::*;
 use crate::level::*;

@@ -3,6 +3,7 @@
 use glam::{Quat, Vec2, Vec3};
 use spire_sim::level::*;
 use spire_sim::sim::Sim;
+use spire_sim::watch::Watcher;
 use spire_sim::works::{far_corner, Aim, EARSHOT, SHOWN};
 use spire_sim::world::World;
 
@@ -52,6 +53,8 @@ pub struct Thing {
     pub mesh: usize,
     /// Burning: where from (in the place's own terms) and how far it has got.
     pub burn: Option<(Vec3, f32)>,
+    /// It never moves, and this is the mesh that throws its shadow.
+    pub cast: Option<usize>,
 }
 
 pub struct Frame<'a> {
@@ -87,6 +90,12 @@ pub struct Fish {
     pub fish: Vec<(Iso, f32)>,
     pub lo: Vec3,
     pub hi: Vec3,
+}
+
+/// From 0 to 1 without a corner at either end.
+fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
 }
 
 /// A point on a smooth closed way, `u` in stops from the first.
@@ -132,10 +141,26 @@ fn swim(s: &Shoal, time: f32, near: Vec3) -> Fish {
     out
 }
 
+/// An Auditor `t` of the way from where it stood a tick ago to where it stands now.
+fn midway(was: &Watcher, now: &Watcher, t: f32) -> Watcher {
+    let mut a = now.clone();
+    // Put somewhere else altogether, it does not glide there.
+    if was.pos.distance(now.pos) < 0.5 {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        a.pos = was.pos.lerp(now.pos, t);
+        (a.yaw, a.turn, a.bow, a.gone) = (mix(was.yaw, now.yaw), mix(was.turn, now.turn), mix(was.bow, now.bow), mix(was.gone, now.gone));
+    }
+    a
+}
+
 fn wobble(t: f32, seed: f32) -> f32 {
     let a = (t * 9.1 + seed * 5.3).sin() * 0.5 + (t * 14.7 + seed * 2.1).sin() * 0.3 + (t * 23.3 + seed).sin() * 0.2;
     1.0 + a * 0.10
 }
+
+/// What Vox shows of a thing that answers to each discipline, in their order:
+/// fire, force, sound and weight. The names on the page wear the same colours.
+pub const ANSWERS: [Vec3; 4] = [Vec3::new(1.0, 0.42, 0.10), Vec3::new(0.30, 0.52, 1.0), Vec3::new(0.40, 1.0, 0.62), Vec3::new(0.78, 0.44, 1.0)];
 
 /// Light that eyes take in without narrowing.
 const EASY: f32 = 0.45;
@@ -155,6 +180,7 @@ fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
         let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![] };
+        f.things = world.statues.iter().map(|s| Thing { area: s.area, iso: s.pose, mesh: s.mesh, burn: None, cast: Some(s.cast) }).collect();
         f.shoals = world.shoals.iter().map(|s| swim(s, time, if s.area == cam.area { cam.pose.p } else { Vec3::splat(1e6) })).collect();
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
@@ -166,18 +192,27 @@ impl<'a> Frame<'a> {
         f
     }
 
+    /// Look from here, and draw whoever is far enough off more plainly.
+    pub fn seen_from(&mut self, cam: Camera) {
+        self.cam = cam;
+        for t in &mut self.things {
+            t.mesh = self.world.mesh_from(t.mesh, || self.world.apart((cam.area, cam.pose.p), (t.area, t.iso.p)));
+        }
+    }
+
     /// The Auditors, and the light behind their eyes; and whoever else is about.
-    fn watchmen(&mut self, sim: &Sim, time: f32) {
+    fn watchmen(&mut self, sim: &Sim, time: f32, t: f32) {
         let done = sim.flags.contains(spire_sim::watch::VOICE);
-        for (k, (d, a)) in self.world.auditors.iter().zip(&sim.watchers).enumerate() {
+        let now = sim.prev_watchers.iter().zip(&sim.watchers).map(|(a, b)| midway(a, b, t));
+        for (k, (d, a)) in self.world.auditors.iter().zip(now).enumerate() {
             // They do not so much walk as arrive.
             let s = a.gone * 2.1;
             let bob = Vec3::Y * (0.022 * (s * 2.0).cos() - 0.022);
             let lean = Quat::from_rotation_z(0.012 * s.sin());
             let at = Iso::new(a.pos + bob, a.iso().q * lean);
-            self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None });
+            self.things.push(Thing { area: d.area, iso: at, mesh: d.body, burn: None, cast: None });
             let neck = Iso::new(at.point(Vec3::Y * Auditor::NECK), at.q * Quat::from_rotation_y(a.turn) * Quat::from_rotation_x(a.bow));
-            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None });
+            self.things.push(Thing { area: d.area, iso: neck, mesh: if done { d.dark } else { d.head }, burn: None, cast: None });
             let hot = if done { 0.0 } else if matches!(a.mood, spire_sim::watch::Mood::Ledger(_)) { 0.35 } else { 0.62 + 0.75 * a.sure };
             let hot = hot * (1.0 + (wobble(time, 4.0 + k as f32) - 1.0) * 0.5);
             if hot <= 0.0 {
@@ -195,7 +230,7 @@ impl<'a> Frame<'a> {
         for p in &self.world.people {
             let breath = (time * 1.35).sin();
             let at = Iso::new(p.pose.p, p.pose.q * Quat::from_rotation_x(0.004 * breath));
-            self.things.push(Thing { area: p.area, iso: at, mesh: p.body, burn: None });
+            self.things.push(Thing { area: p.area, iso: at, mesh: p.body, burn: None, cast: None });
             let neck = at.point(p.neck);
             // Looks up from the work when somebody is near, and at them.
             let to = p.pose.inv().dir(sim.player.eye() - neck);
@@ -203,11 +238,15 @@ impl<'a> Frame<'a> {
             // The nearer you are the more it is you being looked at.
             let k = 1.0 - ((far / p.near - 0.7) / 0.3).clamp(0.0, 1.0);
             let k = k * k * (3.0 - 2.0 * k);
+            // Nobody can look behind them. Once you are well round she goes back
+            // to her work, before her head would have to whip across.
+            let round = to.x.atan2(to.z).abs() - 1.9;
+            let k = k * (1.0 - smooth(round));
             let (mut yaw, mut tip) = (0.05 * (time * 0.31).sin(), 0.30 + 0.03 * (time * 0.23).sin());
             yaw += (to.x.atan2(to.z).clamp(-1.05, 1.05) - yaw) * k;
             tip += ((-(to.y) / Vec2::new(to.x, to.z).length().max(0.2)).atan().clamp(-0.35, 0.45) - tip) * k;
             let q = at.q * Quat::from_rotation_y(yaw) * Quat::from_rotation_x(tip);
-            self.things.push(Thing { area: p.area, iso: Iso::new(neck, q), mesh: p.head, burn: None });
+            self.things.push(Thing { area: p.area, iso: Iso::new(neck, q), mesh: p.head, burn: None, cast: None });
         }
     }
 
@@ -287,7 +326,7 @@ impl<'a> Frame<'a> {
         let world = &*sim.world;
         let up = p.up().lerp(q.up(), t).normalize_or(q.up());
         let feet = p.pos.lerp(q.pos, t);
-        let h = (p.height() + p.ease) * (1.0 - t) + (q.height() + q.ease) * t - 0.14;
+        let h = p.eye_height() * (1.0 - t) + q.eye_height() * t;
         let ((sa, la), (sb, lb)) = (p.behind(), q.behind());
         let rot = sa.slerp(sb, t) * q.look_rot();
         let want = feet + up * h + la.lerp(lb, t) + rot * bob;
@@ -303,7 +342,8 @@ impl<'a> Frame<'a> {
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
         f.fade = shut.max(sim.led_away());
-        f.watchmen(sim, time);
+        f.watchmen(sim, time, t);
+        f.seen_from(cam);
         for t in world.tolls.iter().filter(|t| sim.flags.contains(t.flag)) {
             // It goes on feeling them, more faintly.
             f.rings.push((t.over, time.rem_euclid(9.0), 0.45));
@@ -328,19 +368,19 @@ impl<'a> Frame<'a> {
         };
         for (i, b) in sim.bodies.iter().enumerate() {
             let iso = mix(i);
-            f.things.push(Thing { area: b.area, iso, mesh: world.bodies[i].mesh, burn: None });
+            f.things.push(Thing { area: b.area, iso, mesh: world.bodies[i].mesh, burn: None, cast: None });
             // Half-way through a doorway, a thing is in both places.
             let r = world.bodies[i].half.length();
             for p in &world.areas[b.area].portals {
                 let l = p.local(iso.p);
                 if p.to_area != usize::MAX && l.z.abs() < r && p.inside(l, 0.0) {
-                    f.things.push(Thing { area: p.to_area, iso: iso.then(&p.xf), mesh: world.bodies[i].mesh, burn: None });
+                    f.things.push(Thing { area: p.to_area, iso: iso.then(&p.xf), mesh: world.bodies[i].mesh, burn: None, cast: None });
                 }
             }
         }
-        for (n, s) in world.nodes.iter().zip(&sim.swings) {
-            let q = n.pose.q * Quat::from_axis_angle(n.axis, s.angle);
-            f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None });
+        for (n, (a, b)) in world.nodes.iter().zip(sim.prev_swings.iter().zip(&sim.swings)) {
+            let q = n.pose.q * Quat::from_axis_angle(n.axis, a.angle + (b.angle - a.angle) * t);
+            f.things.push(Thing { area: n.area, iso: Iso::new(n.pose.p, q), mesh: n.mesh, burn: None, cast: None });
         }
         for (area, a) in world.areas.iter().enumerate() {
             for (i, p) in a.portals.iter().enumerate().filter(|(_, p)| !p.door.is_empty()) {
@@ -369,6 +409,8 @@ impl<'a> Frame<'a> {
                     // Flames stand along the edge of the hole.
                     let mut heart = Vec3::ZERO;
                     let mut n = 0.0;
+                    // Its light comes up with the fire, and goes with the last of it.
+                    let caught = smooth(m.x * 10.0);
                     for i in 0..26 {
                         let a = i as f32 * 2.399 + (time * 1.7 + i as f32).sin() * 0.05;
                         let q = m.at + Vec2::from_angle(a) * (r + 0.05);
@@ -377,21 +419,23 @@ impl<'a> Frame<'a> {
                             let size = 0.22 + 0.16 * (i as f32 * 1.37).fract();
                             f.fx.push((p.area, at, Fx::Flame { size, big: 1.0, seed: i as f32 * 0.73, bright: 0.9 }));
                             f.fx.push((p.area, at, Fx::Glow { size: size * 4.0, color: Vec3::new(1.0, 0.42, 0.12) * 0.05, floor: None }));
-                            heart += at;
-                            n += 1.0;
+                            // Each counts for less as it runs out of cloth.
+                            let left = ((half - q.abs()).min_element() / 0.25).min(1.0);
+                            heart += at * left;
+                            n += left;
                         }
                     }
                     if n > 0.0 {
-                        let c = Vec3::new(1.0, 0.46, 0.15) * (3.0 + n * 0.45);
+                        let c = Vec3::new(1.0, 0.46, 0.15) * ((n / 3.0).min(1.0) * 3.0 + n * 0.45) * caught;
                         f.lights.push(DynLight { area: p.area, pos: heart / n + iso.dir(Vec3::Z) * 0.45, color: c * wobble(time, 3.1), steady: Vec3::ZERO, radius: 15.0, shadow: false, shade: false });
                     }
                 }
             }
-            f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn });
+            f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn, cast: None });
         }
         for (d, w) in world.wicks.iter().zip(&sim.wicks) {
             if let (Some((mesh, iso)), false) = (d.mesh, w.spent) {
-                f.things.push(Thing { area: d.area, iso, mesh, burn: None });
+                f.things.push(Thing { area: d.area, iso, mesh, burn: None, cast: None });
             }
         }
         for (i, w) in sim.wicks.iter().enumerate() {
@@ -439,10 +483,17 @@ impl<'a> Frame<'a> {
                 }
             }
         }
-        for b in &sim.beams {
-            f.fx.push((b.area, b.a, Fx::Beam { to: b.b, width: 0.16, color: Vec3::new(1.0, 0.80, 0.48) * 0.55 }));
-            f.fx.push((b.area, b.b, Fx::Glow { size: 0.55, color: Vec3::new(1.0, 0.76, 0.42) * 0.30, floor: None }));
-            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 1.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false, shade: false });
+        let same = sim.beams.len() == sim.prev_beams.len();
+        for (i, b) in sim.beams.iter().enumerate() {
+            let mut b = *b;
+            if let Some(was) = sim.prev_beams.get(i).filter(|w| same && w.area == b.area && w.a.distance(b.a) < 0.5) {
+                (b.a, b.b) = (was.a.lerp(b.a, t), was.b.lerp(b.b, t));
+            }
+            // These rooms are dim and eyes wide open in them: more than this is a white bar.
+            f.fx.push((b.area, b.a, Fx::Beam { to: b.b, width: 0.16, color: Vec3::new(1.0, 0.80, 0.48) * 0.17 }));
+            f.fx.push((b.area, b.b, Fx::Glow { size: 0.55, color: Vec3::new(1.0, 0.76, 0.42) * 0.10, floor: None }));
+            // What it adds of its own beside a polished mirror has to be small, or the mirror burns.
+            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 0.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false, shade: false });
         }
         if let Some(l) = &sim.wisp {
             // Between ticks it goes on the way it was going.
@@ -458,7 +509,7 @@ impl<'a> Frame<'a> {
         for (&(area, i), &age) in &sim.shown {
             f.sung.push((area, i, (age * 1.6).min(1.0) * ((SHOWN - age) / 3.0).min(1.0)));
         }
-        let blue = Vec3::new(0.30, 0.52, 1.0);
+        let blue = ANSWERS[1];
         let hold = |i: usize, k: f32, f: &mut Frame| {
             let r = world.bodies[i].half.max_element();
             f.fx.push((sim.bodies[i].area, mix(i).p, Fx::Glow { size: r * 2.2 + 0.12, color: blue * k, floor: None }));
@@ -478,37 +529,58 @@ impl<'a> Frame<'a> {
             let k = (age * 3.0).min(1.0) * ((6.0 - age) / 1.5).min(1.0);
             let me = sim.player.eye();
             let area = sim.player.area;
-            let mut mark = |a: usize, p: Vec3, c: Vec3| {
+            let mut mark = |a: usize, p: Vec3, art: Art, much: f32| {
                 let d = p.distance(me);
                 if a == area && d < 22.0 && age * 16.0 > d {
-                    f.fx.push((a, p, Fx::Glow { size: 0.20 + d * 0.022, color: c * k * 0.5, floor: None }));
+                    let (size, c) = (0.20 + d * 0.022, ANSWERS[art as usize] * k * 0.5 * much);
+                    let mut glow = |size: f32, color: Vec3| f.fx.push((a, p, Fx::Glow { size, color, floor: None }));
+                    // Each has a manner of its own too, for those who cannot tell the colours.
+                    match art {
+                        Art::Ignis => glow(size * (0.85 + 0.15 * wobble(age * 1.6, p.x + p.z)), c * (0.5 + 5.0 * (wobble(age * 1.4, p.x - p.z) - 0.9)).clamp(0.2, 1.4)),
+                        Art::Manus => glow(size, c),
+                        Art::Vox => {
+                            // It swells and sinks, as a note held for a long time does.
+                            let swell = 0.5 + 0.5 * (age * std::f32::consts::TAU / 1.2).sin();
+                            glow(size * (0.65 + 0.65 * swell), c * (1.15 - 0.35 * swell));
+                        }
+                        Art::Gravitas => {
+                            glow(size * 0.7, c);
+                            let up = Vec3::Y * size * 1.5;
+                            f.fx.push((a, p - up, Fx::Beam { to: p + up, width: 0.012 + d * 0.0015, color: c * 1.2 }));
+                        }
+                    }
                 }
             };
             for (i, w) in sim.wicks.iter().enumerate().filter(|w| !w.1.lit && !w.1.spent) {
                 if world.wicks[i].fuel != Fuel::Cord || i % 4 == 0 {
                     let (a, p) = sim.wick_pos(i);
-                    mark(a, p, Vec3::new(1.0, 0.42, 0.10) * (0.7 + 0.3 * w.heat));
+                    mark(a, p, Art::Ignis, 0.7 + 0.3 * w.heat);
                 }
             }
-            for (i, b) in sim.bodies.iter().enumerate() {
-                mark(b.area, mix(i).p, blue);
+            for (i, b) in sim.bodies.iter().enumerate().filter(|b| sim.penned(b.0).is_none()) {
+                mark(b.area, mix(i).p, Art::Manus, 1.0);
+            }
+            // Bells that have still to be rung, just under the lip, where the
+            // bell itself is not in the way.
+            for n in world.nodes.iter().filter(|n| !n.ring.is_empty() && !sim.flags.contains(n.ring) && (n.when.is_empty() || sim.flags.contains(n.when))) {
+                let lip = world.meshes[n.mesh].verts.iter().map(|v| v.p().y).fold(0.0, f32::min);
+                mark(n.area, n.pose.point(Vec3::Y * (lip - 0.06)), Art::Manus, 1.0);
             }
             for (k, p) in world.parts.iter().enumerate() {
                 match p.by {
-                    Drive::Hand => mark(p.area, sim.poses[k].p, blue),
-                    Drive::Heat if !sim.parts[k].lit => mark(p.area, sim.poses[k].p, Vec3::new(1.0, 0.42, 0.10)),
+                    Drive::Hand => mark(p.area, sim.poses[k].p, Art::Manus, 1.0),
+                    Drive::Heat if !sim.parts[k].lit => mark(p.area, sim.poses[k].p, Art::Ignis, 1.0),
                     _ => {}
                 }
             }
-            let green = Vec3::new(0.40, 1.0, 0.62);
-            for q in &world.tuned {
-                mark(q.area, q.pos, green);
+            for q in world.tuned.iter().filter(|q| sim.listens(q)) {
+                mark(q.area, q.pos, Art::Vox, 1.0);
             }
             for q in &world.echoes {
-                mark(q.area, q.pos, green * 0.7);
+                mark(q.area, q.pos, Art::Vox, 0.7);
             }
             for (i, r) in world.roses.iter().enumerate() {
-                mark(r.area, sim.rose(i).point(Vec3::Z * 0.05), Vec3::new(0.78, 0.44, 1.0));
+                mark(r.area, sim.rose(i).point(Vec3::Z * 0.05), Art::Gravitas, 1.0);
             }
         }
         if let Some((area, a, b, age)) = sim.line {
@@ -519,9 +591,10 @@ impl<'a> Frame<'a> {
             f.fx.push((area, b, Fx::Glow { size: 1.5, color: c * 0.35 * k, floor: None }));
         }
         for e in &sim.embers {
-            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false, shade: false });
-            f.fx.push((e.area, e.pos, Fx::Ember { size: 0.05 }));
-            f.fx.push((e.area, e.pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12, floor: None }));
+            let pos = e.pos - e.vel * (1.0 - t) / 60.0;
+            f.lights.push(DynLight { area: e.area, pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false, shade: false });
+            f.fx.push((e.area, pos, Fx::Ember { size: 0.05 }));
+            f.fx.push((e.area, pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12, floor: None }));
         }
         f
     }

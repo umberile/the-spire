@@ -130,7 +130,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         sim.shine();
         let mut f = Frame::of(&sim, 1.0, v.fov.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
         let q = Quat::from_rotation_y(v.yaw.to_radians()) * Quat::from_rotation_x(v.pitch.to_radians()) * Quat::from_rotation_z(v.roll.to_radians());
-        f.cam = Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() };
+        f.seen_from(Camera { area: v.area, pose: Iso::new(v.pos, q), fov: v.fov.to_radians() });
         f.exposure = f.meter();
         // Reflections come from the picture before.
         r.snapshot(w, h, Some(&f));
@@ -283,7 +283,7 @@ mod tests {
                 let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
                 let q = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
                 let pos = Vec3::new(top.x, y, p[2]);
-                f.cam = Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() };
+                f.seen_from(Camera { area: *area, pose: Iso::new(pos, q), fov: 80f32.to_radians() });
                 f.exposure = f.meter();
                 let px = r.snapshot(w, h, Some(&f));
                 let at = |x: u32, y: u32| {
@@ -347,7 +347,7 @@ mod tests {
         let (w, h) = (192, 108);
         let mut shoot = |area: usize, pose: Iso, exposure: Option<f32>| {
             let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
-            f.cam = Camera { area, pose, fov: 80f32.to_radians() };
+            f.seen_from(Camera { area, pose, fov: 80f32.to_radians() });
             f.exposure = exposure.unwrap_or_else(|| f.meter());
             (r.snapshot(w, h, Some(&f)), f.exposure)
         };
@@ -437,7 +437,7 @@ mod tests {
             // Begins with its back to them, and ends face to face.
             let (k, d) = (k.min(1.0), at - to);
             let q = Quat::from_rotation_y((-d.x).atan2(-d.z) + (1.0 - k) * 2.6) * Quat::from_rotation_x((d.y / d.with_y(0.0).length()).atan());
-            f.cam = Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 };
+            f.seen_from(Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 });
             f.exposure = eyes;
             r.snapshot(w, h, Some(&f))
         };
@@ -470,6 +470,92 @@ mod tests {
             let c = sim.world.bodies.iter().position(|b| b.id == "candle").unwrap();
             sim.bodies[c].pos + Quat::from_rotation_y(k + i as f32 * 2.1) * Vec3::new(0.0, 0.1, 0.9)
         });
+    }
+    /// In a street where somebody is always walking and something always swaying,
+    /// what stays put is drawn once, and its shadows are still right.
+    #[test]
+    fn a_busy_street_keeps_its_shadows() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("porch").unwrap());
+        let mut r = match renderer(Quality::level(2)) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        let (w, h) = (480, 270);
+        for (n, at) in [Vec3::new(0.0, -1.75, 40.0), Vec3::new(0.05, -1.75, 60.95)].into_iter().enumerate() {
+            r.set_world(&world);
+            let mut sim = spire_sim::sim::Sim::new(world.clone());
+            for _ in 0..90 {
+                sim.tick(&Default::default());
+            }
+            let look = |sim: &spire_sim::sim::Sim, k: f32, r: &mut Renderer| {
+                let mut f = Frame::of(sim, 1.0, 1.2, Vec3::ZERO, glam::Vec2::ZERO);
+                f.cam = Camera { area: 0, pose: Iso::new(at + Vec3::X * k, Quat::from_rotation_y(std::f32::consts::PI - 0.6 * n as f32)), fov: 1.2 };
+                f.exposure = 2.0;
+                let px = r.snapshot(w, h, Some(&f));
+                (px, r.stats.shadow_tris)
+            };
+            let mut drawn = vec![];
+            for i in 0..26 {
+                sim.tick(&Default::default());
+                drawn.push(look(&sim, i as f32 * 0.03, &mut r).1);
+            }
+            // The first few have everything to do.
+            let mean = drawn[10..].iter().sum::<u64>() / 16;
+            println!("{at}: {:.2}M triangles of shadow a picture, {:.2}M at most", mean as f64 / 1e6, *drawn[10..].iter().max().unwrap() as f64 / 1e6);
+            assert!(mean < 800_000, "{mean} triangles of shadow are drawn for every picture at {at}");
+            let kept = (0..8).map(|_| look(&sim, 1.2, &mut r).0).last().unwrap();
+            r.set_world(&world);
+            let fresh = (0..8).map(|_| look(&sim, 1.2, &mut r).0).last().unwrap();
+            if let Some(d) = std::env::var_os("SPIRE_KEEP") {
+                for (what, px) in [("kept", &kept), ("fresh", &fresh)] {
+                    save_png(&Path::new(&d).join(format!("street{n}-{what}.png")), w, h, px).unwrap();
+                }
+            }
+            let far = kept.chunks_exact(4).zip(fresh.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 30)).count();
+            println!("{far} dots differ from shadows drawn afresh");
+            assert!(far * 2000 < (w * h) as usize, "{far} dots of {} differ from shadows drawn afresh at {at}", w * h);
+        }
+    }
+
+    /// Going through a door between two sunlit places, the side one comes from
+    /// has had its shadows all along. Neither is to be begun again.
+    #[test]
+    fn a_doorway_does_not_begin_the_shadows_again() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("approach").unwrap());
+        let mut r = match renderer(Quality { shadow: 256, mirrors: false, ..Quality::level(1) }) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for p in world.areas.iter().flat_map(|a| &a.portals).filter(|p| !p.door.is_empty()) {
+            sim.put_part(world.part(p.door).unwrap(), 1.0);
+        }
+        sim.shine();
+        let mut n = 0;
+        for (ai, a) in world.areas.iter().enumerate() {
+            for p in a.portals.iter().filter(|p| p.to_area != usize::MAX && p.to_area != ai && a.env.sun != Vec3::ZERO && world.areas[p.to_area].env.sun != Vec3::ZERO) {
+                let mut drawn = vec![];
+                for i in -14..6 {
+                    let z = 0.02 - i as f32 * 0.05;
+                    let here = Iso::new(p.pose.point(Vec3::new(0.0, p.h.min(1.64), z)), p.pose.q);
+                    let mut f = Frame::of(&sim, 1.0, 0.92, Vec3::ZERO, glam::Vec2::ZERO);
+                    let (area, pose) = if z > 0.0 { (ai, here) } else { (p.to_area, Iso::new(p.xf.point(here.p), p.xf.q * here.q)) };
+                    f.cam = Camera { area, pose, fov: 0.92 };
+                    r.snapshot(160, 90, Some(&f));
+                    drawn.push(r.stats.shadow_tris);
+                }
+                let most = *drawn[10..].iter().max().unwrap();
+                println!("{} / {}: {:.2}M at most", a.name, p.name, most as f64 / 1e6);
+                assert!(most < 1_500_000, "{} / {}: {most} triangles of shadow in one picture ({drawn:?})", a.name, p.name);
+                n += 1;
+            }
+        }
+        assert!(n >= 4, "only {n} such doorways");
     }
     #[test]
     fn low_quality_draws_cleanly() {

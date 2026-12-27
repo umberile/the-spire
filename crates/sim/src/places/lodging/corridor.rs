@@ -345,7 +345,7 @@ pub fn build() -> World {
         Interact::on_door(id, prompt, Verb::Listen(lines), &along(k, x, 0.0))
     };
     b.interact(listen("door-716", 4, "Listen at the door", &[
-        "A waltz. There is room in there for forty couples, by the sound of the feet, and the door is an ordinary door.",
+        "A waltz. There is room in there for a hundred couples, by the sound of the feet, and the door is an ordinary door.",
         "You try the handle. The band plays on, and everybody who was dancing stops.",
         "They have begun again. Someone near the door is counting under their breath, and is always one behind.",
     ]));
@@ -368,7 +368,7 @@ pub fn build() -> World {
         "A brass plate and a stopped pipe. There was a lamp here. The paper is brighter round it, where the smoke never got.",
         "You put your hand flat on the paper. There is a draught coming through it, and a smell of starch.",
     ]), spot, 0.30, 2.6).until("papered-door"));
-    w.tuned.push(Tuned { id: "papered-door", area: 0, pos: spot, note: 392.0, flag: "papered-door", toggles: false, when: "", deaf: "", within: 4.2 });
+    w.tuned.push(Tuned { id: "papered-door", area: 0, pos: spot, note: 392.0, flag: "papered-door", toggles: false, when: "", deaf: "", within: 4.2, faint: "Something behind the wallpaper answers, faintly, and waits for you to come nearer.", astride: None });
     w.echoes.push(Echo { id: "staff-door", area: 0, pos: spot, lines: &["\"...and mind you shut it after you.\"", "\"They never see it. They look for a handle.\"", "\"I've had the lamp away from here. If anybody comes looking, that's where they'll look.\""] });
     w.rules.push(Rule { flag: "found:service", when: vec![When::Flag("papered-door")], text: "The wall gives a click like a tongue, and a piece of it comes towards you.", keeps: true });
 
@@ -387,7 +387,7 @@ pub fn build() -> World {
 
     // ---- What is different ----
     w.rounds.push(Round { id: "seventh-floor", area: 0, ends: [(v3(4.0, 1.0, BACK * 0.5), v3(5.5, 3.0, 12.5)), (v3(FAR, 1.0, GAP), v3(1.8, 3.0, 3.6))], flags: &WAYS });
-    w.rules.push(Rule { flag: "round:1", when: vec![When::Flag(WAYS[1])], text: "Two turns to the right, both of them square, and here is your own door again.", keeps: true });
+    w.rules.push(Rule { flag: "round:1", when: vec![When::Flag(WAYS[1])], text: "Two turns, both the same way and both of them square, and here is your own door again.", keeps: true });
     w.rules.push(Rule { flag: "round:2", when: vec![When::Flag(WAYS[3])], text: "The same two turns. You have been counting lamps: ten lit, and a place for one more.", keeps: true });
 
     // The picture opposite your door.

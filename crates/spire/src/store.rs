@@ -17,12 +17,17 @@ pub enum Display {
     Fullscreen,
 }
 
+/// Below this, words over the sea or a bright window cannot be read.
+pub const PALEST: f32 = 0.55;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub display: Display,
-    /// Which screen, counted from 0.
-    pub monitor: usize,
+    /// What F11 goes back to from a window: the kind of full screen last chosen.
+    pub full: Display,
+    /// Which screen, counted from 0. Until one is chosen, the main one.
+    pub monitor: Option<usize>,
     /// 1 is the middle.
     pub mouse: f32,
     pub invert: bool,
@@ -39,7 +44,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { display: Display::Borderless, monitor: 0, mouse: 1.0, invert: false, fov: 90.0, bob: 0.4, volume: 0.8, quality: 2, text: 1.0, plates: 0.75, vsync: true }
+        Settings { display: Display::Borderless, full: Display::Borderless, monitor: None, mouse: 1.0, invert: false, fov: 90.0, bob: 0.4, volume: 0.8, quality: 2, text: 1.0, plates: 0.75, vsync: true }
     }
 }
 
@@ -53,7 +58,10 @@ impl Settings {
         self.bob = fix(self.bob, 0.0, 1.0, d.bob);
         self.volume = fix(self.volume, 0.0, 1.0, d.volume);
         self.text = fix(self.text, 0.8, 1.6, d.text);
-        self.plates = fix(self.plates, 0.3, 1.0, d.plates);
+        self.plates = fix(self.plates, PALEST, 1.0, d.plates);
+        if self.display != Display::Windowed || self.full == Display::Windowed {
+            self.full = if self.display == Display::Windowed { d.full } else { self.display };
+        }
         self.quality = self.quality.min(2);
         self
     }
@@ -76,6 +84,9 @@ pub enum Found<T> {
     /// The file was unreadable and has been moved to the path given. If the
     /// copy from the save before it was readable, here it is.
     Damaged { why: String, moved: Option<PathBuf>, older: Option<T> },
+    /// The file is not there, moved aside earlier perhaps, but the copy from the
+    /// save before it is, and can be read.
+    Older(T),
 }
 
 pub struct Store {
@@ -111,6 +122,12 @@ impl Store {
         Ok(Store { dir })
     }
 
+    /// A name for a file that is to be kept out of the way.
+    fn aside(&self, name: &str, why: &str) -> Option<PathBuf> {
+        let stem = name.trim_end_matches(".json");
+        (0..100).map(|i| self.dir.join(format!("{stem}.{why}-{}.json", now() + i))).find(|p| !p.exists())
+    }
+
     fn write(&self, name: &str, text: &str, keep: bool) -> Result<(), String> {
         let (to, tmp) = (self.dir.join(name), self.dir.join(format!("{name}.new")));
         let go = || -> std::io::Result<()> {
@@ -118,8 +135,15 @@ impl Store {
             f.write_all(text.as_bytes())?;
             f.sync_all()?;
             drop(f);
+            let before = self.dir.join(format!("{name}.before"));
             if keep && to.exists() {
-                let _ = std::fs::copy(&to, self.dir.join(format!("{name}.before")));
+                let _ = std::fs::copy(&to, before);
+            } else if keep && before.exists() {
+                // A new game after a damaged save: the copy is all that is left of
+                // the old one, and the next save but one would write over it.
+                if let Some(p) = self.aside(name, "earlier") {
+                    let _ = std::fs::rename(before, p);
+                }
             }
             std::fs::rename(&tmp, &to)
         };
@@ -132,22 +156,42 @@ impl Store {
             let b = std::fs::read(p).map_err(|e| e.to_string())?;
             parse(std::str::from_utf8(&b).map_err(|_| "it is not text".to_string())?)
         };
+        let put_by = |p: &Path| self.aside(name, "damaged").filter(|to| std::fs::rename(p, to).is_ok());
+        let before = self.dir.join(format!("{name}.before"));
+        // One that cannot be read either is no use to offer, now or next time.
+        let older = || match before.exists().then(|| load(&before)) {
+            Some(Err(why)) => {
+                log::error!("the save before it is damaged too: {why}");
+                Some(Err((why, put_by(&before))))
+            }
+            v => v.map(|v| v.map_err(|why| (why, None))),
+        };
         if !path.exists() {
-            return Found::Nothing;
+            return match older() {
+                Some(Ok(v)) => Found::Older(v),
+                Some(Err((why, moved))) => Found::Damaged { why, moved, older: None },
+                None => Found::Nothing,
+            };
         }
         match load(&path) {
             Ok(v) => Found::Good(v),
             Err(why) => {
-                let stem = name.trim_end_matches(".json");
-                let aside = (0..100).map(|i| self.dir.join(format!("{stem}.damaged-{}.json", now() + i))).find(|p| !p.exists());
-                let moved = aside.filter(|p| std::fs::rename(&path, p).is_ok());
-                Found::Damaged { why, moved, older: load(&self.dir.join(format!("{name}.before"))).ok() }
+                let moved = put_by(&path);
+                Found::Damaged { why, moved, older: older().and_then(|v| v.ok()) }
             }
         }
     }
 
     pub fn settings(&self) -> Found<Settings> {
-        self.read("settings.json", |s| from_json::<Settings>(s).map(Settings::tidy))
+        self.read("settings.json", |s| {
+            let mut set = from_json::<Settings>(s)?;
+            // Before there was a main screen to start on, the first in the list was
+            // written down without anybody having chosen it. Those files have no `full`.
+            if set.monitor == Some(0) && !s.contains("\"full\"") {
+                set.monitor = None;
+            }
+            Ok(set.tidy())
+        })
     }
     pub fn keep_settings(&self, s: &Settings) -> Result<(), String> {
         self.write("settings.json", &serde_json::to_string_pretty(s).unwrap(), false)
@@ -156,8 +200,21 @@ impl Store {
     fn save_name(world: &str) -> String {
         format!("save-{world}.json")
     }
+    fn before(world: &str) -> String {
+        format!("save-{world}.json.before")
+    }
+    /// There is a game to go on with, if only the copy from the save before.
     pub fn has_save(&self, world: &str) -> bool {
-        self.dir.join(Self::save_name(world)).exists()
+        self.dir.join(Self::save_name(world)).exists() || self.dir.join(Self::before(world)).exists()
+    }
+    /// Put the copy from the save before in the place of one that is gone.
+    pub fn use_older(&self, world: &str) -> std::io::Result<()> {
+        std::fs::copy(self.dir.join(Self::before(world)), self.dir.join(Self::save_name(world))).map(|_| ())
+    }
+    /// Minutes since the last save.
+    pub fn since_save(&self, world: &str) -> Option<u64> {
+        let t = std::fs::metadata(self.dir.join(Self::save_name(world))).ok()?.modified().ok()?;
+        Some(SystemTime::now().duration_since(t).ok()?.as_secs() / 60)
     }
     pub fn save(&self, g: &Saved) -> Result<(), String> {
         let f = SaveFile { version: VERSION, when: now(), game: g.clone() };
@@ -221,7 +278,9 @@ mod tests {
             assert!(!why.is_empty());
             assert_eq!(std::fs::read(moved.expect("it was kept")).unwrap(), bad, "the damaged file was altered");
             assert!(older.is_some(), "the copy before it was not offered");
-            assert!(!s.has_save("lab"));
+            // The copy is still a game to go on with, however often one looks.
+            assert!(s.has_save("lab"));
+            assert!(matches!(s.load("lab"), Found::Older(_)));
         }
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
@@ -233,12 +292,52 @@ mod tests {
         std::fs::write(s.dir.join("settings.json"), r#"{"fov": 900, "text": -3, "quality": 77, "unknown": true}"#).unwrap();
         let Found::Good(g) = s.settings() else { panic!() };
         assert_eq!((g.fov, g.text, g.quality), (115.0, 0.8, 2));
+        // What was allowed before the lower limit was raised is lifted to it.
+        std::fs::write(s.dir.join("settings.json"), r#"{"plates": 0.3, "display": "Fullscreen"}"#).unwrap();
+        let Found::Good(g) = s.settings() else { panic!() };
+        assert_eq!((g.plates, g.full), (PALEST, Display::Fullscreen));
+        // The first screen, in a file from before it could be left to the computer.
+        for (text, screen) in [(r#"{"monitor": 0}"#, None), (r#"{"monitor": 1}"#, Some(1)), (r#"{"monitor": 0, "full": "Borderless"}"#, Some(0))] {
+            std::fs::write(s.dir.join("settings.json"), text).unwrap();
+            let Found::Good(g) = s.settings() else { panic!() };
+            assert_eq!(g.monitor, screen, "{text}");
+        }
         std::fs::write(s.dir.join("settings.json"), "fov = 90").unwrap();
         assert!(matches!(s.settings(), Found::Damaged { .. }));
         let mine = Settings { mouse: 1.7, invert: true, ..Default::default() };
         s.keep_settings(&mine).unwrap();
         let Found::Good(g) = s.settings() else { panic!() };
         assert_eq!(g, mine);
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn the_last_copy_of_a_game_is_never_written_over() {
+        let s = temp("last-copy");
+        let mut sim = Sim::new(Arc::new(places::by_name("lab").unwrap()));
+        let begin = sim.save();
+        for _ in 0..90 {
+            sim.tick(&spire_sim::player::Input { mv: glam::Vec2::Y, ..Default::default() });
+        }
+        let far = sim.save();
+        s.save(&far).unwrap();
+        s.save(&far).unwrap();
+        std::fs::write(s.dir.join("save-lab.json"), "{").unwrap();
+        assert!(matches!(s.load("lab"), Found::Damaged { older: Some(_), .. }));
+        // Begin again, and save twice.
+        s.save(&begin).unwrap();
+        s.save(&begin).unwrap();
+        let kept = std::fs::read_dir(&s.dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().contains(".earlier-")).expect("the old game was written over");
+        std::fs::rename(kept, s.dir.join("save-lab.json")).unwrap();
+        let Found::Good(g) = s.load("lab") else { panic!("the old game cannot be read") };
+        assert_eq!(Sim::load(sim.world.clone(), &g).unwrap().digest(), sim.digest());
+        // With both spoilt there is nothing to offer, and both are still there.
+        std::fs::write(s.dir.join("save-lab.json"), "{").unwrap();
+        std::fs::write(s.dir.join("save-lab.json.before"), "[").unwrap();
+        assert!(matches!(s.load("lab"), Found::Damaged { older: None, .. }));
+        assert!(!s.has_save("lab"));
+        assert!(matches!(s.load("lab"), Found::Nothing));
+        assert_eq!(std::fs::read_dir(&s.dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".damaged-")).count(), 3);
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 }

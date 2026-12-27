@@ -4,16 +4,17 @@
 //! As in the store, the front is z = 0 and the street is towards +z.
 
 use super::bell::{self, bell, stock};
+use super::fittings;
 use super::street::{self, WALL};
 use super::town::*;
 use crate::geo::*;
 use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{self, shade, Tint};
-use crate::places::lodging::fittings::plate_at;
+use crate::places::lodging::fittings::{plate_at, stopped_clock};
 use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
-use crate::rng::Rng;
+use crate::rng::{hash01, noise2, Rng};
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -32,6 +33,17 @@ const WELL_R: f32 = 1.10;
 const DEEP: f32 = 1.75;
 const MID: f32 = (BACK + FRONT) * 0.5;
 
+/// The windows on the street that come out in here: x, sill, spring. Over the
+/// pigeonholes only their heads show. The first of the row outside is taken up
+/// by the end of the partition.
+const WINDOWS: [(f32, f32, f32); 6] = [(-3.45, 3.24, 3.65), (-0.70, 3.24, 3.65), (2.05, 3.24, 3.65), (4.80, 3.24, 3.65), (7.55, 1.55, 3.65), (10.30, 1.55, 3.65)];
+/// Ribs across the ceiling of the Long Room.
+const RIBS: [f32; 4] = [-2.6, 1.2, 5.0, 10.4];
+
+/// Where the lamps hang.
+const PENDANTS: [(f32, f32); 4] = [(-9.2, -7.2), (-0.7, -5.3), (3.1, -5.3), (6.6, -2.4)];
+
+const WHITE: Tint = [0.70, 0.70, 0.63];
 const PAINT: Tint = [0.56, 0.60, 0.54];
 const OAK: Tint = [0.33, 0.22, 0.13];
 
@@ -43,7 +55,11 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
     let t = WALL * 0.5;
     b.solid("walls", Support::Shell, |g| {
         g.mat(Mat::Plaster, PAINT);
-        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[Hole { sill: -0.04, ..street::CUSTOM_DOOR }]));
+        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| {
+            let mut holes = vec![Hole { sill: -0.04, ..street::CUSTOM_DOOR }];
+            holes.extend(WINDOWS.map(window));
+            g.front(-X - t, X + t, -t, TOP + t, t, &holes)
+        });
         g.boxy(v3(-X - t, -t, BACK - t), v3(X + t, TOP + t, BACK));
         for s in [-1.0f32, 1.0] {
             g.boxy(v3((s * X).min(s * (X + t)), -t, BACK), v3((s * X).max(s * (X + t)), TOP + t, FRONT));
@@ -113,9 +129,10 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
         run(g, v3(X, 0.0, BACK), v3(X, 0.0, FRONT), Vec3::NEG_X);
         run(g, v3(-X, 0.0, BACK), v3(-X, 0.0, FRONT), Vec3::X);
         g.mat(Mat::Plaster, [0.70, 0.70, 0.63]);
-        for x in [-2.6f32, 1.2, 5.0, 10.4] {
+        for x in RIBS {
             g.bevel(v3(x - 0.16, TOP - 0.20, BACK - 0.02), v3(x + 0.16, TOP + 0.02, FRONT + 0.02), 0.03);
         }
+        plasterwork(g);
         // A frame round the well.
         for k in 0..4 {
             let q = Quat::from_rotation_y(FRAC_PI_2 * k as f32);
@@ -130,6 +147,8 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
     b.opening("into the long room", &[v3(-7.4, 0.0, -5.3), v3(-5.0, 0.0, -5.3)]);
 
     lights(w, &mut b, area);
+    sea_windows(&mut b);
+    on_the_walls(&mut b);
     lobby(w, &mut b, area);
     long_room(w, &mut b, area, faces);
     third_bell(w, &mut b, area);
@@ -140,9 +159,204 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
     b
 }
 
+fn window((x, sill, spring): (f32, f32, f32)) -> Hole {
+    Hole { x, w: 1.25, sill, spring, rise: 1.0 }
+}
+
+fn sea_windows(b: &mut AreaBuilder) {
+    b.solid("sea windows", Support::Fixed, |g| {
+        for k in WINDOWS {
+            let o = window(k);
+            let rows = if k.1 > 3.0 { 2 } else { 5 };
+            g.place(v3(o.x, 0.0, FRONT), Quat::from_rotation_y(PI), |g| {
+                fittings::sea_window(g, o, 0.12, (4, rows), 1.0, [0.40, 0.42, 0.37], 0);
+                g.mat(Mat::Plaster, WHITE);
+                g.arch_trim(Hole { x: 0.0, ..o }, 0.0, &[v2(-0.17, -0.01), v2(-0.035, -0.01), v2(-0.035, 0.028), v2(-0.08, 0.036), v2(-0.13, 0.050), v2(-0.17, 0.030)], 18);
+            });
+        }
+    });
+    for (x, y) in [(-2.1f32, 3.5f32), (3.4, 3.5), (7.55, 2.9), (10.3, 2.9)] {
+        b.a.lights.push(Light { pos: v3(x, y, FRONT - 1.1), color: v3(0.42, 0.78, 0.84) * 0.95, radius: 6.5, shadow: false, flicker: 0.0 });
+    }
+}
+
+/// A room that was built to be looked up at: a cornice, pilasters under the
+/// ribs, and mouldings on the ceiling that are low enough to walk over.
+fn plasterwork(g: &mut Geo) {
+    g.mat(Mat::Plaster, WHITE);
+    // Section of the cornice: out from the wall, and up to the ceiling.
+    let run = |g: &mut Geo, a: Vec3, c: Vec3, inward: Vec3| {
+        let s = [v2(-0.02, -0.30), v2(0.035, -0.30), v2(0.050, -0.25), v2(0.050, -0.20), v2(0.090, -0.15), v2(0.155, -0.11), v2(0.200, -0.05), v2(0.200, 0.02), v2(-0.02, 0.02)];
+        // Swept with `up` as its second axis, so the first comes out to one
+        // side: go along the wall whichever way makes that the room's.
+        let (a, c) = if (c - a).cross(Vec3::Y).dot(inward) > 0.0 { (a, c) } else { (c, a) };
+        g.sweep(&s, &[a, c], Vec3::Y, false, true);
+    };
+    let y = TOP;
+    let (l, r) = (PART - 0.12, PART + 0.12);
+    // Nothing across the gap at the top of the partition, or on each side
+    // of it where the sheet hangs.
+    let (g0, g1) = (GAP.0 - 0.30, GAP.1 + 0.30);
+    run(g, v3(-X, y, FRONT), v3(l, y, FRONT), Vec3::NEG_Z);
+    run(g, v3(-X, y, BACK), v3(l, y, BACK), Vec3::Z);
+    run(g, v3(-X, y, BACK), v3(-X, y, FRONT), Vec3::X);
+    run(g, v3(r, y, FRONT), v3(X, y, FRONT), Vec3::NEG_Z);
+    run(g, v3(r, y, BACK), v3(X, y, BACK), Vec3::Z);
+    run(g, v3(X, y, BACK), v3(X, y, FRONT), Vec3::NEG_X);
+    for (x, d) in [(l, Vec3::NEG_X), (r, Vec3::X)] {
+        run(g, v3(x, y, BACK), v3(x, y, g0), d);
+        run(g, v3(x, y, g1), v3(x, y, FRONT), d);
+    }
+    // A picture rail, which is all that some offices ever hang.
+    for (a, c, z, s) in [(-X, l, BACK, 1.0f32), (r, X, BACK, 1.0)] {
+        g.bevel(v3(a, 4.62, (z - 0.01 * s).min(z + 0.045 * s)), v3(c, 4.70, (z - 0.01 * s).max(z + 0.045 * s)), 0.012);
+    }
+    // Pilasters against the back wall, one to a rib, and corbels opposite
+    // where the windows and the pigeonholes have the room.
+    for x in RIBS {
+        let z = BACK;
+        g.bevel(v3(x - 0.20, 1.12, z - 0.01), v3(x + 0.20, 1.34, z + 0.12), 0.015);
+        g.bevel(v3(x - 0.15, 1.30, z - 0.01), v3(x + 0.15, 5.66, z + 0.075), 0.015);
+        for k in 0..3 {
+            // Flutes, by leaving ribs between them.
+            let q = x - 0.085 + 0.085 * k as f32;
+            g.bevel(v3(q - 0.022, 1.46, z + 0.07), v3(q + 0.022, 5.50, z + 0.090), 0.008);
+        }
+        for (y0, y1, o) in [(5.64f32, 5.70f32, 0.11f32), (5.70, 5.94, 0.095), (5.94, 6.02, 0.15), (6.02, 6.12, 0.19)] {
+            g.bevel(v3(x - 0.14 - o * 0.6, y0, z - 0.01), v3(x + 0.14 + o * 0.6, y1, z + o + 0.02), 0.012);
+        }
+        let z = FRONT;
+        for (y0, y1, o) in [(5.40f32, 5.62f32, 0.07f32), (5.62, 5.86, 0.12), (5.86, 6.02, 0.17), (6.02, 6.12, 0.21)] {
+            g.bevel(v3(x - 0.17, y0, z - o), v3(x + 0.17, y1, z + 0.01), 0.018);
+        }
+    }
+    // The ceiling: a thin moulding round each bay, and a rose for each lamp.
+    // Nothing here stands more than four centimetres off it.
+    let thin = [v2(-0.05, -0.022), v2(-0.02, -0.034), v2(0.02, -0.034), v2(0.05, -0.022), v2(0.05, 0.01), v2(-0.05, 0.01)];
+    for (x0, x1) in [(-11.45f32, -6.95f32), (-5.65, -3.05), (-2.15, 0.75), (1.65, 4.55), (5.45, 9.95)] {
+        let (z0, z1) = (BACK + 0.62, FRONT - 0.62);
+        let p = [v3(x0, TOP, z0), v3(x1, TOP, z0), v3(x1, TOP, z1), v3(x0, TOP, z1)];
+        g.sweep(&thin, &p, Vec3::Y, true, false);
+    }
+    for (x, z) in PENDANTS {
+        g.at(v3(x, TOP, z), |g| {
+            g.lathe(&[v2(0.0, -0.026), v2(0.13, -0.026), v2(0.15, -0.034), v2(0.18, -0.030), v2(0.20, -0.016), v2(0.40, -0.016), v2(0.43, -0.030), v2(0.47, -0.030), v2(0.50, -0.012), v2(0.51, 0.01)], 40);
+            for k in 0..12 {
+                // Leaves, lying flat.
+                g.turn(TAU * k as f32 / 12.0, |g| g.at(v3(0.30, -0.014, 0.0), |g| g.with(Affine3A::from_scale(v3(0.088, 0.014, 0.044)), |g| ball(g, 12))));
+            }
+        });
+    }
+    // Panels on the back wall between the pilasters.
+    let bead = [v2(-0.03, -0.01), v2(0.03, -0.01), v2(0.03, 0.012), v2(0.0, 0.026), v2(-0.03, 0.012)];
+    for (x0, x1) in [(r + 0.30, -2.95f32), (-2.25, 0.85), (1.55, 4.65), (5.35, 10.05)] {
+        let z = BACK;
+        let p = [v3(x0, 1.45, z), v3(x1, 1.45, z), v3(x1, 4.38, z), v3(x0, 4.38, z)];
+        g.sweep(&bead, &p, Vec3::Z, true, false);
+    }
+}
+
+/// What an office hangs up so that people have something to look at while they
+/// wait.
+fn on_the_walls(b: &mut AreaBuilder) {
+    // Over the street door, where you see it on the way out.
+    let at = Iso::yaw(v3(-9.2, 3.98, FRONT), PI);
+    b.solid("table of dues", Support::Fixed, |g| g.place(at.p, at.q, |g| {
+        g.mat(Mat::Panel, [0.075, 0.095, 0.090]);
+        g.bevel(v3(-1.30, -0.86, -0.01), v3(1.30, 0.86, 0.030), 0.006);
+        g.mat(Mat::Panel, OAK);
+        let p = [v3(-1.30, -0.86, 0.0), v3(1.30, -0.86, 0.0), v3(1.30, 0.86, 0.0), v3(-1.30, 0.86, 0.0)];
+        g.sweep(&[v2(-0.03, -0.005), v2(0.11, -0.005), v2(0.11, 0.030), v2(0.07, 0.060), v2(0.02, 0.048), v2(-0.03, 0.050)], &p, Vec3::Z, true, false);
+        g.mat(Mat::Gilt, shade(BRASS, 0.8));
+        for y in [0.44f32, -0.775] {
+            g.boxy(v3(-1.12, y - 0.004, 0.028), v3(1.12, y + 0.004, 0.033));
+        }
+    }));
+    b.a.signs.push(Sign { text: "TABLE OF DUES\n\nGrain, one sack in ten\nSalt, one sack in ten\nTides, both\nMoons, by weight, less the box\nBells, surrendered", pose: Iso::new(at.point(Vec3::Z * 0.0312), at.q), w: 2.30, h: 1.52, size: 0.160, ink: [7.5, 6.8, 4.6], ..Default::default() });
+    // A clock above the counter.
+    b.solid("lobby clock", Support::Fixed, |g| g.place(v3(-9.2, 3.55, BACK + 0.045), Quat::IDENTITY, |g| stopped_clock(g, 0.46)));
+    // Charts of the harbour, from when it had water in it.
+    for (name, at, size, seed) in [
+        ("harbour chart", Iso::yaw(v3(-X, 2.55, -3.4), FRAC_PI_2), v2(2.5, 1.55), 3),
+        ("roads chart", Iso::yaw(v3(X, 3.30, -4.0), -FRAC_PI_2), v2(3.2, 2.0), 8),
+        ("quay plan", Iso::yaw(v3(-4.45, 2.90, BACK), 0.0), v2(2.1, 1.45), 14),
+    ] {
+        b.solid(name, Support::Fixed, |g| g.place(at.p, at.q, |g| chart(g, size, seed)));
+    }
+}
+
+/// A framed chart: a coast, soundings, a rose, and the folds it came with.
+fn chart(g: &mut Geo, size: Vec2, seed: i32) {
+    let h = size * 0.5;
+    // The paper, in panels, each of which has taken the damp its own way.
+    let (nx, ny) = (4usize, 2usize);
+    for i in 0..nx {
+        for j in 0..ny {
+            let c = |i: usize, j: usize| v3(-h.x + size.x * i as f32 / nx as f32, -h.y + size.y * j as f32 / ny as f32, if (i + j) % 2 == 0 { 0.016 } else { 0.021 });
+            g.mat(Mat::Paper, shade([0.66, 0.61, 0.47], 0.88 + 0.18 * hash01(i as i32, j as i32, seed)));
+            g.quad(c(i, j), c(i + 1, j), c(i + 1, j + 1), c(i, j + 1));
+        }
+    }
+    let ink = [0.10, 0.085, 0.075];
+    let on = 0.0235f32;
+    // Where the land stops, by height across.
+    let coast = |x: f32| -0.16 * size.y + size.y * 0.30 * noise2(v2(x * 1.5 + seed as f32, 0.3), seed) + size.y * 0.06 * noise2(v2(x * 6.0, 1.7), seed + 5);
+    let line = |g: &mut Geo, a: Vec2, b: Vec2, w: f32| {
+        let d = (b - a).normalize_or(Vec2::X).perp() * w * 0.5;
+        g.quad((a - d).extend(on), (b - d).extend(on), (b + d).extend(on), (a + d).extend(on));
+    };
+    let inside = |p: Vec2| p.x.abs() < h.x - 0.07 && p.y.abs() < h.y - 0.07;
+    g.mat(Mat::Paper, ink);
+    let n = 90;
+    for depth in 0..4 {
+        // The shore, and three lines out from it.
+        let at = |i: usize| { let x = -h.x + size.x * i as f32 / n as f32; v2(x, coast(x) + depth as f32 * 0.052 * size.y + 0.03 * depth as f32 * noise2(v2(x * 2.0, depth as f32), seed + 9)) };
+        for i in 0..n {
+            let (a, b) = (at(i), at(i + 1));
+            if inside(a) && inside(b) && (depth == 0 || i % 3 != 0) {
+                line(g, a, b, if depth == 0 { 0.009 } else { 0.0035 });
+            }
+        }
+    }
+    let mut r = Rng::new(seed as u64 + 100);
+    for _ in 0..90 {
+        // Soundings in the water, hatching on the land.
+        let p = v2(r.s() * h.x, r.s() * h.y);
+        if !inside(p) {
+            continue;
+        }
+        if p.y > coast(p.x) + 0.2 * size.y {
+            line(g, p, p + v2(0.018, 0.0), 0.012);
+        } else if p.y < coast(p.x) - 0.06 {
+            line(g, p, p + v2(0.030, 0.042), 0.003);
+        }
+    }
+    let c = v2(h.x * 0.62, h.y * 0.48);
+    for k in 0..32 {
+        let d = Vec2::from_angle(TAU * k as f32 / 32.0);
+        let long = if k % 8 == 0 { 0.21 } else if k % 4 == 0 { 0.15 } else { 0.10 } * size.y;
+        line(g, c + d * 0.012, c + d * long, if k % 8 == 0 { 0.012 } else { 0.003 });
+        // Its rays go on across the sheet.
+        if k % 4 == 2 {
+            let mut end = c;
+            while inside(end + d * 0.05) {
+                end += d * 0.05;
+            }
+            line(g, c + d * long, end, 0.0016);
+        }
+    }
+    for (a, b) in [(v2(-1.0, -1.0), v2(1.0, -1.0)), (v2(1.0, -1.0), v2(1.0, 1.0)), (v2(1.0, 1.0), v2(-1.0, 1.0)), (v2(-1.0, 1.0), v2(-1.0, -1.0))] {
+        line(g, a * (h - 0.06), b * (h - 0.06), 0.006);
+    }
+    g.mat(Mat::Panel, OAK);
+    g.boxy(v3(-h.x, -h.y, -0.01), v3(h.x, h.y, 0.012));
+    let p = [v3(-h.x, -h.y, 0.0), v3(h.x, -h.y, 0.0), v3(h.x, h.y, 0.0), v3(-h.x, h.y, 0.0)];
+    g.sweep(&[v2(-0.022, -0.005), v2(0.050, -0.005), v2(0.050, 0.028), v2(0.030, 0.046), v2(-0.010, 0.034), v2(-0.022, 0.034)], &p, Vec3::Z, true, false);
+}
+
 /// A counting-house lamp: a brass stem and two green glasses.
 fn lights(w: &mut World, b: &mut AreaBuilder, area: usize) {
-    for (k, (x, z)) in [(-9.2f32, -7.2f32), (-0.7, -5.3), (3.1, -5.3), (6.6, -2.4)].into_iter().enumerate() {
+    for (k, (x, z)) in PENDANTS.into_iter().enumerate() {
         let at = v3(x, 4.35, z);
         b.solid(&format!("pendant {k}"), Support::Hangs, |g| {
             g.mat(Mat::Gilt, shade(BRASS, 0.8));
@@ -161,6 +375,22 @@ fn lights(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }).shadowless = true;
         const ID: [&str; 4] = ["custom-lamp-0", "custom-lamp-1", "custom-lamp-2", "custom-lamp-3"];
         w.wicks.push(WickDef { part: None, id: ID[k].into(), area, pos: at, body: None, fuel: Fuel::Lamp, lit: true, shadow: k < 2, mesh: None });
+    }
+    // A bracket each side of the street door, for whoever was last out.
+    for (k, x) in [-10.5f32, -7.9].into_iter().enumerate() {
+        let at = v3(x, 2.15, FRONT - 0.17);
+        b.solid(&format!("bracket {k}"), Support::Fixed, |g| {
+            g.mat(Mat::Gilt, shade(BRASS, 0.75));
+            g.place(v3(x, 1.98, FRONT + 0.005), Quat::from_rotation_x(-FRAC_PI_2), |g| g.lathe(&[v2(0.0, 0.0), v2(0.075, 0.0), v2(0.080, 0.012), v2(0.050, 0.022), v2(0.030, 0.034), v2(0.0, 0.036)], 20));
+            let arm: Vec<Vec3> = (0..=10).map(|i| { let a = FRAC_PI_2 * i as f32 / 10.0; v3(x, 1.98 + 0.075 * (1.0 - a.cos()) - 0.03 * (a * 2.0).sin(), FRONT - 0.02 - 0.15 * a.sin()) }).collect();
+            g.sweep(&ngon(7, 0.011, 0.0), &arm, Vec3::X, false, true);
+            g.at(at, |g| {
+                g.lathe(&[v2(0.0, -0.105), v2(0.020, -0.100), v2(0.028, -0.075), v2(0.058, -0.062), v2(0.062, -0.052), v2(0.024, -0.048), v2(0.014, -0.040), v2(0.014, -0.012), v2(0.0, -0.010)], 18);
+                g.mat(Mat::Wax, [0.78, 0.73, 0.60]);
+                g.lathe(&[v2(0.0115, -0.045), v2(0.0115, -0.004), v2(0.0, -0.001)], 12);
+            });
+        });
+        w.wicks.push(WickDef { part: None, id: ["custom-bracket-0", "custom-bracket-1"][k].into(), area, pos: at, body: None, fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     }
 }
 
@@ -262,10 +492,20 @@ fn desk(g: &mut Geo, seed: u64) {
     }
     for x in [-0.86f32, 0.80] {
         let mut y = 1.53;
-        for _ in 0..3 + r.int(4) {
+        for k in 0..3 + r.int(4) {
             let h = r.range(0.04, 0.09);
-            g.mat(Mat::Leather, shade([[0.17, 0.07, 0.05], [0.07, 0.11, 0.14], [0.19, 0.15, 0.08]][r.int(3)], r.range(0.8, 1.2)));
-            g.place(v3(x, y, -0.06), Quat::from_rotation_y(r.s() * 0.16), |g| g.bevel(v3(-0.18, 0.0, -0.25), v3(0.18, h, 0.25), 0.008));
+            let dye = shade([[0.17, 0.07, 0.05], [0.07, 0.11, 0.14], [0.19, 0.15, 0.08]][r.int(3)], r.range(0.8, 1.2));
+            // Every other one turned about, so that the heap stays level.
+            let turn = r.s() * 0.16 + if k % 2 == 1 { PI } else { 0.0 };
+            g.place(v3(x, y, -0.06), Quat::from_rotation_y(turn), |g| {
+                fittings::ledger(g, v3(0.36, h, 0.50), dye);
+                if k % 3 == 1 {
+                    // A slip to keep somebody's place.
+                    g.mat(Mat::Paper, [0.78, 0.74, 0.62]);
+                    g.boxy(v3(0.02, h * 0.6, 0.18), v3(0.06, h * 0.6 + 0.0015, 0.256));
+                    g.boxy(v3(0.02, h * 0.6 - 0.030, 0.2545), v3(0.06, h * 0.6, 0.256));
+                }
+            });
             y += h;
         }
     }
@@ -325,7 +565,7 @@ fn long_room(w: &mut World, b: &mut AreaBuilder, area: usize, (body, head, dark)
             g.at(p - Vec3::Y * (drop + 0.05), |g| g.lathe(&[v2(0.0, 0.0), v2(0.24, 0.02), v2(0.34, 0.07), v2(0.33, 0.07), v2(0.23, 0.032), v2(0.0, 0.012)], 26));
         }
         g.mat(Mat::Cloth, [0.40, 0.34, 0.24]);
-        g.at(beam[2] - v3(0.0, 0.80, 0.0), |g| g.with(Affine3A::from_scale(v3(0.21, 0.19, 0.20)), |g| ball(g, 12)));
+        g.at(beam[2] - v3(0.0, 0.80, 0.0), |g| g.with(Affine3A::from_scale(v3(0.21, 0.19, 0.20)), |g| ball(g, 26)));
     }));
     // It is not quite touching the pan.
     b.solid("small moon", Support::Floats, |g| g.at(s, |g| {
@@ -363,7 +603,7 @@ fn long_room(w: &mut World, b: &mut AreaBuilder, area: usize, (body, head, dark)
         g.at(ledger, props::lectern);
     });
     let at = Vec3::new(ledger.x, 1.12, ledger.z);
-    b.interact(Interact::new("moon-ledger", "Read the weights and measures", Verb::Read("moon-ledger"), at, 0.30, 2.3));
+    b.interact(Interact::new("moon-ledger", "Read the moon ledger", Verb::Read("moon-ledger"), at, 0.30, 2.3));
     let on = |x: f32, z: f32, rest: f32| (v3(x, 0.0, z), rest);
     let leash = (v3(PART + 0.7, 0.0, BACK + 0.6), v3(X - 0.6, 0.0, FRONT - 0.6));
     for (id, round, keen) in [
@@ -387,8 +627,9 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
     stock(&mut g, 0.52, 0.14);
     g.at(v3(0.0, -0.12, 0.0), |g| bell(g, 0.42, bell::METAL));
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "clearance bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 659.25, ring: "bell-3", when: "slats-open" });
+    w.nodes.push(Node { name: "clearance bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 659.25, ring: "bell-3", when: "slats-open", ..Default::default() });
     let node = w.nodes.len() - 1;
+    b.interact(Interact::new("slats-look", "Look between the slats", Verb::Listen(crate::words::SLATS), v3(WELL.x, TOP + 0.09, WELL.z), 0.80, 3.0).until("slats-open"));
     // Slats over the mouth of it, which answer to a note.
     let n = 6;
     for k in 0..n {
@@ -402,7 +643,8 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let z = WELL.z - WELL_R + wide * (k as f32 + 0.5);
         part(w, ID[k], area, Iso::new(v3(WELL.x, TOP + 0.10 + 0.014 * (k % 2) as f32, z), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::X, angle: 1.45 }, Drive::Flag("slats-open"), 1.1, if k == 2 { Noise::Wood } else { Noise::None });
     }
-    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 6.0 });
+    // From up there, and not from the floor: a jump right under them comes to 3.9.
+    w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 3.5, faint: "Something shut answers from the ceiling, faintly. It would have to hear you from nearer than this.", astride: None });
     b.interact(Interact::new("third-bell", "Ring the bell", Verb::Ring { node, note: 659.25 }, at - Vec3::Y * 0.50, 0.90, 3.0).after("slats-open").until("bell-3"));
     b.opening_up("over the lobby", Vec3::NEG_Y, &[v3(-9.2, TOP, -4.4), v3(-7.2, TOP, -5.3)]);
 }

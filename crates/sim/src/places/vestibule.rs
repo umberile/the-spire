@@ -727,7 +727,7 @@ fn furniture(b: &mut AreaBuilder) {
     }));
     b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], ..Default::default() });
     b.interact(Interact::new("warm-gate", "Put a hand on the gate", Verb::Listen(&[
-        "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, all of them out.",
+        "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, and it is waiting for all of them.",
         "Three suns, and somewhere in the hall three things that would burn.",
     ]), v3(0.0, 1.5, -LONG - 0.62), 0.9, 2.8).until("warm-gate"));
     for (id, k) in [("tapestry-2", 1usize), ("tapestry-4", 3), ("tapestry-5", 4)] {
@@ -971,7 +971,7 @@ fn cloakroom(w: &mut World) -> AreaBuilder {
     b.interact(Interact::new("property-book", "Read the book", Verb::Read("property"), table + v3(0.05, 0.82, 0.05), 0.32, 2.4).dark());
     b.interact(Interact::new("small-boots", "Look at the boots", Verb::Listen(&["A pilgrim's boots, and not old. The mud on them is from the valley road, and still damp."]), v3(hx - 0.55, 0.14, -long + 0.46), 0.26, 2.4).dark());
     b.interact(Interact::new("pegs", "Look at the coats", Verb::Listen(&[
-        "The labels have a number, a date and a room. None of the dates are the same year.",
+        "The labels have a number, a date and a room. No two of the dates are in the same year.",
         "You try a pocket. Two marks, a pencil, and a list that starts with bread.",
     ]), v3(-2.0, 1.45, -3.2), 0.55, 2.4).dark());
     b.portal("in", Iso::yaw(v3(0.0, 0.0, 0.4), PI), SNUG);

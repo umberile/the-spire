@@ -83,7 +83,7 @@ One brother, Pell, aged nineteen. Went up to trim lamps, one season, at four mar
 
 ~Received: one coat, his, cleaned and mended.
 
-~Received: a letter saying he is happy, in a hand that is not his, and spells his name with one L.
+~Received: a letter saying he is happy, in a hand that is not his. It has one R in Marrable.
 
 ~Not received: Pell."),
     d("plinth", "The colossus's plinth", Kind::Stone,
@@ -105,7 +105,7 @@ I have left my blanket for Lorn, who is always cold and won't say so.
     d("petition", "A petition, answered", Kind::Letter,
 "Framed, under glass, screwed to the stone where nobody at the door could miss it.
 
-We, three hundred and forty of your pilgrims, the snow having come early, humbly beg leave of the Provost to shelter in his porch until the thaw.
+We, three hundred and fifteen of your pilgrims, the snow having come early, humbly beg leave of the Provost to shelter in his porch until the thaw.
 
 ~Granted. The porch is deep enough for sixty.
 
@@ -117,18 +117,18 @@ I WAKE THE BAKER
 
 I BURY THE REST"),
     d("sexton", "On the sexton's wall", Kind::Ledger,
-"Written straight onto the plaster, in charcoal, by someone used to being brief.
+"Written straight on to the plaster, in charcoal, by someone used to being brief.
 
 Ninth of the month. Sat up with my back. A little after seven I saw the great door open.
 
 It opened about the width of a person. I had not heard it. Those hinges are as thick as I am, and nobody has oiled them since they were hung.
 
-Went up with a lamp. There is two hundred years of dust on our side of the sill and no mark in it. On his side the floor had been swept.
+Went up with a lamp. There is dust on our side of the sill as deep as my thumb and no mark in it. On his side the floor had been swept.
 
 Told the Kneelers he has opened it. Told the Ashen it has rusted through. Both thanked me.
 
 ~I have started sleeping in the chapel again. I would like it noted that there is a perfectly good bed in the lodge."),
-    d("register", "The register", Kind::Ledger,
+    d("register", "The porter's register", Kind::Ledger,
 "A visitors' book, ruled in four columns: name, of where, purpose, room.
 
 Anselm Quay, of the Exchange. To discuss the sea. Not staying.
@@ -142,11 +142,11 @@ Pell Marable, of the valley. Lamps. Room, none; there is a cupboard.
 Odile, of the steps. To look round. The room is left blank, and the ink has been blotted by somebody careful.
 
 The next line is yours. No name yet, and nothing under purpose. Under room, in a hand you have seen before, it already says 712."),
-    d("statue", "The card", Kind::Letter,
+    d("statue", "The card by the statue", Kind::Letter,
 "AN ANGEL, FROM THE LIFE
 Marble, with ironwork.
 
-The sculptor said she could not carve what she had never seen, so I had her shown. She was eleven years over it, and in all that time asked for nothing except that the window be kept shut.
+The sculptor said she could not carve what she had never seen, so I had her shown. She was fourteen years over it, and in all that time asked for nothing except that the window be kept shut.
 
 On the first night it was left alone in here it got as far as the door.
 
@@ -172,7 +172,7 @@ Fire will also carry. If the thing you want is out of reach, look at what it han
     d("property", "Lost property", Kind::Ledger,
 "Articles are held for one year, and then held.
 
-First row. Forty-four coats, left by people who said they would be ten minutes.
+First row. Fifty-three coats, left by people who said they would be ten minutes.
 
 Second row. More coats. One has a child's mitten in each pocket, both for the left hand.
 
@@ -231,13 +231,13 @@ You may also shove. It is rude, and it does very well for anything on a hinge or
     d("lab-log", "Weights and measures", Kind::Ledger,
 "Kept beside the balance, in several hands.
 
-Fourteenth. The plate wants three of the irons on it before the gate will go up and stay up. Two irons and one of us does as well. We used Fenn, who was flattered.
+Fourteenth. The plate wants three of the irons on it before the gate will go up and stay up. Two irons and one of us does as well. We used Tibb, who was flattered.
 
 Fifteenth. Nobody can carry an iron across the room. That is what they are for.
 
-Nineteenth. Fenn asked whether the plate can tell the difference between Fenn and an iron. We said no. It was a joke.
+Nineteenth. Tibb asked whether the plate can tell the difference between Tibb and an iron. We said no. It was a joke.
 
-Twenty-second. Has anyone seen Fenn?
+Twenty-second. Has anyone seen Tibb?
 
 Thirtieth. There used to be two irons. We have looked in the book, and it says two.
 
@@ -312,9 +312,9 @@ On Being Struck by Lightning. Brought back by the family.
 
 A Short Way to Live For Ever. Two thousand four hundred and eight pages.
 
-Great Love, a Life. The author would like it known that everybody in it was extremely useful.
+Great Love, a Life. The author asks us to say that everybody in it was extremely useful.
 
-Against Heaven, volumes 1 to 211. Volume 212 is promised for Thursday.
+Against Heaven, volumes 1 to 211. Volume 212 is promised for the spring.
 
 ~Every time the boy wins, there turns out to be another sky on top of that one, with ruder people in it. I have had to buy shelves. C.V."),
     d("improve", "A handbill", Kind::Letter,
@@ -332,7 +332,7 @@ Leave your coat with the porter.
     d("exchanges", "Exchanges", Kind::Letter,
 "LIKE FOR LIKE. THE STAFF DO NOT ARBITRATE.
 
-Offered, the answers for Thursday. Wanted, anything about Dorrit.
+Offered, the answers for Monday's paper. Wanted, anything about Dorrit.
 
 Offered, an arm, left, my own. Wanted, the same, better.
 
@@ -354,11 +354,11 @@ Ask it before doing anything. It is never wrong, only blunt.
 
 Chance of the pills taking, 71 in the hundred. Chance of anybody counting the dish, 9.
 
-Chance of Dorrit lending me ten marks, 31. If I bring up the business in the baths, 88.
+Chance of Dorrit lending me ten marks, 31. If I bring up the baths, 88.
 
 Brought it up.
 
-Slept eleven days on the warm pipe. Left a skin there. Matron was very civil.
+Slept thirteen days on the warm pipe. Left a skin there. Matron was very civil.
 
 Spirit, 3.9.
 
@@ -387,7 +387,7 @@ YOUR ROOM IS BEING MADE UP
 ~You are early. Nobody minds."),
 
     // The Lodging.
-    d("pillow-night", "The card on the pillow", Kind::Letter,
+    d("pillow-night", "The card on the pillow, evening", Kind::Letter,
 "Good night.
 
 We have guessed at the pillows. If they are wrong, say so. Out loud is enough.
@@ -395,7 +395,7 @@ We have guessed at the pillows. If they are wrong, say so. Out loud is enough.
 The soup will stay hot until you want it.
 
 You will be called at twelve minutes past seven."),
-    d("pillow-day", "The card on the pillow", Kind::Letter,
+    d("pillow-day", "The card on the pillow, morning", Kind::Letter,
 "Good morning. You slept very well.
 
 You turned over twice, and said a name. We have not written it down.
@@ -456,7 +456,7 @@ If a guest asks for the way out, say: of course, and bring them some tea.
 
 ~Smile at the bottom of the stair, not at the top. They can hear you starting."),
     d("pell-drafts", "A sheet of practice", Kind::Letter,
-"One sentence, copied out nine times, by somebody learning another person's handwriting.
+"One short letter, tried a dozen times over, by somebody learning another person's handwriting.
 
 My dear Mother, I am well and very happy, and have been made a present of a coat.
 
@@ -488,7 +488,7 @@ Don't come, though.
 
 The sea is overhead. The light comes down through it and wanders about on the walls, and there are fish going round the masts.
 
-A shutter has come loose on the third floor of the nearest house. You watch it swing out, and swing in, and hit the stone.
+A shutter comes loose on the third floor of the nearest house. You watch it swing shut, and hit the stone, and stay there.
 
 It takes you a moment to notice that you did not hear it.
 
@@ -500,7 +500,7 @@ It does not rattle, either."),
 
 The boat knows the way, or the water does. Behind you the tower gets smaller, which you had not seen it do before: one stone roof, a rail, a bench, standing in the sea as if somebody had put them down for a moment.
 
-It rings again while you can still make it out. It does not sound far off. A dog answers it, under the keel, and then a great many people all talking at once.
+The bell goes again while you can still see the rail. It does not sound far off. A dog answers it, under the keel, and then a great many people all talking at once.
 
 Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
 
@@ -523,7 +523,7 @@ UNDER THE ROOF, doors to the cities.
 Guests arriving at a wall are asked to treat it as a floor, and it will do the same by them.
 
 ~If you have not been shown how, see the chapel."),
-    d("guest-ledger", "The register", Kind::Ledger,
+    d("guest-ledger", "The hotel register", Kind::Ledger,
 "Ruled for guest, room, and remarks. There is no column for leaving.
 
 One gentleman, who has taken forty rooms and signed for each in a different hand. They nod to one another at breakfast. We are not to say that we have noticed.
@@ -541,8 +541,8 @@ Mr Marrable. Staff side.
 You turn back a page. 712. You turn back ten.
 
 ~They always look. Do leave the pen where they can reach it. C.V."),
-    d("dinner", "On the table", Kind::Letter,
-"Six cards in one brown hand, and a menu leaning on the candlestick.
+    d("dinner", "The menu", Kind::Letter,
+"Six cards, all in the one hand, and a menu leaning on the candlestick.
 
 SOUP. It is hot.
 
@@ -605,23 +605,23 @@ You turn to the end. It is today's date, twice, and the pen is still wet.
 
 ~I put it down every day regardless. If it ever does anything else there ought to be somebody who noticed. I.T."),
     d("ships-log", "The log of the Patient Margit", Kind::Ledger,
-"Nine days out with salt and lamp oil. Light airs. Raised the harbour light at dusk.
+"Six days out with salt and lamp oil. Light airs. Raised the harbour light at dusk.
 
 Took soundings at the bar. Twelve fathoms. Ten. Eight. Five. None.
 
 I should like to be exact about this. We did not run aground. The ground was where it always was. It was the other thing that left.
 
-We came down quite slowly, and upright, between the chandler's and a public house. A gentleman on the second floor passed us in through his window.
+We came down quite slowly, and upright, and lay over afterwards, between the chandler's and a public house. A gentleman on the second floor passed us in through his window.
 
 Mate asks what to enter for our position. Have entered, Fish Street.
 
 All hands paid off. The cook will not leave, as he has bread in.
 
 ~Hung lamps on her, bow and stern. She's still a hazard to shipping."),
-    d("market-book", "The porter's book", Kind::Ledger,
-"MONDAY. Forty stalls, thirty-eight crying. You could hear us at the lighthouse.
+    d("market-book", "The market porters' book", Kind::Ledger,
+"MONDAY. Twenty-six stalls, twenty-four crying. You could hear us at the lighthouse.
 
-TUESDAY. Forty stalls. Everybody pointing.
+TUESDAY. Twenty-six stalls. Everybody pointing.
 
 WEDNESDAY. Pointing is no good for herring. You point at one and they give you the one next to it.
 
@@ -637,7 +637,7 @@ Well.
 
 In, one bell, bronze, from the harbour. Weight as stated. Dropped it on the stairs to see. Nothing.
 
-In, eleven crates, various. One of them asked for water.
+In, seventeen crates, various. One of them put out a note, asking for water.
 
 In, one carpet. Will not stay down. Have tied it to the floor.
 
@@ -645,8 +645,8 @@ In, a needle. Six men and a cart.
 
 Out, nothing. Nothing has ever gone out. I raised this with him and he seemed surprised that anybody would want to.
 
-~The bell's cage goes up when the weight comes down, and the weight hangs on a cord, and the cord is in a tin box where nobody can get a knife to it. The lid is one of his. It opens for whoever asks it nicely, he says, and then he looks round at us all, and laughs. J. Orrin, storeman."),
-    d("box-memo", "Pinned over the tin box", Kind::Letter,
+~The bell's cage goes up when the weight comes down, and the weight hangs on a cord, and the cord is in a tin box where nobody can get a knife to it. The lid is one of his. It opens for a song, he says, and then he looks round at us all, and laughs. J. Orrin, storeman."),
+    d("box-memo", "About the tin box", Kind::Letter,
 "To the storeman.
 
 You ask what happens if the lid should stick. It will not stick. It listens for one note, and there is not a throat in this city that can give it.
@@ -657,13 +657,13 @@ You ask whether you might have a chair.
 
 C.V.
 
-~No chair came. I bring a crate up from the back, the one that hums. J.O."),
+~No chair came. I bring a crate up from the back, the one that is always warm. J.O."),
     d("store-list", "What is up here", Kind::Ledger,
 "In his own hand, very fast, with blots. There are no quantities.
 
 The door from that untidy castle. It still thinks it goes somewhere.
 
-The iron thing. Its owner put it down to sleep and I thought, he'll be so much lighter. He came after it for eleven days. I have never been so well chased.
+The iron thing. Its owner put it down to sleep and I thought, he'll be so much lighter. He came after it for the best part of a month. I have never been so well chased.
 
 Somebody's wardrobe. Do not put anything in it that you want warm.
 
@@ -708,7 +708,7 @@ Noise puts them off. Not that anybody has any. A dog barked in here the first da
 There's a slate on the ceiling. I expect it's damp.
 
 ~They're on 10."),
-    d("moon-ledger", "Weights and measures", Kind::Ledger,
+    d("moon-ledger", "The moon ledger", Kind::Ledger,
 "MOONS, SMALL. To be weighed dry.
 
 One, silver, from over a lake. Four pounds two ounces. A gentleman had written to it every night for thirty years. Letters enclosed. Not weighed.
@@ -717,7 +717,7 @@ One, red, from a place with two. They manage.
 
 One, paper, from a theatre. I could not tell until I had it home. Beautiful work. Four ounces.
 
-One, full, stolen by request. The young lady said that nobody could. Eleven pounds, and she had gone to bed.
+One, full, stolen by request. The young lady said that nobody could. Ten pounds, and she had gone to bed.
 
 One, cracked. It was like that.
 
@@ -731,7 +731,7 @@ THE AUDITORS PRESENT THEIR COMPLIMENTS
 
 and regret that you were found
 
-in: the street
+in: the city
 
 during: hours
 
@@ -745,7 +745,7 @@ Kindly do not do it again until you do it again."),
 
 I write because I must; you'll appreciate that.
 
-It is all just as you said. The sea has not come over the wall. Nobody has gone out on it and not come back. I had nineteen names in the chapel from the winter before, and I have not had to add one.
+It is all just as you said. The sea has not come over the wall. Nobody has gone out on it and not come back. I had twenty-two names in the chapel from the winter before, and I have not had to add one.
 
 You asked what I would give, and I said, anything, we shall hardly need a bell if there is no flood to ring it for. You laughed and said you would take the bell, then, and whatever it was attached to.
 
@@ -759,7 +759,7 @@ A. Quay
 
 ~Not sent. It was on the desk when I called, so I read it. He writes a good plain letter. C.V."),
     d("jar-labels", "The labels", Kind::Letter,
-"They are all in the one brown hand. The jars are not quite empty, if you hold one to the lamp.
+"They are all in the one hand. The jars are not quite empty, if you hold one to the lamp.
 
 Rain on the Corn Hall roof.
 
@@ -807,9 +807,9 @@ Came up at midnight, to be sure. Stars on our side. Over there, about four o'clo
 
 Took a boat over, for the interest of it. A very nice woman gave me tea and asked if I would be staying until tomorrow, and all the others looked at her.
 
-~Back in time for supper, though I'd had tea eleven times. If you go, take a watch, and don't show it to them."),
+~Back in time for supper, though I'd had tea five times. If you go, take a watch, and don't show it to them."),
     d("quay-card", "The back of a place card", Kind::Letter,
-"It is a brown hand on the front. On the back it is a different one, large and rather shaken.
+"It is the usual hand on the front. On the back it is a different one, large and rather shaken.
 
 I have asked for the salt. Out loud. I should like it known that I said please, and that the whole table put down its forks.
 
@@ -862,17 +862,41 @@ pub const SITTER: &[&str] = &[
 pub const CLERK_ONE: &[&str] = &[
     "She writes: \"Ines Tarrow, tides. You'll have noticed the quiet. He bought it with the rest.\"",
     "She writes: \"Three bells. The market's has a net on it. The harbour's is locked in his store. The third is in the Custom House, over their heads.\"",
-    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. If one looks at you, sing. I can't hear it but THEY can.\"",
-    "She rubs the slate with her cuff and writes: \"Nobody has rung anything in years. I only do tides.\"",
+    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. Don't run, they notice running. If one looks at you, sing. I can't hear it but THEY can.\"",
+    "She rubs the slate with her cuff and writes: \"Nobody has rung anything since. I only do tides.\"",
 ];
 pub const CLERK_TWO: &[&str] = &[
     "She has her palm flat on the counter. She writes: \"That was a bell. Don't tell me it wasn't.\"",
-    "She writes: \"His store is the brick one, left side. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"His store is the brick one, on your right going up. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
     "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
 ];
 pub const CLERK_THREE: &[&str] = &[
     "She writes: \"Two!\" and underlines it, and goes over the line again.",
-    "She writes: \"Custom House, right side, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
+    "She writes: \"Custom House, on your left going up, his face over the door. They sit and count. I have never once seen one of them look at a ceiling.\"",
+];
+/// The same, for whoever went about it in some other order.
+pub const CLERK_OURS_FIRST: &[&str] = &[
+    "She has both hands flat on the counter. She writes: \"That was OURS. Right in front of me. Don't tell me it wasn't.\"",
+    "She writes: \"Two more. The market's has a net on it, on your left going up, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"The other's in the Custom House, his face over the door. They sit and count. I have never once seen one of them look at a ceiling.\"",
+];
+pub const CLERK_CUSTOM_FIRST: &[&str] = &[
+    "She writes: \"That was the Custom House.\" She looks at it, and adds: \"You were meant to leave that one till last. It's the hard one.\"",
+    "She writes: \"The market's has a net on it, on your left going up, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+    "She writes: \"Ours is in his store, the brick one, on your right going up. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it. Bring it back to the frame and it will know what to do.\"",
+];
+pub const CLERK_OURS_LEFT: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"That leaves ours. His store is the brick one, on your right going up. Barred on the INSIDE. There's a loading door upstairs and one of his plates beside it.\"",
+    "She writes: \"Bring ours back to the frame and it will know what to do. It's lighter than it looks. Set it down if they turn round.\"",
+];
+pub const CLERK_MARKET_LEFT: &[&str] = &[
+    "She writes: \"Two!\" and underlines it, and goes over the line again.",
+    "She writes: \"That leaves the market's, on your left going up, under the big roof. It has a net on it, and they keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
+];
+pub const CLERK_HUNG: &[&str] = &[
+    "She points past your shoulder with the chalk. She writes: \"I had to sign for that. Go and lean on it.\"",
+    "She writes: \"I'd do it myself, but then there'd be nobody at the counter.\"",
 ];
 pub const CLERK_FOUR: &[&str] = &[
     "She writes: \"The vault's at the back of the Exchange. Anselm Quay signed it. I witnessed it. I thought it was about the fishing.\"",
@@ -903,8 +927,10 @@ pub const WARDROBE: &[&str] = &[
 ];
 pub const CRATE: &[&str] = &[
     "It is dark in there. It seems to be asleep.",
-    "There is a small sound of chewing. You could swear there is; there are no sounds here.",
+    "Something in there is chewing. You can feel it through the boards.",
 ];
+/// The same crate, once there are sounds again.
+pub const CRATE_HEARD: &[&str] = &["There is a small sound of chewing. It stops when you listen."];
 pub const TRUNK: &[&str] = &[
     "Fourteen bare feet. One of them moves a little to the left.",
     "You put the sheet back down. All the feet have turned to point at you.",
@@ -914,9 +940,10 @@ pub const SPARE_DOOR: &[&str] = &[
     "Blue: rain. Yellow: a hillside, by the smell. You leave it on black for a moment and then you turn it back rather quickly.",
 ];
 pub const NEEDLE: &[&str] = &[
-    "You take hold of it between finger and thumb and lift. The table creaks. The building creaks. The needle stays where it is.",
+    "You take hold of it between finger and thumb and lift. The table bows. A plank in the floor bows. The needle stays where it is.",
     "It is a gold-tipped needle that weighs about as much as the ship. You wonder what it is like when it is not being a needle.",
 ];
+pub const SLATS: &[&str] = &["Oak slats, shut tight, and bronze behind them. You rap one with a knuckle, and all six of them shiver."];
 pub const VAULT_SHUT: &[&str] = &[
     "Three bolts, each as thick as your wrist, each with the name of a bell on it. There is no keyhole. There is nowhere there has ever been a keyhole.",
     "You turn the wheel. It turns very easily and does nothing, like most of the things he leaves out for people.",

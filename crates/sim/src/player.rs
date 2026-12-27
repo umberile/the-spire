@@ -12,8 +12,11 @@ pub const CROUCH: f32 = 1.12;
 pub const STEP: f32 = 0.44;
 const PROBE: f32 = 0.17;
 const GRAVITY: f32 = 12.5;
-/// Seconds the view takes to come round when "up" changes.
+/// Seconds the view takes to come round when "up" changes by a quarter turn.
+/// More of a turn takes longer, so that it never becomes a spin.
 const TIPPING: f32 = 0.62;
+/// How quickly the eye makes up what a step has cost it, per second.
+const CATCH_UP: f32 = 21.0;
 /// Steeper than this (cosine) and you slide.
 pub const WALKABLE: f32 = 0.66;
 
@@ -48,8 +51,13 @@ pub struct Player {
     pub vel: Vec3,
     pub grounded: bool,
     pub crouch: f32,
-    /// Eye height still to be caught up after a step.
+    /// How fast the knees are bending.
+    #[serde(default)]
+    pub crouch_v: f32,
+    /// Eye height still to be caught up after a step, and how fast it is coming.
     pub ease: f32,
+    #[serde(default)]
+    pub ease_v: f32,
     /// Where the eye still is, and which way it is still turned, after "up"
     /// changed all at once: for the camera only. It catches up as `tip` goes
     /// from 0 to 1.
@@ -58,6 +66,9 @@ pub struct Player {
     pub lag: Vec3,
     #[serde(default)]
     pub tip: f32,
+    /// Seconds that takes, this time.
+    #[serde(default = "tipping")]
+    pub turn: f32,
     pub stride: f32,
     pub ground: u8,
     /// The loose thing or moving part underfoot, or `u32::MAX`.
@@ -67,6 +78,10 @@ pub struct Player {
 
 fn nothing() -> u32 {
     u32::MAX
+}
+
+fn tipping() -> f32 {
+    TIPPING
 }
 
 pub struct Moved {
@@ -90,10 +105,13 @@ impl Player {
             vel: Vec3::ZERO,
             grounded: true,
             crouch: 0.0,
+            crouch_v: 0.0,
             ease: 0.0,
+            ease_v: 0.0,
             sway: Quat::IDENTITY,
             lag: Vec3::ZERO,
             tip: 1.0,
+            turn: TIPPING,
             stride: 0.0,
             ground: Mat::Earth as u8,
             on: u32::MAX,
@@ -114,8 +132,32 @@ impl Player {
     pub fn height(&self) -> f32 {
         STAND + (CROUCH - STAND) * self.crouch
     }
+    /// How far the eyes are above the feet.
+    pub fn eye_height(&self) -> f32 {
+        self.height() - 0.14 + self.ease
+    }
+    /// Bend the knees or straighten them: starting and stopping gently, and just
+    /// as gently if the traveller thinks better of it half-way.
+    fn bend(&mut self, want: f32, dt: f32) {
+        const PUSH: f32 = 100.0;
+        let far = want - self.crouch;
+        // As fast as can still be stopped in time.
+        let v = far.signum() * ((2.0 * PUSH * far.abs() + (0.5 * PUSH * dt).powi(2)).sqrt() - 0.5 * PUSH * dt);
+        self.crouch_v += (v - self.crouch_v).clamp(-PUSH * dt, PUSH * dt);
+        let to = self.crouch + self.crouch_v * dt;
+        let there = (want - to) * far <= 1e-6 && self.crouch_v * far >= 0.0;
+        self.crouch = if there { want } else { to.clamp(0.0, 1.0) };
+        if there || self.crouch != to {
+            self.crouch_v = 0.0;
+        }
+    }
     pub fn eye(&self) -> Vec3 {
-        self.pos + self.up() * (self.height() - 0.14 + self.ease)
+        self.pos + self.up() * self.eye_height()
+    }
+    /// All of it numbers, and a frame that is a turn and nothing else.
+    pub fn sound(&self) -> bool {
+        let v = [self.yaw, self.pitch, self.crouch, self.crouch_v, self.ease, self.ease_v, self.tip, self.turn, self.stride];
+        self.pos.is_finite() && self.vel.is_finite() && self.lag.is_finite() && self.frame.is_normalized() && self.sway.is_normalized() && v.iter().all(|x| x.is_finite())
     }
 
     /// Carry everything about the traveller through a doorway.
@@ -181,9 +223,11 @@ impl Player {
         self.yaw = 0.0;
         self.pitch = gaze.dot(up).clamp(-1.0, 1.0).asin().clamp(-0.62, 1.2);
         self.pos = mid + up * (off - long * 0.5);
-        self.ease = 0.0;
+        (self.ease, self.ease_v) = (0.0, 0.0);
         self.grounded = false;
         self.sway = (was * self.look_rot().inverse()).normalize();
+        let round = 2.0 * self.sway.w.abs().min(1.0).acos();
+        self.turn = (TIPPING * round / std::f32::consts::FRAC_PI_2).clamp(0.45, 0.95);
         self.lag = at - self.eye();
         self.tip = 0.0;
         true
@@ -205,14 +249,16 @@ impl Player {
 
         // Crouch, and only stand again when there is room.
         let want = if inp.crouch { 1.0 } else { 0.0 };
-        if want < self.crouch {
+        if want < self.crouch || self.crouch_v < 0.0 {
             let top = self.pos + up * (self.height() - RADIUS);
             let need = (STAND - self.height()).max(0.0) + 0.02;
             if sweep_ball(&tris, top, up, need, RADIUS * 0.9).is_none() {
-                self.crouch = (self.crouch - dt * 7.0).max(0.0);
+                self.bend(want, dt);
+            } else {
+                self.crouch_v = 0.0;
             }
         } else {
-            self.crouch = (self.crouch + dt * 7.0).min(want);
+            self.bend(want, dt);
         }
 
         // Wanted velocity along the floor.
@@ -248,14 +294,24 @@ impl Player {
         // Move in short steps so nothing thin is ever jumped over.
         let was_grounded = self.grounded;
         let fall = -vu;
-        let start_eye = self.eye();
+        let (start, start_eye) = (self.pos, self.eye());
         let dist = self.vel.length() * dt;
         let n = (dist / 0.08).ceil().max(1.0);
         for _ in 0..n as usize {
             self.pos += self.vel * (dt / n);
             self.push_out(&tris, up, &mut out.pushed);
         }
-        self.find_floor(&tris, up, was_grounded, dt);
+        self.find_floor(&tris, up, was_grounded, start, dt);
+        if !self.grounded {
+            // Shouldered up by a corner, and maybe let down again: the eye does
+            // not rattle. It is never left behind up in a ceiling.
+            let shoved = (self.pos - start).dot(up) + fall * dt;
+            if shoved > 0.02 {
+                self.ease = (self.ease - shoved).max(-0.75);
+            } else if shoved < -0.02 && self.ease < 0.0 {
+                self.ease = (self.ease - shoved).min(0.0);
+            }
+        }
         if self.grounded && !was_grounded && fall > 1.5 {
             out.landed = Some(fall);
         }
@@ -267,8 +323,12 @@ impl Player {
             self.stride += v.length() * dt / if self.crouch > 0.5 { 1.0 } else if speed > 5.0 { 2.1 } else { 1.45 };
             out.step = before.floor() != self.stride.floor() && v.length() > 0.4;
         }
-        self.ease *= (-14.0 * dt).exp();
-        self.tip = (self.tip + dt / TIPPING).min(1.0);
+        // A step moves the feet at once. The eye sets off after them from the
+        // speed it was going at, so that a stair is a slope and not a ratchet.
+        let (e, v, k) = (self.ease, self.ease_v + CATCH_UP * self.ease, (-CATCH_UP * dt).exp());
+        self.ease = (e + v * dt) * k;
+        self.ease_v = (v - CATCH_UP * (e + v * dt)) * k;
+        self.tip = (self.tip + dt / self.turn.max(0.1)).min(1.0);
 
         // Doorways are crossed by the eye, because that is what sees.
         let end_eye = self.eye();
@@ -324,7 +384,7 @@ impl Player {
         }
     }
 
-    fn find_floor(&mut self, tris: &[Tri], up: Vec3, was: bool, dt: f32) {
+    fn find_floor(&mut self, tris: &[Tri], up: Vec3, was: bool, start: Vec3, dt: f32) {
         let rising = self.vel.dot(up) > 0.05;
         if rising {
             self.grounded = false;
@@ -358,11 +418,13 @@ impl Player {
             return;
         }
         let floor = self.pos + up * (lift - d - PROBE);
-        let rise = (floor - self.pos).dot(up);
+        // From where the feet were, whatever has nudged them in between.
+        let rise = (floor - start).dot(up);
         self.pos = floor;
-        self.ease = (self.ease - rise).clamp(-0.5, 0.5);
-        if !was {
-            self.ease = 0.0;
+        // Down on to it out of the air, the eye has come all the way with the
+        // feet. Up on to it, off a jump, is a step like any other.
+        if was || rise > 0.0 {
+            self.ease = (self.ease - rise).clamp(-0.75, 0.5);
         }
         self.grounded = true;
         self.ground = best.mat;

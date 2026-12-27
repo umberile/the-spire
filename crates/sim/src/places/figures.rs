@@ -3,7 +3,7 @@
 use crate::geo::*;
 use crate::rng::{fbm3, noise3, smooth, Rng};
 use crate::sdf::*;
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Cloth hanging in `n` rounded folds with sharp valleys between them, as a
@@ -23,8 +23,88 @@ pub fn hooded(cell: f32) -> Mesh {
     hooded_part(cell, -1.0, 11.0)
 }
 
-/// The part of it between two heights, broken off roughly at each.
+/// Where a block has parted: flat chips at all angles, each with its own
+/// height, as stone breaks and nothing else does.
+pub fn chipped(p: Vec2, size: f32, seed: f32) -> f32 {
+    let q = p / size;
+    let c = q.floor();
+    let any = |i: Vec2, k: f32| noise3(v3(i.x * 1.37 + 0.41, i.y * 1.61 + 0.23, seed + k * 3.7)) * 1.6;
+    let mut best = (f32::MAX, 0.0);
+    for j in -1..=1 {
+        for i in -1..=1 {
+            let at = c + v2(i as f32, j as f32);
+            let mid = at + 0.5 + 0.45 * v2(any(at, 1.0), any(at, 2.0));
+            let d = (q - mid).length_squared();
+            if d < best.0 {
+                best = (d, 0.34 * any(at, 3.0) + (q - mid).dot(v2(any(at, 4.0), any(at, 5.0))) * 0.75);
+            }
+        }
+    }
+    best.1 * size
+}
+
+/// How far above the break a point is, in a figure broken off at `y`.
+fn parted(p: Vec3, y: f32) -> f32 {
+    let q = v2(p.x, p.z);
+    let d = p.y - (y + 0.16 * p.x - 0.12 * p.z);
+    // The chips are dear, and make no odds away from it.
+    if d.abs() > 0.75 { d } else { d - chipped(q, 1.10, y) * 0.50 - chipped(q, 0.45, y + 5.0) * 0.30 }
+}
+
+/// The part of it between two heights, broken off at each. What was inside
+/// the stone comes out as `Mat::Rock`: put it in place with `set`.
 pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
+    part(cell, y0, y1, false)
+}
+
+/// The head of the one that fell. Somebody had begun on a face in there, and
+/// left the chisel marks, and most of one side has since come away.
+pub fn fallen_head(cell: f32) -> Mesh {
+    part(cell, 7.40, 11.0, true)
+}
+
+/// A face as far as the first carver takes it: planes, and no likeness.
+fn blocked_out(p: Vec3) -> f32 {
+    let q = Quat::from_rotation_x(0.10).inverse() * (p - v3(0.0, 8.36, 0.36));
+    if q.length() > 1.4 {
+        return q.length() - 1.0;
+    }
+    let s = v3(q.x.abs(), q.y, q.z);
+    let mut d = ellipsoid(q, v3(0.0, 0.02, -0.02), v3(0.47, 0.80, 0.50));
+    // The front of it is flat to either side of the nose.
+    d = smax(d, s.dot(v3(0.42, 0.0, 0.908)) - 0.475, 0.07);
+    d = smax(d, q.dot(v3(0.0, 0.42, 0.908)) - 0.55, 0.05);
+    // Brow, nose, cheek, mouth and chin.
+    d = smin(d, limb(s, v3(0.03, 0.215, 0.475), v3(0.31, 0.190, 0.330), 0.060, 0.050), 0.05);
+    d = smin(d, limb(q, v3(0.0, 0.20, 0.475), v3(0.0, -0.130, 0.615), 0.045, 0.085), 0.045);
+    d = smin(d, sphere(s, v3(0.075, -0.150, 0.520), 0.060), 0.03);
+    d = smax(d, -ellipsoid(s, v3(0.190, 0.085, 0.500), v3(0.120, 0.075, 0.120)), 0.05);
+    d = smin(d, ellipsoid(s, v3(0.185, 0.075, 0.365), v3(0.095, 0.058, 0.072)), 0.02);
+    d = smin(d, limb(s, v3(0.0, -0.315, 0.475), v3(0.115, -0.325, 0.410), 0.042, 0.022), 0.03);
+    d = smin(d, limb(s, v3(0.0, -0.405, 0.465), v3(0.090, -0.395, 0.410), 0.046, 0.028), 0.03);
+    d = smax(d, -limb(s, v3(0.0, -0.360, 0.530), v3(0.130, -0.355, 0.450), 0.020, 0.012), 0.012);
+    d = smin(d, sphere(q, v3(0.0, -0.585, 0.400), 0.105), 0.10);
+    // The lids are down: that much was agreed.
+    d = d.max(-(limb(s, v3(0.105, 0.048, 0.470), v3(0.270, 0.050, 0.395), 0.012, 0.010)));
+    d
+}
+
+/// Set a broken figure in place, dyed as `add_dyed` would, except that where
+/// it is broken it is rough.
+pub fn set(g: &mut Geo, m: &Mesh, rough: [f32; 3]) {
+    let first = g.mesh.verts.len();
+    g.add_dyed(m);
+    for (v, o) in g.mesh.verts[first..].iter_mut().zip(&m.verts) {
+        if o.mat & 0xff == Mat::Rock as u32 {
+            v.mat = Mat::Rock as u32 | FROM_SIDES;
+            for c in 0..3 {
+                v.color[c] = (o.color[c] as f32 * rough[c]) as u8;
+            }
+        }
+    }
+}
+
+fn part(cell: f32, y0: f32, y1: f32, faced: bool) -> Mesh {
     let tip = Quat::from_rotation_x(0.16).inverse();
     let hollow = move |p: Vec3| {
         let q = tip * (p - v3(0.0, 8.45, 0.05));
@@ -32,7 +112,22 @@ pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
         let w = 0.56 * smooth(1.25, 0.1, q.y) + 0.02;
         ellipsoid(q, v3(0.0, -0.05, 1.05), v3(w.max(0.05), 1.12, 1.02))
     };
-    let f = move |p: Vec3| {
+    // Below the neck there is no hood to be hollow.
+    let hooded = y1 > 8.0;
+    // How far outside the part that is wanted.
+    let beyond = move |p: Vec3| {
+        let under = if y0 > 0.0 { -parted(p, y0) } else { -9.0 };
+        under.max(if y1 < 10.0 { parted(p, y1) } else { -9.0 }) * 0.75
+    };
+    let face = move |p: Vec3| {
+        let q = v2(p.y - 8.10, p.z);
+        // A piece has come off it, from over one eye to the corner of the jaw.
+        let gone = p.dot(v3(-0.80, -0.36, 0.48)) - 8.36 * -0.36 - 0.52 + chipped(q, 0.30, 2.0) * 0.55;
+        (blocked_out(p), gone * 0.8)
+    };
+    // Seen from below, on its back, the gap under a mantle is only a nuisance.
+    let lined = if y0 > 0.0 && !hooded { 0.42 } else { 0.06 };
+    let body = move |p: Vec3| {
         let a = p.x.atan2(p.z);
         let low = smooth(7.0, 0.2, p.y);
         let folds = pleats(a, p.y * 0.5, 15.0, 1.7) * (0.05 + 0.27 * low) + pleats(a, p.y * 0.7, 31.0, 4.1) * 0.07 * smooth(4.5, 0.0, p.y) - 0.10 * low;
@@ -61,9 +156,13 @@ pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
         // A mantle over the shoulders, its hem standing clear of the robe.
         let hem = 5.75 + 0.10 * (a * 5.0).cos();
         let fall = smooth(8.0, 6.0, p.y);
-        let trim = 0.035 * smooth(0.04, 0.0, (p.y - hem - 0.22).abs() - 0.07);
-        let cape = robe(p, hem, 8.15, v2(1.94, 1.38), v2(0.72, 0.62)) - (pleats(a, p.y, 19.0, 3.3) * 0.13 - 0.03) * fall - trim;
-        d = smin(d, cape, 0.06);
+        let (deep, edge) = if lined > 0.1 { (0.05, 0.0) } else { (0.13, 0.035) };
+        let trim = edge * smooth(0.04, 0.0, (p.y - hem - 0.22).abs() - 0.07);
+        let cape = robe(p, hem, 8.15, v2(1.94, 1.38), v2(0.72, 0.62)) - (pleats(a, p.y, 19.0, 3.3) * deep - 0.03) * fall - trim;
+        d = smin(d, cape, lined);
+        if lined > 0.1 {
+            d = smin(d, robe(p, hem - 1.1, hem + 0.5, v2(1.45, 1.05), v2(1.96, 1.40)), 0.25);
+        }
         // Cowl and hood, drawn up to a point.
         d = smin(d, ellipsoid(p, v3(0.0, 7.72, 0.16), v3(1.12, 0.40, 1.02)), 0.22);
         let q = tip * (p - v3(0.0, 8.45, 0.05));
@@ -71,19 +170,62 @@ pub fn hooded_part(cell: f32, y0: f32, y1: f32) -> Mesh {
         hood = smin(hood, limb(q, v3(0.0, 0.85, -0.05), v3(0.0, 1.95, -0.40), 0.50, 0.05), 0.55);
         hood += (q.y * 2.6 + q.z * 2.0).sin() * 0.025 - 0.045 * (0.5 + 0.5 * (q.y * 5.0 - q.z * 6.0 + (q.x * 2.0).sin()).sin()).powi(3);
         d = smin(d, hood, 0.18);
-        d = smax(d, -hollow(p), 0.10);
+        if hooded {
+            let hollow = hollow(p);
+            d = smax(d, -hollow, 0.10);
+            // Turned back at the edge, a good thick roll of it.
+            d = smin(d, v2(hood, hollow).length() - 0.075, 0.07);
+        }
         d += noise3(p * 3.1) * 0.018;
-        let rough = fbm3(p * 1.3, 3) * 0.55;
-        d.max(-p.y).max(y0 + rough - p.y).max(p.y - y1 - rough)
+        if faced {
+            let (face, gone) = face(p);
+            d = smin(d, face.max(gone), 0.03);
+        }
+        d.max(-p.y)
     };
-    let mut m = sculpt(v3(-2.7, y0.max(0.0) - 0.7, -2.4), v3(2.7, y1.min(10.2) + 0.7, 2.9), cell, Mat::Carved, [1.0; 3], &f);
-    // Nothing looks back out of the hood.
-    for v in &mut m.verts {
-        let k = smooth(0.02, 0.16, hollow(v.p()));
-        let depth = smooth(1.05, 0.45, v.pos[2] - 0.05);
-        let c = (255.0 * (1.0 - (1.0 - k) * (0.55 + 0.43 * depth))) as u8;
-        v.color = [c, c, c, (255.0 * (0.15 + 0.85 * k)) as u8];
+    let f = move |p: Vec3| {
+        let cut = beyond(p);
+        if cut > 0.10 { cut } else { body(p).max(cut) }
+    };
+    let (lo, hi) = (v3(-2.7, y0.max(0.0) - 0.7, -2.4), v3(2.7, y1.min(10.2) + 0.7, 2.9));
+    let (lo, hi) = if y0 > 7.0 { (lo.with_x(-1.7).with_z(-1.7), hi.with_x(1.7).with_z(1.8)) } else { (lo, hi) };
+    let mut m = sculpt_near(lo, hi, cell, 1.5, Mat::Carved, [1.0; 3], &f);
+    if lined > 0.1 {
+        agree(&mut m);
     }
+    inlay(&mut m, Mat::Rock, |p, _| {
+        let fresh = (-0.8 - beyond(p)).max(body(p) - cell * (0.4 * noise3(p * 5.0) - 0.5));
+        let (at, gone) = if faced { face(p) } else { (9.0, -9.0) };
+        fresh.min((gone.abs() - 0.6 * cell).max(at))
+    });
+    for v in &mut m.verts {
+        let (p, n) = (v.p(), v.n());
+        let in_face = if faced { face(p) } else { (9.0, -9.0) };
+        let broken = v.mat == Mat::Rock as u32;
+        // Rain has not been at the inside of the stone for as long.
+        let mut c = if broken { 0.86 + 0.24 * noise3(p * 4.0) } else { 1.0 };
+        let mut sky = 1.0;
+        if hooded {
+            // Nothing looks back out of the hood.
+            let k = smooth(0.02, 0.16, hollow(p));
+            let depth = smooth(1.05, 0.45, p.z - 0.05);
+            c *= 1.0 - (1.0 - k) * if faced { 0.12 + 0.62 * depth } else { 0.55 + 0.43 * depth };
+            sky = 0.15 + 0.85 * k;
+            if faced && in_face.0.abs() < 0.10 {
+                // Tooth of the chisel, all one way.
+                c = c.max(0.42) * (0.90 + 0.10 * ((p.y * 1.6 + p.x * 0.7) * 38.0 + 2.0 * noise3(p * 3.0)).sin());
+                sky = sky.max(0.40);
+            }
+        }
+        // The creases hold what the crowns have lost.
+        let e = 3.0 * cell;
+        c *= 1.0 - if lined > 0.1 { 0.20 } else { 0.55 } * (1.0 - f(p + n * e) / e).clamp(0.0, 1.0).powi(2);
+        let c = (c * 255.0).min(255.0) as u8;
+        v.color = [c, c, c, (255.0 * sky) as u8];
+        // Laid on from the sides, wherever it ends up.
+        v.mat |= FROM_SIDES;
+    }
+    thin(&mut m, cell * 0.07);
     m
 }
 
@@ -104,147 +246,6 @@ pub fn ball(g: &mut Geo, seg: usize) {
         })
         .collect();
     g.lathe(&prof, seg);
-}
-
-/// Someone kneeling, about a metre tall, facing +z. `bow` tips the head.
-pub fn kneeler(bow: f32, seed: f32, robe_tint: [f32; 3]) -> Mesh {
-    let f = move |p: Vec3| {
-        let a = p.x.atan2(p.z + 0.1);
-        let fold = (pleats(a, p.y * 3.0, 13.0, seed) * 0.034 - 0.012) * smooth(0.80, 0.02, p.y) + pleats(p.y * 5.0 + a * 0.8, a * 2.0, 7.0, seed) * 0.007;
-        let lean = |y: f32| 0.02 + bow * 0.16 * y;
-        let mut d = ellipsoid(p, v3(0.0, 0.15, -0.10), v3(0.31, 0.24, 0.44)) - fold;
-        d = smin(d, limb(p, v3(0.0, 0.25, -0.06), v3(0.0, 0.74, lean(0.74)), 0.235, 0.165) - fold, 0.12);
-        d = smin(d, ellipsoid(p, v3(0.0, 0.74, lean(0.74)), v3(0.225, 0.10, 0.135)), 0.10);
-        for s in [-1.0f32, 1.0] {
-            let (sh, el, ha) = (v3(s * 0.19, 0.72, lean(0.72)), v3(s * 0.215, 0.50, 0.10 + lean(0.5)), v3(s * 0.035, 0.60, 0.27 + lean(0.6)));
-            d = smin(d, limb(p, sh, el, 0.075, 0.075).min(limb(p, el, ha, 0.072, 0.060)), 0.05);
-            d = smin(d, limb(p, ha + v3(0.0, -0.02, -0.03), ha + v3(s * 0.05, -0.17, -0.08), 0.055, 0.025), 0.05);
-        }
-        let c = v3(0.0, 0.93, 0.03 + lean(0.93));
-        let q = Quat::from_rotation_x(0.15 + bow * 0.8).inverse() * (p - c);
-        let mut hood = ellipsoid(q, Vec3::ZERO, v3(0.125, 0.155, 0.145));
-        hood = smin(hood, limb(q, v3(0.0, 0.08, -0.02), v3(0.0, 0.17, -0.07), 0.07, 0.02), 0.06);
-        d = smin(d, hood, 0.05);
-        let hollow = ellipsoid(q, v3(0.0, -0.015, 0.12), v3(0.075, 0.105, 0.115));
-        d = smax(d, -hollow, 0.015);
-        d.max(-p.y - 0.06) + noise3(p * 22.0) * 0.003
-    };
-    let mut g = Geo::default();
-    g.uv_scale = 0.6;
-    g.mat(Mat::Cloth, robe_tint);
-    sculpt_into(&mut g, v3(-0.42, -0.07, -0.62), v3(0.42, 1.20, 0.66), 0.0175, &f);
-    hands(&mut g, v3(0.0, 0.655, 0.315 + bow * 0.16 * 0.6));
-    face(&mut g, v3(0.0, 0.915, 0.075 + 0.02 + bow * 0.16 * 0.93), 0.15 + bow * 0.8, 0.072, [0.42, 0.32, 0.26]);
-    g.mesh
-}
-
-/// Two hands pressed together, fingers up.
-fn hands(g: &mut Geo, at: Vec3) {
-    let f = |p: Vec3| {
-        let mut d = f32::MAX;
-        for s in [-1.0f32, 1.0] {
-            d = d.min(boxd(p, v3(s * 0.011, -0.018, 0.0), v3(0.0095, 0.036, 0.034), 0.008));
-            for i in 0..4 {
-                let z = -0.024 + 0.0162 * i as f32;
-                let l = [0.040, 0.054, 0.058, 0.048][i];
-                d = smin(d, limb(p, v3(s * 0.010, 0.012, z), v3(s * 0.0085, 0.018 + l, z * 0.8), 0.0085, 0.0062), 0.004);
-            }
-            d = smin(d, limb(p, v3(s * 0.013, -0.02, -0.03), v3(s * 0.008, 0.025, -0.046), 0.010, 0.007), 0.006);
-        }
-        d
-    };
-    let (m, t) = (g.mat, g.tint);
-    g.mat(Mat::Wax, [0.42, 0.32, 0.26]);
-    g.place(at, Quat::from_rotation_x(0.22), |g| sculpt_into(g, v3(-0.035, -0.07, -0.07), v3(0.035, 0.10, 0.05), 0.0052, &f));
-    g.mat(m, t);
-}
-
-/// A shadowed face just inside a hood.
-fn face(g: &mut Geo, at: Vec3, tip: f32, r: f32, skin: [f32; 3]) {
-    let f = move |p: Vec3| {
-        let mut d = ellipsoid(p, Vec3::ZERO, v3(0.92, 1.30, 0.80));
-        d = smin(d, limb(p, v3(0.0, 0.30, 0.74), v3(0.0, -0.12, 0.98), 0.09, 0.16), 0.15);
-        d = smin(d, ellipsoid(p, v3(0.0, 0.42, 0.62), v3(0.62, 0.12, 0.22)), 0.12);
-        for s in [-1.0f32, 1.0] {
-            d = smax(d, -ellipsoid(p, v3(s * 0.33, 0.20, 0.86), v3(0.20, 0.13, 0.20)), 0.08);
-        }
-        smax(d, -ellipsoid(p, v3(0.0, -0.52, 0.90), v3(0.30, 0.045, 0.14)), 0.05)
-    };
-    g.mat(Mat::Wax, skin);
-    g.place(at, Quat::from_rotation_x(tip), |g| {
-        g.with(Affine3A::from_scale(Vec3::splat(r)), |g| sculpt_into(g, Vec3::splat(-1.5), Vec3::splat(1.5), 0.13, &f))
-    });
-}
-
-/// Someone on their feet, 1.72 m, wrapped against the wind, facing +z.
-pub fn stander(seed: f32, coat: [f32; 3], ash: [f32; 3], arms: f32) -> Mesh {
-    let f = move |p: Vec3| {
-        let a = p.x.atan2(p.z);
-        let fold = (pleats(a, p.y * 1.7, 12.0, seed) * 0.036 - 0.010) * smooth(1.35, 0.1, p.y) + pleats(p.y * 4.0 + a, a * 2.0, 8.0, seed) * 0.005;
-        let mut d = robe(p, 0.06, 1.42, v2(0.27, 0.23), v2(0.205, 0.135)) - fold;
-        d = smin(d, ellipsoid(p, v3(0.0, 1.36, -0.01), v3(0.245, 0.11, 0.145)), 0.10);
-        for s in [-1.0f32, 1.0] {
-            let (sh, el) = (v3(s * 0.215, 1.32, 0.0), v3(s * (0.27 - 0.03 * arms), 1.04, 0.04 + 0.05 * arms));
-            let ha = v3(s * (0.24 - 0.17 * arms), 0.86 + 0.18 * arms, 0.08 + 0.15 * arms);
-            d = smin(d, limb(p, sh, el, 0.075, 0.068).min(limb(p, el, ha, 0.068, 0.056)), 0.05);
-            d = d.min(ellipsoid(p, v3(s * 0.10, 0.035, 0.09), v3(0.055, 0.05, 0.13)));
-        }
-        // Scarf, then hood.
-        d = smin(d, ellipsoid(p, v3(0.0, 1.44, 0.03), v3(0.135, 0.075, 0.135)), 0.03);
-        let q = p - v3(0.0, 1.60, 0.01);
-        let mut hood = ellipsoid(q, Vec3::ZERO, v3(0.122, 0.150, 0.140));
-        hood = smin(hood, limb(q, v3(0.0, 0.05, -0.05), v3(0.0, 0.02, -0.17), 0.08, 0.03), 0.06);
-        let hollow = ellipsoid(q, v3(0.0, -0.01, 0.115), v3(0.082, 0.112, 0.10));
-        d = smin(d, smax(hood, -hollow, 0.015), 0.02);
-        d + noise3(p * 20.0) * 0.003
-    };
-    let mut g = Geo::default();
-    g.uv_scale = 0.6;
-    g.mat(Mat::Cloth, coat);
-    sculpt_into(&mut g, v3(-0.40, -0.03, -0.36), v3(0.40, 1.82, 0.40), 0.019, &f);
-    // Ash rubbed into the shoulders and the brow.
-    for v in &mut g.mesh.verts {
-        let k = smooth(0.95, 1.5, v.pos[1]) * (0.55 + 0.45 * noise3(v.p() * 11.0)).clamp(0.0, 1.0);
-        for c in 0..3 {
-            v.color[c] = ((v.color[c] as f32) * (1.0 - k) + ash[c] * 255.0 * k) as u8;
-        }
-    }
-    face(&mut g, v3(0.0, 1.595, 0.058), 0.0, 0.078, [0.50, 0.47, 0.45]);
-    g.mesh
-}
-
-/// Someone sitting on something 0.44 m high, facing +z.
-pub fn sitter(coat: [f32; 3], ash: [f32; 3]) -> Mesh {
-    let f = move |p: Vec3| {
-        let fold = pleats(p.x * 9.0 + p.y * 4.0 - p.z * 5.0, p.z * 4.0, 5.0, 1.0) * 0.014 - 0.005;
-        let mut d = ellipsoid(p, v3(0.0, 0.52, -0.04), v3(0.23, 0.14, 0.22));
-        d = smin(d, limb(p, v3(0.0, 0.55, -0.05), v3(0.0, 0.98, 0.04), 0.20, 0.155), 0.10);
-        for s in [-1.0f32, 1.0] {
-            let (hip, knee, foot) = (v3(s * 0.10, 0.53, 0.02), v3(s * 0.135, 0.52, 0.40), v3(s * 0.12, 0.08, 0.40));
-            d = smin(d, limb(p, hip, knee, 0.10, 0.085).min(limb(p, knee, foot, 0.095, 0.10)) - fold, 0.06);
-            d = d.min(ellipsoid(p, v3(s * 0.12, 0.035, 0.47), v3(0.055, 0.05, 0.13)));
-            let (sh, el, ha) = (v3(s * 0.205, 0.96, 0.03), v3(s * 0.235, 0.72, 0.16), v3(s * 0.06, 0.63, 0.40));
-            d = smin(d, limb(p, sh, el, 0.075, 0.07).min(limb(p, el, ha, 0.068, 0.05)), 0.05);
-        }
-        d = smin(d, ellipsoid(p, v3(0.0, 1.01, 0.03), v3(0.235, 0.10, 0.145)), 0.08);
-        let q = Quat::from_rotation_x(0.35).inverse() * (p - v3(0.0, 1.22, 0.09));
-        let mut hood = ellipsoid(q, Vec3::ZERO, v3(0.122, 0.150, 0.140));
-        hood = smin(hood, limb(q, v3(0.0, 0.05, -0.05), v3(0.0, 0.0, -0.17), 0.08, 0.03), 0.06);
-        d = smin(d, smax(hood, -ellipsoid(q, v3(0.0, -0.01, 0.115), v3(0.082, 0.112, 0.10)), 0.015), 0.04);
-        d + noise3(p * 20.0) * 0.003
-    };
-    let mut g = Geo::default();
-    g.uv_scale = 0.6;
-    g.mat(Mat::Cloth, coat);
-    sculpt_into(&mut g, v3(-0.40, -0.03, -0.34), v3(0.40, 1.46, 0.66), 0.019, &f);
-    for v in &mut g.mesh.verts {
-        let k = smooth(0.75, 1.15, v.pos[1]) * (0.5 + 0.5 * noise3(v.p() * 11.0)).clamp(0.0, 1.0);
-        for c in 0..3 {
-            v.color[c] = ((v.color[c] as f32) * (1.0 - k) + ash[c] * 255.0 * k) as u8;
-        }
-    }
-    face(&mut g, v3(0.0, 1.205, 0.140), 0.35, 0.078, [0.50, 0.47, 0.45]);
-    g.mesh
 }
 
 /// A dead tree: its trunk and great limbs, and separately its thin crown.
@@ -340,6 +341,20 @@ pub fn tent(g: &mut Geo, w: f32, h: f32, l: f32, cloth: [f32; 3]) {
                     g.quad(a, b, c, d);
                     g.quad(b + down, a + down, d + down, c + down);
                 }
+                // Hemmed, or there is a slot to look into between the two.
+                let mut hem = |a: Vec3, b: Vec3, out: Vec3| {
+                    let (a, b) = if (b - a).cross(down).dot(out) < 0.0 { (a, b) } else { (b, a) };
+                    g.quad(b, a, a + down, b + down);
+                };
+                if i == 0 {
+                    hem(a, d, Vec3::NEG_Z);
+                }
+                if i == n - 1 {
+                    hem(b, c, Vec3::Z);
+                }
+                if j == 3 {
+                    hem(a, b, v3(s, -1.0, 0.0));
+                }
             }
         }
     }
@@ -351,6 +366,49 @@ pub fn tent(g: &mut Geo, w: f32, h: f32, l: f32, cloth: [f32; 3]) {
         g.bar(v3(0.0, -0.15, z), v3(0.0, h + 0.18, z), 0.035, 0.028, 7);
     }
     g.bar(v3(0.0, h - 0.015, -hl - 0.12), v3(0.0, h - 0.015, hl + 0.12), 0.026, 0.026, 7);
+}
+
+/// A piece of something carved, about one unit across and square once: folds
+/// on the side that was seen, broken everywhere else.
+pub fn shard(seed: u64) -> Mesh {
+    let mut rng = Rng::new(seed);
+    let k = seed as f32;
+    let e = v3(rng.range(0.38, 0.52), rng.range(0.26, 0.36), rng.range(0.30, 0.46));
+    let cuts: Vec<(Vec3, f32)> = (0..5)
+        .map(|i| (v3(rng.s(), 0.7 * rng.s(), if i < 3 { -rng.f() } else { rng.s() }).normalize_or(Vec3::NEG_Z), rng.range(0.20, 0.34)))
+        .collect();
+    let folded = rng.chance(0.65);
+    let worked = move |p: Vec3| {
+        let folds = if folded { 0.085 * (1.0 - pleats(p.x * 2.6, p.y * 2.0, 17.0, k)) } else { 0.02 * smooth(0.014, 0.004, (p.y - 0.05).abs()) };
+        boxd(p, Vec3::ZERO, e, 0.015) + if p.z > 0.0 { folds * smooth(e.z - 0.20, e.z - 0.05, p.z) } else { 0.0 }
+    };
+    let broken = move |p: Vec3| {
+        let mut d = f32::MIN;
+        for (i, (n, r)) in cuts.iter().enumerate() {
+            let mut e = p.dot(*n) - r;
+            if e.abs() < 0.16 {
+                let u = n.any_orthonormal_vector();
+                e -= chipped(v2(p.dot(u), p.dot(n.cross(u))), 0.26, k + i as f32) * 0.5;
+            }
+            d = d.max(e);
+        }
+        d * 0.8
+    };
+    let f = |p: Vec3| worked(p).max(broken(p));
+    let mut m = sculpt_near(Vec3::splat(-0.68), Vec3::splat(0.68), 0.040, 1.5, Mat::Carved, [1.0; 3], &f);
+    for v in &mut m.verts {
+        let p = v.p();
+        let c = if broken(p) > worked(p) {
+            v.mat = Mat::Rock as u32;
+            0.86 + 0.24 * noise3(p * 9.0)
+        } else {
+            1.0
+        };
+        v.color[..3].fill((255.0 * c.min(1.0)) as u8);
+        v.mat |= FROM_SIDES;
+    }
+    thin(&mut m, 0.003);
+    m
 }
 
 /// A pebble about one unit across, for scattering by the thousand.

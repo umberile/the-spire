@@ -17,17 +17,22 @@ struct PO { @builtin(position) clip: vec4f, @location(0) uv: vec2f }
     return o;
 }
 
+/// One bad number would spread to everything near it, so it counts for nothing.
+fn sound(uv: vec2f) -> vec3f {
+    let c = textureSampleLevel(src, bl, uv, 0.0).rgb;
+    return select(vec3f(0.0), min(c, vec3f(64.0)), all(c >= vec3f(0.0)));
+}
 fn blur13(uv: vec2f, t: vec2f) -> vec3f {
-    var c = textureSampleLevel(src, bl, uv, 0.0).rgb * 0.125;
+    var c = sound(uv) * 0.125;
     for (var k = 0; k < 4; k++) {
         let s = vec2f(f32(k & 1) * 2.0 - 1.0, f32(k >> 1u) * 2.0 - 1.0);
-        c += textureSampleLevel(src, bl, uv + s * t, 0.0).rgb * 0.125;
-        c += textureSampleLevel(src, bl, uv + s * t * 2.0, 0.0).rgb * 0.03125;
+        c += sound(uv + s * t) * 0.125;
+        c += sound(uv + s * t * 2.0) * 0.03125;
     }
-    c += textureSampleLevel(src, bl, uv + vec2f(2.0, 0.0) * t, 0.0).rgb * 0.0625;
-    c += textureSampleLevel(src, bl, uv - vec2f(2.0, 0.0) * t, 0.0).rgb * 0.0625;
-    c += textureSampleLevel(src, bl, uv + vec2f(0.0, 2.0) * t, 0.0).rgb * 0.0625;
-    c += textureSampleLevel(src, bl, uv - vec2f(0.0, 2.0) * t, 0.0).rgb * 0.0625;
+    c += sound(uv + vec2f(2.0, 0.0) * t) * 0.0625;
+    c += sound(uv - vec2f(2.0, 0.0) * t) * 0.0625;
+    c += sound(uv + vec2f(0.0, 2.0) * t) * 0.0625;
+    c += sound(uv - vec2f(0.0, 2.0) * t) * 0.0625;
     return c;
 }
 @fragment fn fs_first(i: PO) -> @location(0) vec4f {

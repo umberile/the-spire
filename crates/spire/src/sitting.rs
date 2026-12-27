@@ -7,6 +7,7 @@
 //! and nothing about whose computer it is. Nothing is sent anywhere.
 
 use spire_render::Stats;
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,8 @@ const FROZEN: f32 = 10_000.0;
 
 /// One picture: how long since the one before, and where that time went.
 pub struct Frame<'a> {
+    /// The renderer's number for the picture these times are about.
+    pub number: u64,
     pub ms: f32,
     pub sim_ms: f32,
     pub draw_ms: f32,
@@ -54,11 +57,11 @@ impl Sum {
         self.n += 1;
         self.ms += f.ms;
         self.worst = self.worst.max(f.ms);
-        if let Some(g) = f.stats.gpu_ms {
-            self.gpu_n += 1;
-            for (a, b) in self.gpu.iter_mut().zip(g) {
-                *a += b;
-            }
+    }
+    fn card_said(&mut self, g: [f32; 3]) {
+        self.gpu_n += 1;
+        for (a, b) in self.gpu.iter_mut().zip(g) {
+            *a += b;
         }
     }
     fn mean(&self) -> f32 {
@@ -105,6 +108,7 @@ impl Place {
 }
 
 struct Stutter {
+    number: u64,
     at: f32,
     ms: f32,
     sim: f32,
@@ -135,7 +139,12 @@ pub struct Sitting {
     lines: Vec<String>,
     /// How many freezes, and how long in all.
     frozen: (u32, f32),
+    /// The last few frames, and where they were, unless frozen: the card's own times come back late.
+    lately: VecDeque<(u64, Option<usize>)>,
 }
+
+/// How many frames late that can be, with room to spare.
+const LATELY: usize = 16;
 
 fn clock(s: f32) -> String {
     let s = s as u32;
@@ -174,7 +183,7 @@ impl Sitting {
                         second: Sum::default(),
                         span: Sum::default(),
                         lines: vec![],
-                        frozen: (0, 0.0),
+                        frozen: (0, 0.0), lately: VecDeque::new(),
                     });
                 }
                 Err(e) => log::info!("no performance log in {}: {e}", dir.display()),
@@ -203,6 +212,28 @@ impl Sitting {
     }
 
     pub fn frame(&mut self, f: Frame, here: impl Fn() -> String) {
+        self.count(&f, here);
+        for (about, ms) in f.stats.answers.into_iter().flatten() {
+            self.card_said(about, ms);
+        }
+    }
+
+    /// Put a time from the card down to the frame it is about, once.
+    fn card_said(&mut self, about: u64, ms: [f32; 3]) {
+        let Some(k) = self.lately.iter().position(|l| l.0 == about) else { return };
+        let Some((_, place)) = self.lately.remove(k) else { return };
+        if let Some(s) = self.stutters.iter_mut().rfind(|s| s.number == about) {
+            s.card = Some(ms.iter().sum());
+        }
+        let Some(i) = place else { return };
+        self.places[i].all.card_said(ms);
+        self.span.card_said(ms);
+        if self.last == Some(self.places[i].name) {
+            self.second.card_said(ms);
+        }
+    }
+
+    fn count(&mut self, f: &Frame, here: impl Fn() -> String) {
         let at = self.time();
         let name = f.place.unwrap_or("menus");
         let arrived = self.last != Some(name);
@@ -215,14 +246,18 @@ impl Sitting {
             self.places.push(Place::new(name));
             self.places.len() - 1
         });
+        if self.lately.len() >= LATELY {
+            self.lately.pop_front();
+        }
+        self.lately.push_back((f.number, (f.ms < FROZEN).then_some(i)));
         if f.ms >= FROZEN {
             self.frozen.0 += 1;
             self.frozen.1 += f.ms / 1000.0;
-            self.keep(at, &f, &here);
+            self.keep(at, f, &here);
             return;
         }
         let p = &mut self.places[i];
-        p.all.add(&f);
+        p.all.add(f);
         p.bins[bin(f.ms)] += 1;
         p.late += (f.ms > SMOOTH) as u32;
         p.sim += f.sim_ms;
@@ -233,7 +268,7 @@ impl Sitting {
         // A stutter stands out from the frames around it.
         if f.ms > 25.0 && self.usual > 0.0 && f.ms > self.usual * 2.0 {
             p.stutters += 1;
-            self.keep(at, &f, &here);
+            self.keep(at, f, &here);
         }
         self.fresh.clear();
         // The first frame somewhere new is held against the old place, and the rest are not.
@@ -245,7 +280,7 @@ impl Sitting {
             self.usual + (f.ms.min(self.usual * 3.0) - self.usual) * 0.05
         };
 
-        self.second.add(&f);
+        self.second.add(f);
         if self.second.ms >= 1000.0 {
             let s = std::mem::take(&mut self.second);
             let load = s.load();
@@ -254,7 +289,7 @@ impl Sitting {
                 p.heavy = Some((load, here()));
             }
         }
-        self.span.add(&f);
+        self.span.add(f);
         if self.span.ms >= SPAN * 1000.0 {
             self.line(at);
         }
@@ -270,7 +305,7 @@ impl Sitting {
             self.stutters.remove(least);
         }
         let after = std::mem::take(&mut self.fresh).join(", ");
-        self.stutters.push(Stutter { at, ms: f.ms, sim: f.sim_ms, draw: f.draw_ms, card: f.stats.gpu_ms.map(|g| g.iter().sum()), after, here: here() });
+        self.stutters.push(Stutter { number: f.number, at, ms: f.ms, sim: f.sim_ms, draw: f.draw_ms, card: None, after, here: here() });
     }
 
     fn line(&mut self, at: f32) {
@@ -481,8 +516,8 @@ mod tests {
         assert_eq!(s.path.parent(), Some(beside.as_path()));
         s.about = "Card: a test".into();
         s.note("1280 x 720".into());
-        let st = Stats { tris: 2_000_000, gpu_ms: Some([1.0, 5.0, 1.0]), ..Default::default() };
-        let mut go = |ms: f32, place, n: u32| (0..n).for_each(|_| s.frame(Frame { ms, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place }, || format!("{place:?} here")));
+        let st = Stats { tris: 2_000_000, ..Default::default() };
+        let mut go = |ms: f32, place, n: u32| (0..n).for_each(|_| s.frame(Frame { number: 0, ms, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place }, || format!("{place:?} here")));
         go(16.0, None, 50);
         go(10.0, Some("approach"), 990);
         go(200.0, Some("approach"), 1);
@@ -497,18 +532,18 @@ mod tests {
         assert_eq!(s.places[2].heavy.as_ref().unwrap().0, 40.0);
         // However slow, the middle is the middle.
         for i in 0..100 {
-            s.frame(Frame { ms: 400.0 + i as f32, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
+            s.frame(Frame { number: 0, ms: 400.0 + i as f32, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
         }
         assert!((s.places[3].at(0.5) - 450.0).abs() < 5.0, "{}", s.places[3].at(0.5));
         // A freeze is told, and does not spoil the averages.
         s.just("something large");
         let before = s.places[3].all.ms;
-        s.frame(Frame { ms: 64_000.0, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
+        s.frame(Frame { number: 0, ms: 64_000.0, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("stars") }, String::new);
         assert_eq!((s.places[3].all.ms, s.frozen), (before, (1, 64.0)));
         // Only the worst are kept, but all of those are.
         for i in 0..60 {
             for ms in [10.0, 10.0, 100.0 + i as f32] {
-                s.frame(Frame { ms, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("landing") }, String::new);
+                s.frame(Frame { number: 0, ms, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some("landing") }, String::new);
             }
         }
         assert_eq!(s.stutters.len(), MOST);
@@ -521,6 +556,37 @@ mod tests {
             assert!(t.contains(want), "no \"{want}\" in\n{t}");
         }
         assert_eq!(std::fs::read_dir(&beside).unwrap().count(), 1, "something was left lying about");
+    }
+
+    /// The card answers a few frames late, sometimes two at once and sometimes not
+    /// at all, and each answer counts once, for the frame it is about.
+    #[test]
+    fn a_slow_card_is_charged_to_the_right_frame() {
+        let beside = folder("card");
+        let mut s = Sitting::begin(Some(&beside), &beside).unwrap();
+        for n in 1..=200u64 {
+            let mut st = Stats::default();
+            let card = |n: u64| Some((n, [1.0, if n == 100 { 27.0 } else { 5.0 }, 1.0]));
+            match n {
+                // The answer to the slow frame keeps everything after it waiting.
+                100..=104 => {}
+                105 => st.answers = [card(103), card(100), card(102), card(101)],
+                // One is never answered, and one is about a picture nobody was shown.
+                106 => {}
+                107 => st.answers[2] = Some((9_999, [500.0; 3])),
+                1 | 2 => {}
+                _ => st.answers[0] = card(n - 2),
+            }
+            let place = if n <= 101 { "atrium" } else { "corridor" };
+            s.frame(Frame { number: n, ms: if n == 100 { 30.0 } else { 10.0 }, sim_ms: 1.0, draw_ms: 2.0, stats: &st, place: Some(place) }, String::new);
+        }
+        let of = |name: &str| s.places.iter().find(|p| p.name == name).map(|p| (p.all.gpu_n, p.all.gpu[1])).unwrap();
+        // 1 to 97, and then 100 and 101, which come home from the corridor.
+        assert_eq!(of("atrium"), (99, 98.0 * 5.0 + 27.0));
+        // 102 and 103, and 106 to 198.
+        assert_eq!(of("corridor"), (95, 95.0 * 5.0));
+        assert_eq!(s.stutters.iter().map(|x| (x.number, x.card)).collect::<Vec<_>>(), [(100, Some(29.0))]);
+        let _ = std::fs::remove_dir_all(&beside);
     }
 
     #[test]

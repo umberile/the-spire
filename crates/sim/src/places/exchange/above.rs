@@ -10,7 +10,7 @@ use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
 use crate::places::props::{self, BRASS};
-use crate::rng::{noise3, Rng};
+use crate::rng::{mix, noise3, smooth, Rng};
 use glam::{Affine3A, Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -45,6 +45,8 @@ pub fn build() -> AreaBuilder {
         shadow_range: 40.0,
         shafts: 0.0,
         shaft_range: 40.0,
+        wind: 0.5,
+        water: 0.8,
         echo: 0.0,
         motes: 0.3,
         weather: 0.5,
@@ -159,14 +161,31 @@ pub fn build() -> AreaBuilder {
         for x in [-1.05f32, 1.05] {
             for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
                 g.bar(v3(x, FOOT - 0.3, z), v3(x, stage + if z > z1 + 1.0 { 0.75 } else { -0.02 }, z), 0.085, 0.080, 9);
+                // Weed as far up as it is always wet, and a dark line above.
+                g.mat(Mat::Wood, [0.075, 0.095, 0.055]);
+                g.bar(v3(x, WATER - 0.40, z), v3(x, WATER + 0.045, z), 0.093, 0.089, 9);
+                g.mat(Mat::Wood, shade(TIMBER, 0.45));
+                g.bar(v3(x, WATER + 0.03, z), v3(x, WATER + 0.105, z), 0.087, 0.0845, 9);
+                g.mat(Mat::Wood, TIMBER);
             }
             g.bevel(v3(x - 0.06, stage - 0.20, z1), v3(x + 0.06, stage - 0.055, z1 + 2.82), 0.01);
+        }
+        // The same on the stone, where the sea stands against it.
+        for (up, out, dye) in [(0.050f32, 0.012f32, [0.085f32, 0.110, 0.060]), (0.120, 0.006, shade(STONE, 0.42))] {
+            g.mat(Mat::Carved, dye);
+            g.boxy(v3(-0.80 - out, WATER - 0.35, HALF - 0.02), v3(0.80 + out, WATER + up, z1 + out));
+            // And round the tower.
+            let (h, y0, y1) = (HALF + out, WATER - 0.35, WATER + up);
+            for (x0, x1, z0, z1) in [(-h, h, HALF - 0.02, h), (-h, h, -h, 0.02 - HALF), (-h, 0.02 - HALF, 0.02 - HALF, HALF - 0.02), (HALF - 0.02, h, 0.02 - HALF, HALF - 0.02)] {
+                g.boxy(v3(x0, y0, z0), v3(x1, y1, z1));
+            }
         }
     });
     let z1 = z0 + 0.29 * 11.0;
     let at = v3(2.12, WATER - 0.14, z1 + 1.55);
     b.solid("the boat", Support::Floats, |g| g.place(at, Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03), |g| {
         boat(g, 4.4, [0.20, 0.36, 0.18]);
+        wetted(g);
         // Bottom boards, a hand above the water.
         g.mat(Mat::Wood, [0.50, 0.44, 0.33]);
         for k in 0..7 {
@@ -180,6 +199,66 @@ pub fn build() -> AreaBuilder {
             g.bevel(v3(-x, 0.175, z - 0.097), v3(x * 0.97, 0.205, z + 0.097), 0.006);
         }
     }));
+    // Where the hull and the posts stand in it, the sea has their dark in it.
+    let gloom = b.ghost("water in the shade", Support::Floats, |g| {
+        g.mat(Mat::Glow, [1.0; 3]);
+        let line = |g: &mut Geo, edge: &[(Vec3, Vec3)]| {
+            // Dark at the edge and nothing by the end of it.
+            const FADE: [(f32, u8); 4] = [(0.0, 80), (0.30, 125), (0.65, 205), (1.0, 255)];
+            for (y, k) in FADE.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>() {
+                for e in edge.windows(2) {
+                    let p = |e: &(Vec3, Vec3), t: f32| { let q = e.0 + e.1 * t; v3(q.x, WATER + 0.004, q.z) };
+                    let from = g.mesh.verts.len();
+                    g.quad(p(&e[0], y.0), p(&e[1], y.0), p(&e[1], k.0), p(&e[0], k.0));
+                    for v in &mut g.mesh.verts[from..] {
+                        let q = v3(v.pos[0], 0.0, v.pos[2]);
+                        let near = [&e[0], &e[1]].iter().map(|e| v3(p(e, y.0).x, 0.0, p(e, y.0).z).distance(q)).fold(f32::MAX, f32::min);
+                        let c = if near < 1e-3 { y.1 } else { k.1 };
+                        v.color[..3].fill(c);
+                    }
+                }
+            }
+        };
+        let q = Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03);
+        // Round the hull once, down one side and back up the other.
+        let mut rim: Vec<Vec3> = vec![];
+        for (s, back) in [(1.0f32, false), (-1.0, true)] {
+            for k in 1..40 {
+                let t = if back { 40 - k } else { k } as f32 / 40.0;
+                let skin = |v: f32| at + q * hull_at(4.4, 4.4 * 0.17, 4.4 * 0.13, t, v, s).0;
+                if let Some(v) = (0..=100).map(|v| v as f32 / 100.0).find(|v| skin(*v).y > WATER) {
+                    if v > 0.0 { rim.push(skin(v)) }
+                }
+            }
+        }
+        rim.push(rim[0]);
+        let mid = v3(at.x, 0.0, at.z);
+        let n = rim.len() - 1;
+        let edge: Vec<(Vec3, Vec3)> = (0..=n).map(|i| {
+            let (a, p, c) = (rim[(i + n - 1) % n], rim[i], rim[(i + 1) % n]);
+            let out = (c - a).with_y(0.0).cross(Vec3::Y).normalize_or(Vec3::X);
+            (p, if out.dot(p.with_y(0.0) - mid) < 0.0 { -out } else { out } * 0.34)
+        }).collect();
+        line(g, &edge);
+        for x in [-1.05f32, 1.05] {
+            for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
+                let ring: Vec<(Vec3, Vec3)> = (0..=14).map(|i| { let (s, c) = (TAU * i as f32 / 14.0).sin_cos(); (v3(x + 0.085 * c, 0.0, z + 0.085 * s), v3(c, 0.0, s) * 0.15) }).collect();
+                line(g, &ring);
+            }
+        }
+        // The right way up, whichever way round it was gone.
+        for t in g.mesh.idx.chunks_exact_mut(3) {
+            let p = |i: u32| Vec3::from(g.mesh.verts[i as usize].pos);
+            if (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).y < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        for v in &mut g.mesh.verts {
+            v.mat |= OVERHEAD;
+            v.normal = pack_n(Vec3::Y, 0.0);
+        }
+    });
+    gloom.shadowless = true;
     b.solid("painter", Support::Hangs, |g| {
         g.mat(Mat::Bark, [0.46, 0.38, 0.26]);
         let (a, c) = (v3(1.05, stage + 0.55, z1 + 2.72), at + v3(-0.02, 0.62, 2.0));
@@ -235,7 +314,23 @@ pub fn build() -> AreaBuilder {
     b.a.triggers.push(Trigger { id: "high-water", center: v3(0.0, 1.2, 0.8), half: v3(2.8, 1.6, 2.2), text: "Air. You had stopped noticing you were not breathing any. Behind you, a long way down, somebody is shouting about herring.", checkpoint: true });
     b.a.spawn = Iso::yaw(v3(0.0, 0.02, 0.0), std::f32::consts::PI);
     b.a.floor = WATER - 30.0;
+    // Nobody walks to the Greenwood: above the waves, below the boards of the
+    // boat, and everywhere but in the stair, which goes down past them.
+    let (top, far, out) = (WATER + 0.06, 1000.0, HALF + 0.03);
+    b.a.beyond = vec![(v3(-far, -far, out), v3(far, top, far)), (v3(-far, -far, -far), v3(far, top, -out)), (v3(-far, -far, -far), v3(-out, top, far)), (v3(out, -far, -far), v3(far, top, far))];
+    b.a.turned = "It bears you for a moment, out of manners. You are where you last stood.";
     b
+}
+
+/// Wood is dark where the water has just been, and green where it always is.
+/// Only what is in the builder so far is wetted.
+fn wetted(g: &mut Geo) {
+    for v in &mut g.mesh.verts {
+        let wet = smooth(WATER + 0.105, WATER + 0.045, v.pos[1]);
+        for (c, k) in v.color.iter_mut().zip([0.30f32, 0.40, 0.34]) {
+            *c = (*c as f32 * mix(1.0, k, wet)) as u8;
+        }
+    }
 }
 
 /// The shore opposite, where it is always this time of day.

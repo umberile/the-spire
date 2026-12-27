@@ -1,5 +1,6 @@
 struct Zone { c: vec4f, h: vec4f, p: vec4f, fill: vec4f }
-// A doorway. sun_dir.w: 1 where it leads back into the same place.
+// A doorway. sun_dir.w: 1 where it leads back into the same place. sun_col.w: how far below
+// the sill the sun from beyond it gets, and a little; 0 if none comes in.
 struct Gate { r: vec4f, u: vec4f, n: vec4f, o: vec4f, sun_dir: vec4f, sun_col: vec4f }
 struct View {
     vp: mat4x4f,
@@ -28,7 +29,7 @@ struct View {
     counts: vec4u,     // zones, gates, first light, first cluster
     screen: vec4f,     // width, height, beam steps, shadow map size
     prev: mat4x4f,     // from this frame's view of things to the last one's
-    prev_t: vec4f,     // last frame's half field of view x and y; z: 1 when there was one
+    prev_t: vec4f,     // last frame's half field of view x and y; z: 1 when there was one; w: 1 if stone has depth up close
     probe_o: vec4f,    // corner of the probes' box; w: 1 when there are any
     probe_s: vec4f,    // one over their spacing; w: first layer
     probe_d: vec4f,    // how many each way; w: the smallest spacing
@@ -133,7 +134,7 @@ fn chop(p: vec2f, f: f32, pace: f32, dist: f32) -> vec2f {
 /// The top of the same sea, from above it, on a fine afternoon.
 fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
     let near = smoothstep(90.0, 8.0, dist);
-    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near) * 1.5;
+    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near + chop(p.xz, 0.62, 7.0, dist) * 0.17 * smoothstep(14.0, 3.0, dist)) * 1.5;
     let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
     let c = saturate(-dot(dir, n));
     let f = 0.03 + 0.97 * pow(1.0 - c, 5.0);
@@ -249,16 +250,36 @@ fn sea_of_cloud(d: vec3f) -> Sea {
     return Sea(mix(c, V.horizon.rgb + V.glow.rgb * pow(s, 4.0) * 0.6, away), t1);
 }
 
+/// Inside a sea of cloud it is white all round, a little more so towards the
+/// sun. `over`: 0 while in it, 1 once out of the top.
+struct Within { white: vec3f, over: f32 }
+fn within(d: vec3f) -> Within {
+    // It thins overhead first.
+    let up = smoothstep(0.0, 0.40, d.y);
+    let over = smoothstep(-1.0 - 15.0 * up, 7.0 - 8.0 * up, V.cam.y - V.heaven.y);
+    if (over >= 1.0) { return Within(vec3f(0.0), 1.0); }
+    // Thicker and thinner patches go by, near ones faster than far ones.
+    let w = d * d;
+    var n = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let q = (V.cam.xyz + d * vec2f(11.0, 38.0)[k] + vec3f(V.cam.w * 0.3, 0.0, 0.0)) * vec2f(0.013, 0.0061)[k];
+        n += textureSampleLevel(tex_noise, samp, q.zy, 0.0).r * w.x + textureSampleLevel(tex_noise, samp, q.xz, 0.0).r * w.y + textureSampleLevel(tex_noise, samp, q.xy, 0.0).r * w.z;
+    }
+    let s = max(dot(d, V.sun_dir.xyz), 0.0);
+    return Within(V.mist.rgb * (0.62 + 0.38 * n) + V.glow.rgb * (0.34 * pow(s, 4.0) * (0.55 + 0.45 * n)), over);
+}
+
 /// The sky in a direction, without mist. Distant things fade to exactly this.
 fn sky(d: vec3f) -> vec3f {
+    if (V.heaven.z < 0.5) { return sky_over(d); }
+    let w = within(d);
+    if (w.over <= 0.0) { return w.white; }
+    return mix(w.white, sky_over(d), w.over);
+}
+fn sky_over(d: vec3f) -> vec3f {
     let y = d.y;
     if (V.heaven.x > 0.0) { return starlight(d) * V.heaven.x + mix(V.horizon.rgb, V.zenith.rgb, abs(y)); }
-    if (V.heaven.z > 0.5 && y < -0.002) {
-        // Still inside it, there is nothing to look down on.
-        let over = smoothstep(-1.0, 7.0, V.cam.y - V.heaven.y);
-        if (over <= 0.0) { return V.mist.rgb; }
-        return mix(V.mist.rgb, sea_of_cloud(d).col, over);
-    }
+    if (V.heaven.z > 0.5 && y < -0.002) { return sea_of_cloud(d).col; }
     let up = clamp(y, 0.0, 1.0);
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
     var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
@@ -296,6 +317,10 @@ fn sky_soft(d: vec3f) -> vec3f {
     c = mix(c, V.cloud_dark.rgb * 1.3, V.zenith.w * 0.7 * smoothstep(0.0, 0.3, up));
     c += V.glow.rgb * (pow(s, 6.0) * 0.4);
     if (V.heaven.x > 0.0) { return V.zenith.rgb + vec3f(0.006, 0.007, 0.011) * V.heaven.x; }
+    if (V.heaven.z > 0.5) {
+        let w = within(d);
+        return mix(w.white, mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y)), w.over);
+    }
     return mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y));
 }
 
@@ -395,7 +420,12 @@ fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
     let tm = exp(-clamp(V.mist.w * e0 * opt, 0.0, 30.0));
     let ta = exp(-pow(dist / V.air.y, V.air.z));
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
-    let mc = V.mist.rgb + V.glow.rgb * (0.34 * pow(s, 4.0) + 0.42 * pow(s, 24.0)) * smoothstep(-0.12, 0.10, d.y + 0.08);
+    var mc = V.mist.rgb + V.glow.rgb * (0.34 * pow(s, 4.0) + 0.42 * pow(s, 24.0)) * smoothstep(-0.12, 0.10, d.y + 0.08);
+    if (V.heaven.z > 0.5) {
+        // In cloud there is no horizon for the glow to stop at.
+        let w = within(d);
+        mc = mix(w.white, mc, w.over);
+    }
     var a: Air;
     a.through = ta * tm;
     a.add = behind * (1.0 - ta) * tm + mc * (1.0 - tm);
@@ -403,13 +433,24 @@ fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
 }
 
 /// Sunbeams made visible by dust: march the view ray through the shadow map.
-fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f {
+fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f { return beams_from(d, dist, ign(frag + 13.7), steps); }
+/// The same where nothing can smooth it afterwards, in a place seen through a
+/// doorway. Every four dots share the work: each starts its steps a quarter
+/// further on than the last, and all of them show what the four found together.
+fn beams_calm(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f {
+    let q = floor(frag * 0.5);
+    let o = floor(frag) - q * 2.0;
+    var v = beams_from(d, dist, (ign(q + 13.7) + o.x + o.y * 2.0) * 0.25, steps);
+    v += dpdxFine(v) * (0.5 - o.x);
+    v += dpdyFine(v) * (0.5 - o.y);
+    return max(v, vec3f(0.0));
+}
+fn beams_from(d: vec3f, dist: f32, j: f32, steps: f32) -> vec3f {
     if (V.sun_dir.w <= 0.0 || V.sun_col.w < 0.0 || steps < 1.0) { return vec3f(0.0); }
     let n = i32(steps);
     let from0 = begins(d);
     let far = min(dist - from0, V.cloud_lit.w);
     if (far <= 0.0) { return vec3f(0.0); }
-    let j = ign(frag + 13.7);
     var s = 0.0;
     let fwd = max(-dot(d, V.back.xyz), 0.05);
     for (var k = 0; k < n; k++) {

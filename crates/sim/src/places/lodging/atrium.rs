@@ -237,7 +237,8 @@ pub fn build() -> World {
     };
     b.a.probes = Some((v3(-W + 0.5, -4.0, -W + 0.5), v3(W - 0.5, SKY - 0.5, W - 0.5), 2.7));
     b.a.floor = -34.0;
-    b.a.deep = -3.0;
+    // The strips of wall between the galleries below are no way back either.
+    b.a.deep = -0.5;
 
     // ---- The well itself ----
     let t = 0.17;
@@ -289,14 +290,14 @@ pub fn build() -> World {
             g.place(at.p, at.q, |g| ascent::papered(g, -W, W, h, &doors(k).into_iter().map(gap).collect::<Vec<_>>()));
             if k <= 3 {
                 let at = side(2, upper(k));
-                g.place(at.p, at.q, |g| ascent::papered(g, -I, W, h, &doors(k + 1).into_iter().map(gap).collect::<Vec<_>>()));
+                g.place(at.p, at.q, |g| ascent::papered(g, -W, W, h, &doors(k + 1).into_iter().map(gap).collect::<Vec<_>>()));
             }
         }
         // Over the last of the south galleries it goes on up, and near the top
         // it thinks better of it and is the other way up.
         let at = side(2, upper(4));
         g.place(at.p, at.q, |g| {
-            ascent::papered(g, -I, W, UNDER - RH - upper(4) + 0.24, &doors(5).into_iter().map(gap).collect::<Vec<_>>());
+            ascent::papered(g, -W, W, UNDER - RH - upper(4) + 0.24, &doors(5).into_iter().map(gap).collect::<Vec<_>>());
         });
         let at = under(0.0, W);
         g.place(at.p, at.q, |g| ascent::papered(g, -W, W, RH - 0.24, &(0..7).map(|j| gap(DOOR_X + 2.1 * j as f32)).collect::<Vec<_>>()));
@@ -499,11 +500,15 @@ pub fn build() -> World {
         // Each place, looked at by whoever is sitting there.
         let q = Quat::from_rotation_y(seat(k));
         g.place(q * v3(0.0, top, 1.02), q, |g| {
-            soup(g, true);
+            if k != 0 {
+                soup(g, true);
+            }
             // The last is for somebody left-handed.
             let hand = if k == 6 { -1.0 } else { 1.0 };
             for (x, i) in [(0.17f32, 0usize), (0.20, 2), (-0.17, 1), (-0.20, 1)] {
-                g.at(v3(x * hand, 0.0, 0.03), |g| cutlery(g, i));
+                if (k, i) != (0, 0) {
+                    g.at(v3(x * hand, 0.0, 0.03), |g| cutlery(g, i));
+                }
             }
             g.at(v3(0.15, 0.0, -0.20), |g| glass(g, true));
             g.at(v3(-0.17, 0.0, -0.18), napkin);
@@ -515,6 +520,24 @@ pub fn build() -> World {
             });
         });
     });
+    // The first has finished his, once his city is heard again, and been passed
+    // what he asked for.
+    let q = Quat::from_rotation_y(seat(0));
+    let place = Iso::new(q * v3(0.0, top, 1.02), q);
+    let mut g = Geo::default();
+    soup(&mut g, true);
+    g.at(v3(0.17, 0.0, 0.03), |g| cutlery(g, 0));
+    part(&mut w, "quay-soup", 0, place, g.mesh, Motion::Here, Drive::While("", crate::watch::VOICE), 1.0, Noise::None);
+    let mut g = Geo::default();
+    soup(&mut g, false);
+    g.place(v3(0.015, 0.028, 0.02), Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.42), |g| cutlery(g, 0));
+    g.at(v3(0.075, 0.0, -0.165), |g| {
+        g.mat(Mat::Gilt, SILVER);
+        g.lathe(&[v2(0.0, 0.0), v2(0.024, 0.0), v2(0.026, 0.004), v2(0.012, 0.012), v2(0.026, 0.026), v2(0.030, 0.042), v2(0.027, 0.042), v2(0.022, 0.030), v2(0.0, 0.026)], 20);
+        g.mat(Mat::Plaster, [0.96, 0.96, 0.94]);
+        g.lathe(&[v2(0.026, 0.036), v2(0.012, 0.043), v2(0.0, 0.045)], 16);
+    });
+    part(&mut w, "quay-done", 0, place, g.mesh, Motion::Here, Drive::While(crate::watch::VOICE, ""), 1.0, Noise::None);
     for (k, text) in ["ANSELM QUAY", "MEREL ASKE", "OSRIC FENN", "ILSE VARRO", "TOBIAH CRANE", "SABINE HOLT"].into_iter().enumerate() {
         let q = Quat::from_rotation_y(seat(k));
         let at = q * v3(0.0, top + 0.026, 1.02 - 0.245 + 0.0165);
@@ -534,7 +557,7 @@ pub fn build() -> World {
         } else {
             b.solid("dining chair", Support::Rests, |g| g.place(v3(a.sin() * r, table, a.cos() * r), q, ascent::chair));
         }
-        b.a.steam.push(Steam { pos: v3(a.sin() * 1.02, top + 0.07, a.cos() * 1.02), size: 0.08, when: "", until: "" });
+        b.a.steam.push(Steam { pos: v3(a.sin() * 1.02, top + 0.07, a.cos() * 1.02), size: 0.08, when: "", until: if k == 0 { crate::watch::VOICE } else { "" } });
     }
     b.solid("candles on the table", Support::Rests, |g| g.at(Vec3::Y * top, |g| {
         g.mat(Mat::Gilt, SILVER);
@@ -616,7 +639,7 @@ pub fn build() -> World {
     b.interact(Interact::new("guest-ledger", "Read the register", Verb::Read("guest-ledger"), desk.point(v3(-0.35, 1.13, 0.14)), 0.34, 2.6));
     let bell = desk.point(v3(0.62, 1.15, 0.22));
     w.meshes.push(Mesh::default());
-    w.nodes.push(Node { name: "desk bell", area: 0, pose: Iso::new(bell, desk.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 1568.0, ring: "", when: "" });
+    w.nodes.push(Node { name: "desk bell", area: 0, pose: Iso::new(bell, desk.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 1568.0, ring: "", when: "", ..Default::default() });
     b.interact(Interact::new("desk-bell", "Ring for attention", Verb::Ring { node: 0, note: 1568.0 }, bell, 0.14, 2.6));
     // What comes of ringing, once nobody is watching for it.
     let tea = Iso::new(desk.point(v3(0.25, 1.0855, 0.17)), desk.q);

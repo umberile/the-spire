@@ -29,7 +29,21 @@ pub fn go(b: &mut Bot, pts: &[Vec3]) -> Result<(), String> {
     let held = b.sim.held;
     for p in pts {
         for turn in 0.. {
-            b.walk(*p, 0.3, 40.0, |s| onto_us(s).is_some())?;
+            if let Err(e) = b.walk(*p, 0.3, 40.0, |s| onto_us(s).is_some()) {
+                // One of them standing in the way with its nose in a book is
+                // something to walk round, on whichever side there is room.
+                let me = b.sim.player.pos;
+                let there = (0..b.sim.watchers.len()).any(|i| b.sim.world.auditors[i].area == b.sim.player.area && b.sim.watchers[i].pos.distance(me) < 1.5);
+                if !there || turn > 12 {
+                    return Err(e);
+                }
+                let on = (*p - me).with_y(0.0).normalize_or_zero();
+                let side = Vec3::new(on.z, 0.0, -on.x) * if turn % 2 == 0 { 1.5 } else { -1.5 };
+                for q in [me - on * 0.3 + side, me + on * 1.4 + side] {
+                    let _ = b.walk(q, 0.3, 3.0, |s| onto_us(s).is_some());
+                }
+                continue;
+            }
             if b.sim.led.is_some() {
                 return Err(format!("seen out, on the way to {p:.2}"));
             }
@@ -66,17 +80,22 @@ pub fn linger(b: &mut Bot, secs: f32) -> Result<(), String> {
 }
 
 /// Out of the market, until whoever goes round it is well away from a place,
-/// and then back in to there.
+/// and then back in to there. The place to wait is out of sight of the one who
+/// goes round the ship, and of the one further up: a note at either of those
+/// puts this one's nose in its ledger too, and it never goes anywhere.
 fn in_when_clear(b: &mut Bot, to: Vec3) -> Result<(), String> {
-    let out = v3(-0.6, 0.0, 63.0);
+    let out = v3(-0.6, 0.0, 66.5);
     if b.sim.player.pos.distance(out) > 1.5 && b.sim.player.pos.x > 8.0 {
-        go(b, &[v3(11.0, 0.0, 61.0), out])?;
+        go(b, &[v3(11.0, 0.0, 61.0), v3(5.0, 0.0, 61.0)])?;
+    }
+    if b.sim.player.pos.distance(out) > 1.5 {
+        go(b, &[out])?;
     }
     let i = b.sim.world.auditors.iter().position(|a| a.id == "market").unwrap();
     for _ in 0..90 {
         let w = &b.sim.watchers[i];
         if w.pos.distance(to) > 7.5 && w.pos.z > 66.0 && w.pos.x > 14.0 {
-            return go(b, &[v3(11.0, 0.0, 61.0), to]);
+            return go(b, &[v3(5.0, 0.0, 61.0), v3(11.0, 0.0, 61.0), to]);
         }
         linger(b, 0.5)?;
     }
@@ -235,15 +254,24 @@ pub fn custom(b: &mut Bot) -> Result<(), String> {
     b.wait(1.5);
     b.use_thing("third-bell")?;
     b.wait(4.0);
-    b.need("bell-3")?;
-    b.need("vault-open")
+    b.need("bell-3")
 }
 
-/// Back out over their heads, and up the street.
-pub fn to_the_hall(b: &mut Bot) -> Result<(), String> {
+/// Back out over their heads.
+pub fn out_of_custom(b: &mut Bot) -> Result<(), String> {
     b.path(&[v3(6.0, 6.4, -7.4), v3(2.0, 6.4, -7.6), v3(-2.0, 6.4, -7.0), v3(-4.0, 6.4, -5.3), v3(-7.0, 6.4, -5.3), v3(-9.2, 6.4, -4.6)])?;
     b.upright()?;
-    b.go_through("street")?;
+    b.go_through("street")
+}
+
+/// With the last bell rung, whichever it was, up the street to the hall.
+pub fn to_the_hall(b: &mut Bot) -> Result<(), String> {
+    b.need("vault-open")?;
+    if area(b) == "custom-house" {
+        out_of_custom(b)?;
+    } else {
+        go(b, &[v3(0.0, 0.0, 15.6), v3(2.6, 0.0, 22.0), v3(6.9, 0.0, 30.0), v3(6.6, 0.0, 47.0), v3(5.4, 0.0, 56.0), v3(3.6, 0.0, 70.0), v3(1.0, 0.0, 86.0), v3(2.0, 0.0, 95.0), v3(2.4, 0.0, 100.8)])?;
+    }
     go(b, &[v3(6.6, 0.0, 100.8), v3(6.4, 0.0, 108.0), v3(4.0, 0.0, 114.0), v3(0.0, 0.0, 125.0)])?;
     b.use_thing("hall-door")?;
     b.wait(3.0);
@@ -253,7 +281,8 @@ pub fn to_the_hall(b: &mut Bot) -> Result<(), String> {
 
 /// The Charter, and what comes of reading the back of it.
 pub fn vault(b: &mut Bot) -> Result<(), String> {
-    b.wait(6.0);
+    // Long enough to have a look round, and for whoever is in here to come over.
+    linger(b, 6.0)?;
     go(b, &[v3(4.0, 0.0, -2.6), v3(4.0, 0.0, -10.4), v3(0.4, 0.0, -12.2), v3(0.4, 0.0, -14.8)])?;
     b.use_thing("jars")?;
     b.use_thing("charter")?;

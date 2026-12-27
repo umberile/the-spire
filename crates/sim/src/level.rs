@@ -169,6 +169,8 @@ pub struct Env {
     /// How far sun shadows reach.
     pub shadow_range: f32,
     pub wind: f32,
+    /// Water moving against something near by, 0..1.
+    pub water: f32,
     /// Echo of the place: 0 open field, 1 cathedral.
     pub echo: f32,
     /// How much rain, soot and moss the stone has taken.
@@ -209,6 +211,7 @@ impl Default for Env {
             exposure: 1.0,
             shadow_range: 60.0,
             wind: 0.0,
+            water: 0.0,
             echo: 0.2,
             weather: 0.0,
             motes: 0.3,
@@ -293,7 +296,7 @@ pub struct Interact {
     pub pos: Vec3,
     pub size: f32,
     pub reach: f32,
-    /// Writing in the dark: there must be a flame near enough to read it by.
+    /// In the dark: there must be a flame near enough to see it, or read it, by.
     pub dark: bool,
     /// Offered only once this flag is set (always, if empty) ...
     pub when: &'static str,
@@ -502,7 +505,7 @@ pub struct Eye {
 }
 
 /// Something that answers a voice with its own note.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Tuned {
     pub id: &'static str,
     pub area: usize,
@@ -517,6 +520,19 @@ pub struct Tuned {
     pub deaf: &'static str,
     /// Hears only from this close.
     pub within: f32,
+    /// What is said when somebody sings from further off than that. Nothing, if
+    /// empty: it gives its note, and that is all.
+    pub faint: &'static str,
+    /// Nobody may be standing here when it does as it is told, and what is said
+    /// if they are: a doorway that is about to leave without them.
+    pub astride: Option<((Vec3, Vec3), &'static str)>,
+}
+
+impl Tuned {
+    /// Somebody singing from here is in the way of what they are asking for.
+    pub fn in_the_way(&self, eye: Vec3) -> Option<&'static str> {
+        self.astride.filter(|((lo, hi), _)| eye.cmpge(*lo).all() && eye.cmple(*hi).all()).map(|a| a.1)
+    }
 }
 
 /// Old speech left in a place. A voice wakes it.
@@ -699,7 +715,7 @@ pub struct BodyDef {
 }
 
 /// A part that moves by itself (a bell on its headstock).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Node {
     pub name: &'static str,
     pub area: usize,
@@ -714,6 +730,9 @@ pub struct Node {
     pub ring: &'static str,
     /// ... once this flag is.
     pub when: &'static str,
+    /// What is said when somebody close by sings to it, which only sways it, as
+    /// long as it has not been struck.
+    pub sung: &'static str,
 }
 
 /// One of his: goes a round of the streets with a ledger, looks about, and
@@ -756,6 +775,11 @@ pub struct Cradle {
     pub near: f32,
     pub flag: &'static str,
     pub text: &'static str,
+    /// Whether it can be fetched from here, in the node's own place. Left lying
+    /// anywhere else, it goes back to where it was.
+    pub keep: fn(Vec3) -> bool,
+    /// The other places it may be left lying in.
+    pub among: &'static [&'static str],
 }
 
 /// A bell that the sea overhead can feel, and the place it feels it.
@@ -765,7 +789,18 @@ pub struct Toll {
     pub over: Vec3,
 }
 
-/// Too wet to burn, until this flag says otherwise.
+/// A loose thing shut in somewhere: neither hands nor force can have it until
+/// this flag is set.
+#[derive(Clone, Debug)]
+pub struct Penned {
+    pub body: usize,
+    pub until: &'static str,
+    /// What is said to force. Hands are never offered it.
+    pub text: &'static str,
+}
+
+/// Too wet to burn, or too well shut in, until this flag says otherwise: the
+/// name of a cloth or of a wick.
 #[derive(Clone, Debug)]
 pub struct Damp {
     pub part: &'static str,
@@ -801,6 +836,18 @@ pub struct Person {
     pub neck: Vec3,
     /// Notices from this close.
     pub near: f32,
+}
+
+/// Somebody finely made who never stirs, not even to breathe. Kept out of the
+/// place's own pieces so as to be drawn more plainly from further off.
+#[derive(Clone, Debug)]
+pub struct Statue {
+    pub area: usize,
+    pub pose: Iso,
+    pub mesh: usize,
+    /// Throws its shadow, from however far it is seen, so that the shadow
+    /// keeps still too.
+    pub cast: usize,
 }
 
 /// A mesh repeated many times and never collided with: grass, papers, birds.
@@ -894,6 +941,13 @@ pub struct Area {
     pub floor: f32,
     /// Below this there is nowhere to get back from: whoever lands is put back.
     pub deep: f32,
+    /// Whoever comes in standing on their head is stood on their feet.
+    pub upright: bool,
+    /// Boxes, from one corner to the other, where nobody is meant to stand:
+    /// roofs, and the backs of things. Whoever stands up there is put back.
+    pub beyond: Vec<(Vec3, Vec3)>,
+    /// And what is said about it.
+    pub turned: &'static str,
     /// Roofless places let rays escape upwards.
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.

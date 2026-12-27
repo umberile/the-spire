@@ -78,6 +78,12 @@ fn shell(b: &mut AreaBuilder) {
         g.split = 4.0;
         g.mat(Mat::Slate, [0.26, 0.255, 0.26]);
         g.boxy(v3(-13.6, -0.6, -25.6), v3(13.6, -0.010, 0.0));
+        // The threshold, level with the sill and cut to fit round the paving.
+        g.mat(Mat::Carved, shade(STONE, 0.62));
+        let (w, r) = (GREAT_DOOR.w * 0.5, 11.47);
+        let mut edge: Vec<Vec2> = (0..=12).map(|i| { let x = w * (1.0 - i as f32 / 6.0); v2(x, -C.z - (r * r - x * x).sqrt()) }).collect();
+        edge.extend([v2(-w, 0.0), v2(w, 0.0)]);
+        g.prism(&edge, -0.6, 0.0);
         g.mat(Mat::Ashlar, STONE);
         for k in 0..SIDES {
             let s = side(k);
@@ -360,7 +366,7 @@ fn engine(w: &mut World, b: &mut AreaBuilder) {
     }
     b.interact(Interact::new("bars", "Look behind the bars", Verb::Listen(&["Bars, let into the stone at both ends, with a cold brazier behind them. There is no lock. Whoever built this did not mean to come and light it by hand."]), side(2).point(v3(0.0, 1.35, A)), 0.55, 2.8).until("fire-2"));
     for (flag, id, text) in [
-        ("fire-1", FIRE_IDS[0], "The big wheel in the wall gives a quarter turn, thinks better of it, and then goes on."),
+        ("fire-1", FIRE_IDS[0], "The big wheel in the wall gives a quarter turn, sulks, and then goes on."),
         ("fire-2", FIRE_IDS[1], "Behind the wall something draws breath. A second wheel starts to turn."),
         ("fire-3", FIRE_IDS[2], "Dust comes down from the hanging bowl. The far wheel shakes off its own weight in rust and turns."),
     ] {
@@ -669,7 +675,12 @@ fn cars(w: &mut World) {
             toggles: true,
             when: "engine",
             deaf: "The horn gives you your own note back, politely. Nothing behind it is awake.",
-            within: 3.4,
+            // Anywhere in front of its own gate, shut or not.
+            within: 4.2,
+            faint: "The horn in the car answers, faintly. It is used to being spoken into.",
+            // Past its own gate and not yet past the railing's: the car would go
+            // from under them, and the floor is a long way off.
+            astride: Some(((C + v3(-1.2, y, 1.45), C + v3(1.2, y + 2.2, SH + 0.35)), "The horn waits for you to make up your mind. In, or out.")),
         });
     }
 }
@@ -699,11 +710,23 @@ pub fn rails(g: &mut Geo, y0: f32, y1: f32) {
     }
 }
 
+/// Half as wide as the way through the railing.
+const WAY_IN: f32 = 0.74;
+
+/// The sill of it, bolted to the edge of the floor: without one a foot fits
+/// between that and the rim of the car.
+pub fn sill(b: &mut AreaBuilder, y: f32) {
+    b.solid("sill", Support::Fixed, |g| {
+        g.mat(Mat::Iron, BLACK);
+        g.at(C + Vec3::Y * y, |g| g.bevel(v3(-WAY_IN, -0.06, CAGE + 0.12), v3(WAY_IN, 0.004, SH + 0.10), 0.004));
+    });
+}
+
 /// The square railing the car stops inside, with a way in facing +z.
 pub fn pen(g: &mut Geo, y: f32) {
     let e = SH + 0.10;
     let brass = shade(props::BRASS, 0.8);
-    let gap = 0.74;
+    let gap = WAY_IN;
     for k in 0..4 {
         g.at(C + Vec3::Y * y, |g| g.turn(FRAC_PI_2 * k as f32, |g| {
             let runs: &[(f32, f32)] = if k == 0 { &[(-e, -gap), (gap, e)] } else { &[(-e, e)] };
@@ -753,6 +776,7 @@ pub fn pen_gate(w: &mut World, id: &'static str, area: usize, y: f32, by: &'stat
 fn furniture(w: &mut World, b: &mut AreaBuilder) {
     b.solid("guide rails", Support::Rests, |g| rails(g, 0.0, NECK));
     b.solid("car railing", Support::Rests, |g| pen(g, 0.0));
+    sill(b, 0.0);
     pen_gate(w, "pen-gate", 0, 0.0, "car-home");
     // The rhyme, let into the floor where nobody can say they missed it.
     for (text, z) in [("THREE FIRES TO WAKE IT", -4.05f32), ("THREE STONES TO STEADY IT", -4.85), ("ONE VOICE TO TELL IT WHERE", -5.65)] {
@@ -831,7 +855,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             let at = Iso::new(at.point(v3(x, 0.0, 0.0)), at.q);
             g.place(at.p, at.q, |g| lit.push(at.point(stacks::sconce(g))));
         }
-    });
+    })
+    .shadowless = true;
     for (k, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("chamber-sconce-{k}"), area: 0, pos: p, body: None, fuel: Fuel::Candle, lit: true, shadow: k == 0, mesh: None });
     }

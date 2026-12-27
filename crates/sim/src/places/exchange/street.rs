@@ -4,6 +4,7 @@
 use super::bell::{self, bell, net, stock};
 use super::clerk;
 use super::people::{hanger, onlooker};
+use super::fittings::slates;
 use super::town::*;
 use crate::geo::*;
 use crate::level::*;
@@ -14,6 +15,7 @@ use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
 use crate::rng::Rng;
 use crate::watch::VOICE;
+use crate::words;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -50,6 +52,15 @@ const STONE: Tint = [0.60, 0.60, 0.54];
 pub const MARKET: Vec3 = Vec3::new(15.0, BED + 6.05, 67.0);
 /// And the frame by the harbour that has nothing in it.
 pub const TIDE: Vec3 = Vec3::new(-5.7, QUAY + 2.62, 6.9);
+
+/// Where the tide bell can be got at from the ground: on the quay, in the
+/// porch behind it, in the street or in the market, and not on top of anything.
+pub fn in_reach(p: Vec3) -> bool {
+    let street = p.x.abs() < 12.4 && (3.3..133.0).contains(&p.z);
+    let market = (8.0..22.4).contains(&p.x) && (56.8..77.2).contains(&p.z);
+    let porch = p.x.abs() < 1.7 && (0.0..3.4).contains(&p.z) && p.y < 2.8;
+    p.y < 3.0 && (street || market || porch)
+}
 
 /// One side of a double door, hinged at the origin.
 pub fn leaf(w: f32, h: f32, paint: Tint, rows: usize) -> Mesh {
@@ -91,7 +102,7 @@ pub fn pair(w: &mut World, area: usize, at: Iso, o: Hole, ids: [&'static str; 2]
     }
 }
 
-fn sign(b: &mut AreaBuilder, name: &str, at: Iso, w: f32, h: f32, size: f32, text: &'static str) {
+pub(super) fn sign(b: &mut AreaBuilder, name: &str, at: Iso, w: f32, h: f32, size: f32, text: &'static str) {
     b.solid(name, Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, [0.70, 0.70, 0.62]);
         g.bevel(v3(-w * 0.5 - 0.05, -h * 0.5 - 0.05, -0.012), v3(w * 0.5 + 0.05, h * 0.5 + 0.05, 0.028), 0.008);
@@ -117,6 +128,7 @@ pub fn build(w: &mut World, b: &mut AreaBuilder) {
     store(w, b);
     custom(w, b);
     exchange(w, b);
+    super::edges::build(b);
     living(w, b);
 }
 
@@ -168,7 +180,7 @@ fn bottom(b: &mut AreaBuilder) {
             for q in 0..if k < 70 { 3 } else { 2 } {
                 let (x, z) = (x + 0.32 * (q as f32 * 2.3 + k as f32).sin(), z + 0.32 * (q as f32 * 2.1 + k as f32).cos());
                 let h = h * (1.0 - 0.22 * q as f32);
-                g.at(v3(x, ground(x, z) - 0.25, z), |g| kelp(g, &mut r, h));
+                g.at(v3(x, ground(x, z) - 0.25, z), |g| kelp(g, &mut r, h, k < 70));
             }
         }
     });
@@ -337,7 +349,7 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
     g.mat(Mat::Iron, IRON);
     g.bar(v3(0.0, -0.02, 0.0), v3(0.0, -0.10, 0.0), 0.03, 0.03, 8);
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "tide bell", area: 0, pose: Iso::new(TIDE, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 392.0, ring: "bell-2", when: "tide-hung" });
+    w.nodes.push(Node { name: "tide bell", area: 0, pose: Iso::new(TIDE, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 392.0, ring: "bell-2", when: "tide-hung", ..Default::default() });
     let board = Iso::yaw(v3(TIDE.x + 0.92, QUAY + 1.32, TIDE.z), FRAC_PI_2).then_z(0.095);
     sign(b, "tide bell board", board, 0.34, 0.42, 0.040, "TIDE BELL\n\nremoved for\nits own\nsafety\n\nC.V.");
     b.interact(Interact::new("tide-ring", "Ring the bell", Verb::Ring { node: 0, note: 392.0 }, TIDE - Vec3::Y * 0.65, 0.42, 2.6).after("tide-hung").until("bell-2"));
@@ -406,9 +418,9 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
             g.lathe(&[v2(0.0, 0.0), v2(0.25, 0.0), v2(0.25, 0.05), v2(0.20, 0.10), v2(0.23, 0.35), v2(0.20, 0.62), v2(0.27, 0.66), v2(0.27, 0.70), v2(0.0, 0.71)], 18);
             g.bar(v3(0.08, 0.70, -0.08), v3(0.08, 4.0, -0.08), 0.055, 0.055, 12);
             g.at(v3(0.08, 4.0, -0.08), |g| g.lathe(&[v2(0.055, 0.0), v2(0.13, 0.06), v2(0.0, 0.17)], 12));
-            // A kettle on it.
+            // A kettle on it, turned so that its spout shows from the counter.
             g.mat(Mat::Gilt, [0.40, 0.22, 0.12]);
-            g.at(v3(-0.08, 0.705, 0.06), |g| {
+            g.place(v3(-0.08, 0.705, 0.06), Quat::from_rotation_y(FRAC_PI_2), |g| {
                 g.lathe(&[v2(0.0, 0.0), v2(0.105, 0.0), v2(0.115, 0.04), v2(0.095, 0.11), v2(0.045, 0.145), v2(0.012, 0.15), v2(0.018, 0.175), v2(0.0, 0.18)], 18);
                 g.bar(v3(-0.09, 0.05, 0.0), v3(-0.19, 0.125, 0.0), 0.018, 0.010, 8);
                 let h: Vec<Vec3> = (0..=8).map(|i| { let a = PI * i as f32 / 8.0; v3(0.085 * a.cos(), 0.11 + 0.11 * a.sin(), 0.0) }).collect();
@@ -466,6 +478,14 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
     let (m0, m1) = (clerk::body(), clerk::head());
     w.meshes.extend([m0, m1]);
     let n = w.meshes.len();
+    // Half a million triangles of wool and oilskin, for whoever is at the
+    // counter. Nobody else can tell.
+    // Her face is what people walk towards, so it is let go of last.
+    w.plain(n - 2, 0.0095, 12.0);
+    w.plain(n - 1, 0.0050, 14.0);
+    for m in [n - 2, n - 1] {
+        w.plain(m, 0.030, 30.0);
+    }
     w.people.push(Person { area: 0, pose: Iso::yaw(CLERK + Vec3::Y * 0.033, -FRAC_PI_2), body: n - 2, head: n - 1, neck: clerk::NECK, near: 6.0 });
     b.rough("clerk", Support::Rests, |g| g.at(v3(CLERK.x, counter.y, CLERK.z), |g| g.cylinder(Vec3::ZERO, 0.24, 1.5, 8)));
     // The slate she talks with.
@@ -482,28 +502,44 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
         g.mat(Mat::Wood, [0.40, 0.30, 0.19]);
         g.bevel(v3(slate.p.x + 0.02, top_y - 0.001, slate.p.z - 0.12), v3(slate.p.x + 0.16, top_y + 0.06, slate.p.z + 0.12), 0.01);
     });
-    let steps: [(&'static str, &'static str, &'static str); 8] = [
-        ("", "met-clerk", "TIDES\nenquire within"),
-        ("met-clerk", "bell-1", "3 bells.\nNet on the 1st.\nIt drips."),
-        ("bell-1", "tide-hung", "I felt that in\nthe counter.\nThat's ONE."),
-        ("tide-hung", "bell-2", "THERE she is.\nGo on. Ring it."),
-        ("bell-2", "bell-3", "TWO. My cup\nwalked off the\nshelf."),
-        ("bell-3", "vault-open", "THREE.\nGo and see what\nhe signed."),
-        ("vault-open", VOICE, "Read it ALL.\nHe writes small."),
-        (VOICE, "", "HIGH WATER\n(I heard that)"),
+    // What she has to say goes by which bells have been heard, in whatever order
+    // that was, and the first line here that is so is the only one. Each has a
+    // flag for the slate, and one for herself, who has to be spoken to first.
+    let (one, two, three) = (When::Flag("bell-1"), When::Flag("bell-2"), When::Flag("bell-3"));
+    let she_says: [(&str, &str, Vec<When>, &str, &str, &[&str]); 11] = [
+        ("slate:voice", "clerk:voice", vec![When::Flag(VOICE)], "HIGH WATER\n(I heard that)", "clerk-4", words::CLERK_FIVE),
+        ("slate:open", "clerk:open", vec![When::Flag("vault-open")], "Read it ALL.\nHe writes small.", "clerk-3", words::CLERK_FOUR),
+        ("slate:hung", "clerk:hung", vec![When::Flag("tide-hung"), When::Not("bell-2")], "THERE she is.\nGo on. Ring it.", "clerk-hung", words::CLERK_HUNG),
+        ("slate:three", "clerk:three", vec![one, two, three], "THREE.\nGo and see what\nhe signed.", "clerk-3", words::CLERK_FOUR),
+        ("slate:12", "clerk:12", vec![one, two], TWO, "clerk-2", words::CLERK_THREE),
+        ("slate:13", "clerk:13", vec![one, three], TWO, "clerk-2-ours", words::CLERK_OURS_LEFT),
+        ("slate:23", "clerk:23", vec![two, three], TWO, "clerk-2-market", words::CLERK_MARKET_LEFT),
+        ("slate:1", "clerk:1", vec![one], ONE, "clerk-1", words::CLERK_TWO),
+        ("slate:2", "clerk:2", vec![two], ONE, "clerk-1-ours", words::CLERK_OURS_FIRST),
+        ("slate:3", "clerk:3", vec![three], ONE, "clerk-1-custom", words::CLERK_CUSTOM_FIRST),
+        ("slate:none", "clerk:none", vec![When::Flag("met-clerk")], "3 bells.\nNet on the 1st.\nIt drips.", "clerk-0", words::CLERK_ONE),
     ];
-    for (when, until, text) in steps {
-        b.a.signs.push(Sign { text, pose: slate.then_z(0.0032), w: 0.56, h: 0.27, size: 0.058, ink: [4.2, 4.2, 4.0], when, until, ..Default::default() });
-    }
+    const ONE: &str = "I felt that in\nthe counter.\nThat's ONE.";
+    const TWO: &str = "TWO. My cup\nwalked off the\nshelf.";
     let her = CLERK + v3(-0.02, 1.52, 0.0);
-    let talk = |id, when, until, lines| Interact::new(id, "Ask the clerk", Verb::Listen(lines), her, 0.34, 3.2).after(when).until(until);
+    let mut chalk = |text, when| b.a.signs.push(Sign { text, pose: slate.then_z(0.0032), w: 0.56, h: 0.27, size: 0.058, ink: [4.2, 4.2, 4.0], when, ..Default::default() });
+    // Once everybody can be heard she does not wait for a good morning.
+    w.rules.push(Rule { flag: "met-clerk", when: vec![When::Flag(VOICE)], text: "", keeps: true });
+    let mut earlier = vec![];
+    for (slate, says, so, text, ..) in &she_says {
+        let so: Vec<When> = so.iter().chain(&earlier).copied().collect();
+        w.rules.push(Rule { flag: says, when: so.iter().copied().chain([When::Flag("met-clerk")]).collect(), text: "", keeps: false });
+        w.rules.push(Rule { flag: slate, when: so, text: "", keeps: false });
+        earlier.push(When::Not(slate));
+        chalk(text, *slate);
+    }
+    w.rules.push(Rule { flag: "slate:new", when: earlier, text: "", keeps: false });
+    chalk("TIDES\nenquire within", "slate:new");
     b.interact(Interact::new("clerk-hello", "Say good morning", Verb::Set("met-clerk"), her, 0.34, 3.2).until("met-clerk"));
-    b.interact(talk("clerk-0", "met-clerk", "bell-1", crate::words::CLERK_ONE));
-    b.interact(talk("clerk-1", "bell-1", "bell-2", crate::words::CLERK_TWO));
-    b.interact(talk("clerk-2", "bell-2", "bell-3", crate::words::CLERK_THREE));
-    b.interact(talk("clerk-3", "bell-3", VOICE, crate::words::CLERK_FOUR));
-    b.interact(talk("clerk-4", VOICE, "", crate::words::CLERK_FIVE));
-    w.rules.push(Rule { flag: "clerk-waves", when: vec![When::Flag("met-clerk")], text: "Your mouth moves and nothing comes of it. The clerk nods as if you had said something sensible, and reaches for a slate.", keeps: true });
+    for (_, says, _, _, id, lines) in she_says {
+        b.interact(Interact::new(id, "Ask the clerk", Verb::Listen(lines), her, 0.34, 3.2).after(says));
+    }
+    w.rules.push(Rule { flag: "clerk-waves", when: vec![When::Flag("met-clerk"), When::Not(VOICE)], text: "Your mouth moves and nothing comes of it. The clerk nods as if you had said something sensible, and reaches for a slate.", keeps: true });
     // Her book, on the counter, turned round for whoever is asking.
     let book = v3(counter.x + 0.30, top_y, 7.08);
     b.solid("tide book", Support::Rests, |g| g.place(book, Quat::from_rotation_y(-FRAC_PI_2 - 0.12), |g| props::open_book(g, 0.40, [0.08, 0.13, 0.12], 14)));
@@ -542,6 +578,7 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
     for s in [-1.0f32, 1.0] {
         let mut z = 15.0;
         let mut k = 0;
+        let ends: Vec<f32> = [15.0].into_iter().chain(taken(s).iter().map(|t| t.1)).collect();
         while z < 127.0 {
             if let Some(t) = taken(s).iter().find(|t| z >= t.0 - 0.1 && z < t.1) {
                 z = t.1;
@@ -560,7 +597,17 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
             let to = Iso::new(v3(s * back, BED, z + wide * 0.5), q);
             let mut h = House::any(&mut r, wide - 0.06);
             h.home = 4;
-            b.solid(&format!("house {}{k}", if s < 0.0 { "west " } else { "east " }), Support::Rests, |g| g.place(to.p, to.q, |g| house(g, &mut r, &h, &to, &mut wake)));
+            b.solid(&format!("house {}{k}", if s < 0.0 { "west " } else { "east " }), Support::Rests, |g| g.place(to.p, to.q, |g| {
+                house(g, &mut r, &h, &to, &mut wake);
+                // At the ends of a row there is a whole side to look at.
+                let mut own = Rng::new(900 + k as u64 + (s > 0.0) as u64 * 50);
+                if ends.iter().any(|e| (e - z).abs() < 0.01) {
+                    blind_side(g, &mut own, &h, -s);
+                }
+                if (stop - z - wide).abs() < 0.01 {
+                    blind_side(g, &mut own, &h, s);
+                }
+            }));
             z += wide;
             k += 1;
         }
@@ -569,7 +616,10 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
             let mut z = 4.0;
             while z < 170.0 {
                 let wide = r.range(7.0, 13.0);
-                let (h, x) = (r.range(9.0, 19.0), s * r.range(25.0, 31.0));
+                let (h, x) = (r.range(9.0, 19.0), r.range(25.0, 31.0));
+                // Clear of the net loft, and of the wall behind the market.
+                let by = |z0: f32, z1: f32| z < z1 && z + wide > z0;
+                let x = s * x.max(if by(0.0, 16.0) { 26.2 } else if s > 0.0 && by(56.0, 78.5) { 27.3 } else { 0.0 });
                 g.mat(Mat::Rubble, shade([0.40, 0.40, 0.37], r.range(0.7, 1.1)));
                 let (a, c, t) = (wide * 0.5 - 0.2, 5.0f32, h + r.range(2.5, 5.0));
                 g.at(v3(x, BED - 1.0, z + wide * 0.5), |g| {
@@ -594,7 +644,7 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
                         }
                     }
                     for e in [-1.0f32, 1.0] {
-                        let q = [v3(e * c, h, -a), v3(e * c, h, a), v3(0.0, t, 0.0)];
+                        let q = [v3(e * c, h, -a), v3(e * c, h, a), v3(e * c, t, 0.0)];
                         if e < 0.0 { g.tri(q[0], q[1], q[2]) } else { g.tri(q[1], q[0], q[2]) }
                     }
                     g.mat(Mat::Slate, [0.34, 0.38, 0.40]);
@@ -655,15 +705,50 @@ fn lamps() -> Vec<(f32, f32)> {
     (0..9).map(|k| (if k % 2 == 0 { -7.4 } else { 7.4 }, 18.5 + 12.4 * k as f32)).collect()
 }
 
-fn wreck(w: &mut World, b: &mut AreaBuilder) {
-    b.solid("ship in the street", Support::Rests, |g| {
-        g.place(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40), ship);
+/// A lantern with a cage round it, and the chain it is on: from `hook`, down to
+/// where its light is.
+fn lantern(g: &mut Geo, hook: Vec3, at: Vec3) {
+    hanger(g, hook, at + Vec3::Y * 0.33);
+    g.at(at, |g| {
+        g.mat(Mat::Iron, IRON);
+        g.lathe(&[v2(0.0, -0.25), v2(0.06, -0.25), v2(0.15, -0.21), v2(0.15, -0.17), v2(0.0, -0.17)], 14);
+        g.lathe(&[v2(0.0, 0.18), v2(0.17, 0.18), v2(0.16, 0.21), v2(0.06, 0.29), v2(0.05, 0.33), v2(0.0, 0.34)], 14);
+        for k in 0..6 {
+            let q = Vec2::from_angle(TAU * k as f32 / 6.0) * 0.138;
+            g.bar(v3(q.x, -0.18, q.y), v3(q.x, 0.19, q.y), 0.008, 0.008, 5);
+        }
+        g.mat(Mat::Glow, [0.150, 0.098, 0.040]);
+        g.with(Affine3A::from_scale(v3(0.105, 0.155, 0.105)), |g| ball(g, 12));
     });
+}
+
+fn wreck(w: &mut World, b: &mut AreaBuilder) {
+    let lies = Iso::new(v3(-1.7, BED - 0.55, 38.5), Quat::from_rotation_y(1.36) * Quat::from_rotation_x(0.40));
+    b.solid("ship in the street", Support::Rests, |g| g.place(lies.p, lies.q, ship));
+    b.ghost("ship's weed", Support::Rests, |g| g.place(lies.p, lies.q, |g| fouling(g, 0.40)));
+    // The master's lamps, bow and stern. She lies over, and they hang straight.
+    let ends = [1.0f32, -1.0].map(|e| {
+        let (post, out) = (lies.point(v3(e * 11.10, 4.95, 0.0)), lies.dir(Vec3::X * e).with_y(0.0).normalize());
+        (post, post + Vec3::Y * 0.62 + out * 0.62)
+    });
+    b.solid("ship's lamps", Support::Hangs, |g| {
+        for (post, hook) in ends {
+            g.mat(Mat::Iron, IRON);
+            let bend = post.with_y(hook.y - 0.04) + (hook - post).with_y(0.0) * 0.25;
+            g.sweep(&ngon(7, 0.024, 0.0), &[post - Vec3::Y * 0.10, post.lerp(bend, 0.7), bend, hook], Vec3::X, false, true);
+            lantern(g, hook, hook - Vec3::Y * 0.62);
+        }
+    }).shadowless = true;
+    for (_, hook) in ends {
+        b.a.lights.push(Light { pos: hook - Vec3::Y * 0.62, color: v3(1.0, 0.68, 0.32) * 1.25, radius: 9.0, shadow: false, flicker: 0.0 });
+    }
     // Props under her: somebody meant to do something about it.
     b.solid("ship's shores", Support::Rests, |g| {
         g.mat(Mat::Wood, TIMBER);
-        for z in [33.5f32, 37.5, 42.0] {
-            g.bar(v3(-7.3, ground(-7.3, z) - 0.1, z), v3(-4.6, BED + 2.0, z), 0.10, 0.09, 8);
+        // Each to where her side is at that height, and a little way into the planks.
+        for (z, x) in [(33.5f32, -2.24f32), (37.5, -3.42), (42.0, -4.23)] {
+            let foot = x - 2.7;
+            g.bar(v3(foot, ground(foot, z) - 0.1, z), v3(x, BED + 2.0, z), 0.10, 0.09, 8);
         }
     });
     b.solid("boats", Support::Rests, |g| {
@@ -758,10 +843,13 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let m = MARKET;
         let low = [v3(ex0, y0, ez0), v3(ex1, y0, ez0), v3(ex1, y0, ez1), v3(ex0, y0, ez1)];
         let high = [v3(m.x - tx, y1, m.z - tz), v3(m.x + tx, y1, m.z - tz), v3(m.x + tx, y1, m.z + tz), v3(m.x - tx, y1, m.z + tz)];
+        let mut r = Rng::new(765);
         for k in 0..4 {
             let j = (k + 1) % 4;
-            g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
-            g.quad(low[j], low[k], high[k], high[j]);
+            slates(g, &mut r, low[j], low[k], high[j], high[k], 0.36, 0.44, SLATE);
+            // Lead down each corner, over the ends of both lots.
+            g.mat(Mat::Iron, [0.30, 0.33, 0.34]);
+            g.bar(low[k] + Vec3::Y * 0.012, high[k] + Vec3::Y * 0.012, 0.062, 0.055, 7);
             g.mat(Mat::Wood, [0.36, 0.31, 0.25]);
             let d = Vec3::NEG_Y * 0.12;
             g.quad(low[k] + d, low[j] + d, high[j] + d, high[k] + d);
@@ -796,10 +884,31 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
             let (a, d) = (lo[k], lo[(k + 1) % 4]);
             let (p, s) = (a * q / o, d * q / o);
             let f = |v: Vec2, y: f32| v3(m.x + v.x, y, m.z + v.y);
-            g.quad(f(d, l1), f(a, l1), f(p, l1 + 1.2), f(s, l1 + 1.2));
+            slates(g, &mut r, f(d, l1), f(a, l1), f(s, l1 + 1.2), f(p, l1 + 1.2), 0.24, 0.30, SLATE);
+            g.mat(Mat::Slate, SLATE);
             g.quad(f(a, l1 - 0.03), f(d, l1 - 0.03), f(s, l1 + 1.14), f(p, l1 + 1.14));
         }
     });
+    // Lamps on the ties, one to either side of the bell. The porter says how hot they are.
+    let lamps = [(1.0f32, -2.1f32), (-1.0, 2.1)].map(|(x, z)| v3(MARKET.x + x * 1.05, BED + 3.42, MARKET.z + z));
+    b.solid("market lamps", Support::Hangs, |g| {
+        for at in lamps {
+            g.mat(Mat::Iron, IRON);
+            hanger(g, at.with_y(eaves), at + Vec3::Y * 0.30);
+            g.at(at, |g| {
+                // A tin shade, white inside, and the globe under it.
+                g.mat(Mat::Wood, [0.10, 0.18, 0.16]);
+                g.lathe(&[v2(0.36, 0.0), v2(0.30, 0.07), v2(0.10, 0.20), v2(0.07, 0.30), v2(0.0, 0.31)], 22);
+                g.mat(Mat::Plaster, [0.70, 0.68, 0.60]);
+                g.lathe(&[v2(0.0, 0.17), v2(0.09, 0.17), v2(0.29, 0.055), v2(0.352, -0.004), v2(0.36, 0.0)], 22);
+                g.mat(Mat::Glow, [0.190, 0.124, 0.052]);
+                g.at(Vec3::Y * 0.045, |g| g.with(Affine3A::from_scale(v3(0.095, 0.12, 0.095)), |g| ball(g, 12)));
+            });
+        }
+    }).shadowless = true;
+    for at in lamps {
+        b.a.lights.push(Light { pos: at - Vec3::Y * 0.05, color: v3(1.0, 0.70, 0.36) * 1.7, radius: 9.0, shadow: false, flicker: 0.0 });
+    }
     let throat = y1 + 1.7 + 1.2;
     // Where the sea gets in.
     let mut drip = |id: &'static str, y0: f32, y1: f32, by: Drive, motion: Motion| {
@@ -828,7 +937,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let open = Iso::new(pose.p, pose.q * Quat::from_rotation_z(-1.35));
         part(w, if s > 0.0 { "louvre" } else { "louvre-2" }, 0, open, g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.35 }, Drive::Flag("louvre-shut"), 1.4, Noise::Iron);
     }
-    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0 });
+    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0, faint: "Up in the roof of the market something answers, faintly.", astride: None });
     w.rules.push(Rule { flag: "net-dry", when: vec![When::Since("louvre-shut", 3.5), When::Flag("louvre-shut")], text: "Up in the lantern a flap has shut on the water. The net stops dripping, and begins to look like string.", keeps: false });
     w.damp.push(Damp { part: "net", dry: "net-dry", text: "It hisses, or would. The net is soaked through, and more is coming down on it all the time." });
     // The bell, under its net.
@@ -836,7 +945,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     stock(&mut g, 0.86, 0.20);
     g.at(v3(0.0, -0.16, 0.0), |g| bell(g, 0.55, bell::METAL));
     w.meshes.push(g.mesh);
-    w.nodes.push(Node { name: "market bell", area: 0, pose: Iso::new(MARKET, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 523.25, ring: "bell-1", when: "burnt:net" });
+    w.nodes.push(Node { name: "market bell", area: 0, pose: Iso::new(MARKET, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 523.25, ring: "bell-1", when: "burnt:net", sung: "It hears you, and leans, and settles. It wants a shove." });
     let mut g = Geo::default();
     g.at(Vec3::Y * 0.80, |g| net(g, 0.86, 1.40, 77));
     let k = part(w, "net", 0, Iso::new(MARKET - Vec3::Y * 0.68, Quat::IDENTITY), g.mesh, Motion::Burn { half: v2(0.95, 0.85) }, Drive::Heat, 0.30, Noise::None);
@@ -911,7 +1020,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     sign(b, "louvre notice", note, 0.52, 0.40, 0.044, "PORTERS\nThe roof flap is\nworked by calling\nup to it. Any note.\nIt sticks.");
     let slab = v3(11.0, floor + 0.841, 75.30);
     b.solid("porter's book", Support::Rests, |g| g.place(slab, Quat::from_rotation_y(PI + 0.1), |g| props::open_book(g, 0.38, [0.12, 0.10, 0.07], 13)));
-    b.interact(Interact::new("market-book", "Read the porter's book", Verb::Read("market-book"), slab + Vec3::Y * 0.04, 0.22, 2.3));
+    b.interact(Interact::new("market-book", "Read the porters' book", Verb::Read("market-book"), slab + Vec3::Y * 0.04, 0.22, 2.3));
     b.a.zones.push(Zone { name: "fishmarket", center: v3(15.0, floor + 2.6, 67.0), half: v3(6.6, 3.0, 9.6), yaw: 0.0, sky: 0.80, echo: 0.4, fill: Vec3::ZERO, soft: 1.6, hush: 0.0 });
     b.opening("through the market", &[v3(6.0, floor, 61.0), v3(11.0, floor, 61.0), v3(18.0, floor, 64.0)]);
 }
@@ -977,9 +1086,9 @@ fn store(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3(-half - 0.12, high, -WALL - 0.1), v3(half + 0.12, high + 0.22, 0.22), 0.03);
         g.bevel(v3(-half - 0.02, high + 0.22, -WALL), v3(half + 0.02, high + 0.95, 0.02), 0.03);
         g.bevel(v3(-half - 0.08, high + 0.95, -WALL - 0.06), v3(half + 0.08, high + 1.08, 0.10), 0.03);
-        g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
-        g.quad(v3(-half, high + 0.2, -WALL), v3(half, high + 0.2, -WALL), v3(half, high + 3.4, -6.0), v3(-half, high + 3.4, -6.0));
-        g.quad(v3(half, high + 0.2, -11.9), v3(-half, high + 0.2, -11.9), v3(-half, high + 3.4, -6.0), v3(half, high + 3.4, -6.0));
+        let mut r = Rng::new(611);
+        slates(g, &mut r, v3(-half, high + 0.2, -WALL), v3(half, high + 0.2, -WALL), v3(-half, high + 3.4, -6.0), v3(half, high + 3.4, -6.0), 0.40, 1.9, SLATE);
+        slates(g, &mut r, v3(half, high + 0.2, -11.9), v3(-half, high + 0.2, -11.9), v3(half, high + 3.4, -6.0), v3(-half, high + 3.4, -6.0), 0.40, 1.9, SLATE);
         g.mat(Mat::Rubble, brick);
         for s in [-1.0f32, 1.0] {
             let q = [v3(s * half, high, -WALL), v3(s * half, high, -11.9), v3(s * half, high + 3.38, -6.0)];
@@ -1081,12 +1190,14 @@ fn custom(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3(door.x + 1.10, -0.6, -0.02), v3(half + 0.04, 0.72, 0.13), 0.03);
         g.bevel(v3(-half - 0.04, -0.6, -0.02), v3(door.x - 1.10, 0.72, 0.13), 0.03);
         g.bevel(v3(-half - 0.02, 5.45, -0.02), v3(half + 0.02, 5.63, 0.09), 0.02);
-        g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
         let t = high + 0.48;
-        g.quad(v3(-half - 0.3, t, 0.2), v3(half + 0.3, t, 0.2), v3(half - 3.0, t + 3.2, -5.4), v3(-half + 3.0, t + 3.2, -5.4));
-        g.quad(v3(half + 0.3, t, -11.0), v3(-half - 0.3, t, -11.0), v3(-half + 3.0, t + 3.2, -5.4), v3(half - 3.0, t + 3.2, -5.4));
-        g.tri(v3(-half - 0.3, t, -11.0), v3(-half - 0.3, t, 0.2), v3(-half + 3.0, t + 3.2, -5.4));
-        g.tri(v3(half + 0.3, t, 0.2), v3(half + 0.3, t, -11.0), v3(half - 3.0, t + 3.2, -5.4));
+        let mut r = Rng::new(612);
+        let (l0, l1) = (v3(-half - 0.3, t, 0.2), v3(half + 0.3, t, 0.2));
+        let (b0, b1) = (v3(-half - 0.3, t, -11.0), v3(half + 0.3, t, -11.0));
+        let (r0, r1) = (v3(-half + 3.0, t + 3.2, -5.4), v3(half - 3.0, t + 3.2, -5.4));
+        for (a, b, c, d) in [(l0, l1, r0, r1), (b1, b0, r1, r0), (b0, l0, r0, r0), (l1, b1, r1, r1)] {
+            slates(g, &mut r, a, b, c, d, 0.40, 1.9, SLATE);
+        }
         // A cupola where the third bell must be, going by the rest of them.
         g.at(v3(8.2, t + 2.2, -5.4), |g| {
             g.mat(Mat::Carved, trim);
@@ -1281,9 +1392,13 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     }
     let (body, head, dark) = (w.meshes.len(), w.meshes.len() + 1, w.meshes.len() + 2);
     w.meshes.extend([super::people::auditor_body(), super::people::auditor_head(true), super::people::auditor_head(false)]);
+    for m in [body, head, dark] {
+        w.plain(m, 0.027, 18.0);
+        w.plain(m, 0.042, 46.0);
+    }
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [
-        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
+        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(-8.2, 50.3, 0.0), on(2.5, 50.3, 0.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
         ("market", vec![on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0), on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 11.0),
         ("street", vec![on(-2.6, 85.0, 3.0), on(1.4, 100.0, 1.5), on(-2.0, 118.0, 3.5)], false, (v3(-9.4, 0.0, 78.0), v3(7.6, 0.0, 126.0)), 14.0),
     ] {

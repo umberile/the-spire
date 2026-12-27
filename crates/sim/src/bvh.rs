@@ -150,14 +150,14 @@ impl Bvh {
     pub fn build(mut tris: Vec<Tri>) -> Bvh {
         let mut nodes = Vec::with_capacity(tris.len() / 2 + 1);
         if !tris.is_empty() {
-            let n = tris.len();
-            Self::split(&mut tris, 0, n, &mut nodes);
+            Self::split(&mut tris, 0, &mut nodes);
         }
         Bvh { nodes, tris }
     }
 
-    fn split(tris: &mut [Tri], first: usize, n: usize, nodes: &mut Vec<Node>) {
-        let s = &mut tris[first..first + n];
+    /// `first` is where these triangles start among all of them.
+    fn split(s: &mut [Tri], first: usize, nodes: &mut Vec<Node>) {
+        let n = s.len();
         let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
         let (mut clo, mut chi) = (Vec3::MAX, Vec3::MIN);
         for t in s.iter() {
@@ -226,9 +226,29 @@ impl Bvh {
             mid = n / 2;
             s.select_nth_unstable_by(mid, |p, q| (p.a + p.b + p.c)[ax].total_cmp(&(q.a + q.b + q.c)[ax]));
         }
-        Self::split(tris, first, mid, nodes);
-        let r = nodes.len() as u32;
-        Self::split(tris, first + mid, n - mid, nodes);
+        let (left, right) = s.split_at_mut(mid);
+        let r;
+        if n > 100_000 {
+            // Two hands for the big ones. It comes out the same either way.
+            let mut other = std::thread::scope(|t| {
+                let other = t.spawn(|| {
+                    let mut o = Vec::with_capacity(right.len() / 2 + 1);
+                    Self::split(right, first + mid, &mut o);
+                    o
+                });
+                Self::split(left, first, nodes);
+                other.join().unwrap()
+            });
+            r = nodes.len() as u32;
+            for n in other.iter_mut().filter(|n| n.count == 0) {
+                n.at += r;
+            }
+            nodes.append(&mut other);
+        } else {
+            Self::split(left, first, nodes);
+            r = nodes.len() as u32;
+            Self::split(right, first + mid, nodes);
+        }
         nodes[me].at = r;
         nodes[me].count = 0;
     }
@@ -400,4 +420,28 @@ fn ball_edge(o: Vec3, d: Vec3, r: f32, a: Vec3, b: Vec3) -> Option<(f32, Vec3)> 
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A big heap is sorted by several threads; every triangle must still be
+    /// where the tree says it is.
+    #[test]
+    fn a_big_heap_is_sorted_right() {
+        let mut r = crate::rng::Rng::new(5);
+        let mut some = || Vec3::new(r.range(-50.0, 50.0), r.range(-5.0, 5.0), r.range(-50.0, 50.0));
+        let tris: Vec<Tri> = (0..250_000).filter_map(|_| {
+            let (a, b, c) = (some(), some() * 0.01, some() * 0.01);
+            Tri::new(a, a + b, a + c, 0, 0, false)
+        }).collect();
+        let b = Bvh::build(tris.clone());
+        for t in tris.iter().step_by(997) {
+            let mid = (t.a + t.b + t.c) / 3.0;
+            let mut found = false;
+            b.overlap(mid, mid, |o| found |= o.a == t.a && o.b == t.b && o.c == t.c);
+            assert!(found, "lost the one at {mid}");
+        }
+    }
 }

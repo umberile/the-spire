@@ -51,7 +51,7 @@ impl Quality {
     pub fn level(n: u32) -> Quality {
         match n {
             0 => Quality { msaa: 1, shadow: 1024, beams: 0, scale: 0.75, ao: false, grass: 0.45, coarse: true, mirrors: false },
-            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 1.0, ao: true, grass: 0.75, coarse: false, mirrors: true },
+            1 => Quality { msaa: 4, shadow: 1536, beams: 12, scale: 0.85, ao: true, grass: 0.75, coarse: false, mirrors: false },
             _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false, mirrors: true },
         }
     }
@@ -63,11 +63,17 @@ pub struct Stats {
     pub tris: u64,
     pub shadow_draws: u32,
     pub shadow_tris: u64,
+    /// Slices of sun shadow laid down from the kept copy, so that only what moves was drawn.
+    pub shadow_copies: u32,
     pub lights: u32,
     pub views: u32,
     pub vram_mb: f32,
-    /// Shadows, world, finish: milliseconds on the card, if it can say.
+    /// Shadows, world, finish: milliseconds on the card, if it can say. The last it said.
     pub gpu_ms: Option<[f32; 3]>,
+    /// The number of this picture, and what the card has said since the one before:
+    /// each answer once, with the number of the picture it is about.
+    pub frame: u64,
+    pub answers: [Option<(u64, [f32; 3])>; ANSWERS],
 }
 
 #[repr(C)]
@@ -187,6 +193,8 @@ struct GpuMesh {
     ib: Buffer,
     count: u32,
     radius: f32,
+    /// Whether any of it stops light: not falling water, nor glass by itself.
+    casts: bool,
 }
 
 struct GpuScatter {
@@ -206,8 +214,9 @@ struct GpuArea {
     signs: Option<(Buffer, u32)>,
     /// Writing that has to be sung to, kept back until it is.
     sung: Vec<(usize, Vec<SignV>)>,
-    /// For each doorway, how much sun stands in it on this side: 0..1.
-    gate_sun: Vec<f32>,
+    /// For each doorway, how much sun stands in it on this side: 0..1, and how
+    /// far below its sill that sun gets in the place beyond.
+    gate_sun: Vec<(f32, f32)>,
     /// What stands in the doorways to keep the sun out where there is a roof
     /// beyond. Only the sun ever meets it.
     lids: Option<(Buffer, Buffer, u32)>,
@@ -227,6 +236,19 @@ struct Kept {
     /// Movable things as they lay.
     things: u32,
     drawn: u32,
+    /// The kept copy holds this same slice with only what never moves.
+    still: bool,
+}
+
+/// What a slice of sun shadow needs before this picture.
+#[derive(Clone, Copy, PartialEq)]
+enum Fresh {
+    /// Nothing: it is as it was.
+    No,
+    /// All of it. Nothing in it moves, so no copy is kept.
+    All,
+    /// What moves, over the kept copy of the rest; `true` if the copy itself must be drawn first.
+    Movers(bool),
 }
 
 /// What a page of the lamp shadow map holds: one flame, seen six ways.
@@ -251,8 +273,28 @@ const SIDES_AT_ONCE: usize = 4;
 fn lie_of<'a>(things: impl Iterator<Item = &'a Thing>) -> u32 {
     things.filter(|t| t.burn.is_none()).fold(1u32, |h, t| {
         let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
-        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.mesh as i32) << 7) as u32)
+        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.cast.unwrap_or(t.mesh) as i32) << 7) as u32)
     }).max(1)
+}
+
+/// Which of the things in a page of shadow are to be drawn into it.
+#[derive(Clone, Copy)]
+enum Part {
+    Whole,
+    /// Only what never moves; what sways in the wind is left out as well if it moves here.
+    Still { sways: bool },
+    /// Only what does, over a copy of the rest: from one layer of the kept map to one of the real one.
+    Moving { sways: bool, from: u32, to: u32 },
+}
+struct ShadowJob {
+    /// Its settings, the page, the place, what the page covers, and the lamp's ball.
+    slot: usize,
+    view: TextureView,
+    area: usize,
+    planes: Vec<Vec4>,
+    ball: Vec4,
+    sun: bool,
+    part: Part,
 }
 
 struct GpuWorld {
@@ -359,6 +401,9 @@ pub struct Renderer {
     frame: u32,
     sun_map: Texture,
     sun_view: TextureView,
+    /// The three nearer slices of each set without anything that moves, made
+    /// when something first does. Houses are then not drawn again for a passer-by.
+    still_map: Option<Texture>,
     point_map: Texture,
     point_view: TextureView,
     null_sun: TextureView,
@@ -591,7 +636,7 @@ fn ao_layout(d: &Device, ms: bool) -> BindGroupLayout {
 }
 
 fn sun_map(g: &Gpu, res: u32) -> (Texture, TextureView) {
-    let t = g.target("sun shadows", res, res, 8, 1, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
+    let t = g.target("sun shadows", res, res, 8, 1, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
     let v = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
     (t, v)
 }
@@ -836,6 +881,7 @@ impl Renderer {
             lamps: [None; POINT_SHADOWS],
             frame: 0,
             sun_map: sun_tex,
+            still_map: None,
             sun_view,
             point_map,
             point_view,
@@ -879,6 +925,7 @@ impl Renderer {
         }
         if q.shadow != self.quality.shadow {
             (self.sun_map, self.sun_view) = sun_map(&self.gpu, q.shadow);
+            self.still_map = None;
             self.kept = Default::default();
             self.bind = None;
         }
@@ -897,6 +944,7 @@ impl Renderer {
             ib: self.gpu.buffer("mesh", BufferUsages::INDEX, bytemuck::cast_slice(&m.idx)),
             count: m.idx.len() as u32,
             radius: r,
+            casts: m.verts.iter().any(|v| v.mat != Mat::Glass as u32 && v.mat & CLEAR == 0),
         }
     }
 
@@ -991,18 +1039,26 @@ impl Renderer {
                 .iter()
                 .map(|p| {
                     if a.env.sun == Vec3::ZERO || p.normal().dot(a.env.sun_dir) <= 0.0 {
-                        return 0.0;
+                        return (0.0, 0.0);
                     }
                     let mut lit = 0;
+                    let mut down = 0.0f32;
                     for i in 0..5 {
                         for j in 0..5 {
                             let l = Vec3::new((i as f32 / 4.0 - 0.5) * p.w * 0.9, p.h * (0.05 + 0.9 * j as f32 / 4.0), 0.05);
                             if a.bvh.ray(p.pose.point(l), a.env.sun_dir, 800.0, true).is_none() {
                                 lit += 1;
+                                // Followed on in, to the first thing it meets there.
+                                if let Some(o) = w.areas.get(p.to_area) {
+                                    let (from, way) = (p.xf.point(p.pose.point(l.with_z(-0.05))), p.xf.dir(-a.env.sun_dir));
+                                    let far = o.bvh.ray(from, way, 60.0, true).map_or(60.0, |h| h.0);
+                                    let sill = &o.portals[p.to_portal].pose;
+                                    down = down.max(-sill.inv().point(from + way * far).y);
+                                }
                             }
                         }
                     }
-                    lit as f32 / 25.0
+                    (lit as f32 / 25.0, down)
                 })
                 .collect();
             let mut g = Geo::default();
@@ -1154,9 +1210,10 @@ impl Renderer {
     /// Draw a frame, and the interface over it, into `out`.
     pub fn render(&mut self, out: &TextureView, w: u32, h: u32, frame: Option<&Frame>) {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        self.stats = Stats { gpu_ms: self.stats.gpu_ms, ..Default::default() };
+        self.stats = Stats { gpu_ms: self.stats.gpu_ms, frame: self.stats.frame + 1, ..Default::default() };
         if let Some(c) = &mut self.clock {
-            self.stats.gpu_ms = c.begin(&mut enc).or(self.stats.gpu_ms);
+            self.stats.answers = c.begin(&mut enc, self.stats.frame);
+            self.stats.gpu_ms = self.stats.answers.iter().flatten().max_by_key(|a| a.0).map(|a| a.1).or(self.stats.gpu_ms);
         }
         let has = frame.is_some() && self.world.is_some();
         if let (true, Some(f)) = (has, frame) {
@@ -1187,7 +1244,7 @@ impl Renderer {
         let t = self.targets.as_ref().map_or(0, |t| t.bytes);
         let s = self.quality.shadow as u64;
         let side = textures::SIZE as u64 >> self.quality.coarse as u32;
-        let fixed = side * side * 4 * 2 * 27 * 4 / 3 + s * s * 4 * 8 + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
+        let fixed = side * side * 4 * 2 * 27 * 4 / 3 + s * s * 4 * if self.still_map.is_some() { 14 } else { 8 } + (POINT_RES as u64).pow(2) * 4 * 24 + 4 * 2048 * 2048;
         self.stats.vram_mb = (t + fixed + self.world.as_ref().map_or(0, |w| w.bytes) + self.probes.as_ref().map_or(0, |p| p.bytes())) as f32 / 1048576.0;
     }
 
@@ -1327,25 +1384,30 @@ impl Renderer {
 
         // Sun shadows for the two places with a sun that fill the most of the picture.
         let mut slots: Vec<ViewU> = vec![];
-        let mut sun_sets: Vec<(usize, [Mat4; 4], Vec4, Vec4)> = vec![];
+        let mut sun_sets: [Option<(usize, [Mat4; 4], Vec4, Vec4)>; 2] = [None; 2];
         self.frame = self.frame.wrapping_add(1);
         // Which slices of the shadow map must be drawn again.
-        let mut stale = [[true; 4]; 2];
+        let mut stale = [[Fresh::All; 4]; 2];
         let mut order: Vec<usize> = (0..views.len()).collect();
         order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 { u64::MAX } else { views[*i].scissor[2] as u64 * views[*i].scissor[3] as u64 }));
-        for i in order {
+        let wants: Vec<usize> = order.iter().map(|i| views[*i].area).collect();
+        for (n, i) in order.into_iter().enumerate() {
             let v = &mut views[i];
             let env = &w.areas[v.area].env;
             if env.sun == Vec3::ZERO || env.sun_dir.y <= 0.0 {
                 continue;
             }
             // The same place seen twice (a loop) needs its own slices.
-            if sun_sets.len() < 2 {
-                v.shadow = sun_sets.len() as i32 * 4;
+            let free = || (0..2).filter(|s| sun_sets[*s].is_none());
+            let of = |s: usize| self.kept[s][0].map(|k| k.area);
+            // A place goes on with the slices it had. Taken in order of size, two
+            // places would swap theirs at every doorway and have all eight drawn again.
+            let mine = free().find(|s| of(*s) == Some(v.area));
+            if let Some(si) = mine.or_else(|| free().find(|s| of(*s).is_none_or(|a| !wants[n..].contains(&a)))).or_else(|| free().next()) {
+                v.shadow = si as i32 * 4;
                 let r = env.shadow_range;
                 let splits = Vec4::new((r * 0.045).max(3.5), (r * 0.15).max(12.0), r * 0.42, r);
                 let (mut m, mut texel) = ([Mat4::IDENTITY; 4], Vec4::ZERO);
-                let si = sun_sets.len();
                 // The two near ones are fitted to what is in sight, with a little
                 // over, and drawn again when the eye strays past that or
                 // something near by moves.
@@ -1355,20 +1417,26 @@ impl Renderer {
                     near = splits[i];
                     let slack = r * 0.10;
                     let aside = |p: Vec3| ((p - c) - env.sun_dir * (p - c).dot(env.sun_dir)).length();
-                    let things = lie_of(f.things.iter().filter(|t| t.area == v.area && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius));
-                    let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.things == things && k.at.distance(c) < k.slack);
-                    // Grass in a wind never lies still. Hangings indoors only
-                    // stir, and every third picture is enough for those.
-                    let fits = old.is_some_and(|k| {
-                        let planes = box_planes(&k.vp);
-                        let stirs = || gw.areas[v.area].chunks.iter().any(|c| c.sways && c.casts && sees(&planes, c.lo, c.hi));
-                        env.wind == 0.0 || !stirs() || env.wind < 0.3 && self.frame.wrapping_sub(k.drawn) < 3
-                    });
-                    if fits {
-                        stale[si][i] = false;
+                    let mut movers = f.things.iter().filter(|t| t.area == v.area && t.cast.is_none() && gw.meshes[t.mesh].casts && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius).peekable();
+                    let any = movers.peek().is_some();
+                    let things = lie_of(movers);
+                    let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.at.distance(c) < k.slack);
+                    let stirs = |vp: &Mat4| {
+                        let planes = box_planes(vp);
+                        env.wind > 0.0 && gw.areas[v.area].chunks.iter().any(|c| c.sways && c.casts && sees(&planes, c.lo, c.hi))
+                    };
+                    if let Some(k) = old {
+                        // Grass in a wind never lies still. Hangings indoors only
+                        // stir, and every third picture is enough for those.
+                        stale[si][i] = if k.things == things && (env.wind < 0.3 && self.frame.wrapping_sub(k.drawn) < 3 || !stirs(&k.vp)) { Fresh::No } else { Fresh::Movers(!k.still) };
+                        if stale[si][i] != Fresh::No {
+                            self.kept[si][i] = Some(Kept { things, drawn: self.frame, still: true, ..k });
+                        }
                     } else {
                         let (vp, t) = slice(c, r + slack, env.sun_dir, self.quality.shadow);
-                        self.kept[si][i] = Some(Kept { area: v.area, at: c, slack, reach: r, vp, texel: t, things, drawn: self.frame });
+                        let still = any || stirs(&vp);
+                        stale[si][i] = if still { Fresh::Movers(true) } else { Fresh::All };
+                        self.kept[si][i] = Some(Kept { area: v.area, at: c, slack, reach: r, vp, texel: t, things, drawn: self.frame, still });
                     }
                     let k = self.kept[si][i].unwrap();
                     m[i] = k.vp;
@@ -1380,7 +1448,7 @@ impl Renderer {
                     let need = splits[i] * (1.0 + tx * tx + ty * ty).sqrt();
                     let slack = (need * 0.06).max(2.0);
                     // Things close by are in the near slices; things far off are too small to see.
-                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
+                    let things = if i == 3 { 0 } else { f.things.iter().filter(|t| t.area == v.area && t.cast.is_none() && gw.meshes[t.mesh].casts && t.iso.p.distance(v.cam.p) > splits[1] * 0.8).fold(0u32, |h, t| {
                         let q = (t.iso.p * 40.0).round().as_ivec3();
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
@@ -1389,18 +1457,23 @@ impl Renderer {
                     let tired = old.is_some_and(|k| k.things != things && self.frame.wrapping_sub(k.drawn) > 4);
                     // Look ahead a little so that both never fall due at once.
                     let soon = old.is_some_and(|k| k.at.distance(v.cam.p) > k.slack * 0.7) && !busy;
-                    if !fits || tired || soon {
+                    if !fits || soon {
                         let (vp, t) = slice(v.cam.p, need + slack, env.sun_dir, self.quality.shadow);
-                        self.kept[si][i] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame });
+                        let still = things != 0;
+                        stale[si][i] = if still { Fresh::Movers(true) } else { Fresh::All };
+                        self.kept[si][i] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame, still });
                         busy = true;
+                    } else if let (Some(k), true) = (old, tired) {
+                        stale[si][i] = Fresh::Movers(!k.still);
+                        self.kept[si][i] = Some(Kept { things, drawn: self.frame, still: true, ..k });
                     } else {
-                        stale[si][i] = false;
+                        stale[si][i] = Fresh::No;
                     }
                     let k = self.kept[si][i].unwrap();
                     m[i] = k.vp;
                     texel[i] = k.texel;
                 }
-                sun_sets.push((v.area, m, splits, texel));
+                sun_sets[si] = Some((v.area, m, splits, texel));
             }
         }
 
@@ -1456,7 +1529,7 @@ impl Renderer {
         let mut waiting = vec![];
         for (p, i) in pages.iter().enumerate() {
             let Some(l) = i.map(|i| &f.lights[i]) else { continue };
-            let near: Vec<&Thing> = f.things.iter().filter(|t| t.area == l.area && t.iso.p.distance(l.pos) < l.radius + gw.meshes[t.mesh].radius).collect();
+            let near: Vec<&Thing> = f.things.iter().filter(|t| t.area == l.area && gw.meshes[t.mesh].casts && t.iso.p.distance(l.pos) < l.radius + gw.meshes[t.mesh].radius).collect();
             let now: [u32; 6] = std::array::from_fn(|k| {
                 let planes = side_planes(&cube_face(l.pos, SIDES[k].0, SIDES[k].1, 0.03, l.radius));
                 lie_of(near.iter().copied().filter(|t| sees(&planes, t.iso.p - gw.meshes[t.mesh].radius, t.iso.p + gw.meshes[t.mesh].radius)))
@@ -1527,8 +1600,7 @@ impl Renderer {
             for (i, (p, age, hard)) in f.rings.iter().take(4).enumerate() {
                 u.rings[i] = Vec4::new(p.x, p.z, *age, *hard);
             }
-            if v.shadow >= 0 {
-                let s = &sun_sets[v.shadow as usize / 4];
+            if let Some(s) = (v.shadow >= 0).then(|| sun_sets[v.shadow as usize / 4].as_ref().unwrap()) {
                 u.casc = s.1;
                 u.splits = s.2;
                 u.texel = s.3;
@@ -1574,14 +1646,14 @@ impl Renderer {
                 }
                 let o = &w.areas[p.to_area];
                 let back = o.portals[p.to_portal].xf;
-                let lit = gw.areas[p.to_area].gate_sun[p.to_portal];
+                let (lit, down) = gw.areas[p.to_area].gate_sun[p.to_portal];
                 let g = GateU {
                     r: (p.pose.q * Vec3::X).extend(p.w * 0.5),
                     u: (p.pose.q * Vec3::Y).extend(p.h),
                     n: p.normal().extend(if p.rise > 0.9 { p.spring } else { 0.0 }),
                     o: p.pose.p.extend(p.w * 0.25 * (1.0 + p.rise * p.rise)),
                     sun_dir: back.dir(o.env.sun_dir).extend((p.to_area == v.area) as u8 as f32),
-                    sun_col: (o.env.sun * lit).extend(if lit > 0.0 { 1.0 } else { 0.0 }),
+                    sun_col: (o.env.sun * lit).extend(if lit > 0.0 { down + 0.3 } else { 0.0 }),
                 };
                 // Rays towards the far sun leave through the front of the door
                 // from this side's floor: flip the test plane to match.
@@ -1655,7 +1727,7 @@ impl Renderer {
             }
             u.counts = [zs.len() as u32, ng as u32, first_light as u32, first_cell as u32];
             u.prev = prev;
-            u.prev_t = prev_t;
+            u.prev_t = prev_t.truncate().extend((self.quality.beams > 0) as u8 as f32);
             let pr = self.probes.as_ref().unwrap();
             u.probes = pr.table(v.area);
             // Only glass between here and the sun matters.
@@ -1721,26 +1793,38 @@ impl Renderer {
         self.gpu.fill(&self.fx_buf, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
-        // Each: its settings, the page, the place, what the page covers, and the lamp's ball.
-        let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>, Vec4)> = vec![];
-        for (si, (area, m, _, _)) in sun_sets.iter().enumerate() {
+        let mut shadow_jobs: Vec<ShadowJob> = vec![];
+        let layer = |t: &Texture, n: usize| {
+            t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: n as u32, array_layer_count: Some(1), ..Default::default() })
+        };
+        if self.still_map.is_none() && stale.iter().flatten().any(|s| matches!(s, Fresh::Movers(_))) {
+            let n = self.quality.shadow;
+            self.still_map = Some(self.gpu.target("sun shadows of what stays put", n, n, 6, 1, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC));
+        }
+        for (si, set) in sun_sets.iter().enumerate() {
+            let Some((area, m, _, _)) = set else { continue };
             for (k, vp) in m.iter().enumerate() {
-                if !stale[si][k] {
+                if stale[si][k] == Fresh::No {
                     continue;
                 }
                 let mut u = slots[views.iter().position(|v| v.shadow == si as i32 * 4).unwrap()];
                 u.vp = *vp;
-                let view = self.sun_map.create_view(&TextureViewDescriptor {
-                    dimension: Some(TextureViewDimension::D2),
-                    base_array_layer: (si * 4 + k) as u32,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                });
-                shadow_jobs.push((slots.len(), view, *area, box_planes(vp), Vec4::new(0.0, 0.0, 0.0, 1e9)));
+                let view = layer(&self.sun_map, si * 4 + k);
+                let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part };
+                // Only the two near ones follow what the wind does.
+                let sways = k < 2 && w.areas[*area].env.wind > 0.0;
+                match (stale[si][k], &self.still_map) {
+                    (Fresh::Movers(first), Some(still)) => {
+                        if first {
+                            shadow_jobs.push(job(layer(still, si * 3 + k), Part::Still { sways }));
+                        }
+                        shadow_jobs.push(job(view, Part::Moving { sways, from: (si * 3 + k) as u32, to: (si * 4 + k) as u32 }));
+                    }
+                    _ => shadow_jobs.push(job(view, Part::Whole)),
+                }
                 slots.push(u);
             }
         }
-        let sun_jobs = shadow_jobs.len();
         for (ci, li) in pages.iter().enumerate() {
             let Some(l) = li.map(|i| &f.lights[i]) else { continue };
             for (fi, (d, up)) in SIDES.into_iter().enumerate().filter(|s| redraw[ci][s.0]) {
@@ -1753,7 +1837,7 @@ impl Renderer {
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push((slots.len(), view, l.area, side_planes(&p), l.pos.extend(l.radius)));
+                shadow_jobs.push(ShadowJob { slot: slots.len(), view, area: l.area, planes: side_planes(&p), ball: l.pos.extend(l.radius), sun: false, part: Part::Whole });
                 slots.push(u);
             }
         }
@@ -1766,12 +1850,20 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for (ji, (slot, view, area, planes, ball)) in shadow_jobs.iter().enumerate() {
+        for ShadowJob { slot, view, area, planes, ball, sun, part } in &shadow_jobs {
+            let mut load = LoadOp::Clear(1.0);
+            if let (Part::Moving { from, to, .. }, Some(still)) = (part, &self.still_map) {
+                let at = |texture, z| TexelCopyTextureInfo { texture, mip_level: 0, origin: Origin3d { x: 0, y: 0, z }, aspect: TextureAspect::All };
+                let n = self.quality.shadow;
+                enc.copy_texture_to_texture(at(still, *from), at(&self.sun_map, *to), Extent3d { width: n, height: n, depth_or_array_layers: 1 });
+                st.shadow_copies += 1;
+                load = LoadOp::Load;
+            }
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                    depth_ops: Some(Operations { load, store: StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 ..Default::default()
@@ -1785,7 +1877,12 @@ impl Renderer {
             let mut run: Option<(u32, u32)> = None;
             for c in &ga.chunks {
                 let near = ball.truncate().clamp(c.lo, c.hi).distance(ball.truncate()) < ball.w;
-                let vis = c.casts && near && sees(planes, c.lo, c.hi);
+                let turn = match part {
+                    Part::Whole => true,
+                    Part::Still { sways } => !(*sways && c.sways),
+                    Part::Moving { sways, .. } => *sways && c.sways,
+                };
+                let vis = c.casts && turn && near && sees(planes, c.lo, c.hi);
                 if vis {
                     st.shadow_tris += c.count as u64 / 3;
                 }
@@ -1806,14 +1903,19 @@ impl Renderer {
                 p.draw_indexed(a..b, 0, 0..1);
                 st.shadow_draws += 1;
             }
-            if let Some((vb, ib, n)) = ga.lids.as_ref().filter(|_| ji < sun_jobs) {
+            if let Some((vb, ib, n)) = ga.lids.as_ref().filter(|_| *sun && !matches!(part, Part::Moving { .. })) {
                 p.set_vertex_buffer(0, vb.slice(..));
                 p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..*n, 0, 0..1);
             }
-            for (i, Thing { area: ar, iso, mesh, burn }) in f.things.iter().enumerate().take(511) {
-                let gm = &gw.meshes[*mesh];
-                if ar == area && burn.is_none() && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
+            for (i, Thing { area: ar, iso, mesh, burn, cast }) in f.things.iter().enumerate().take(511) {
+                let gm = &gw.meshes[cast.unwrap_or(*mesh)];
+                let turn = match part {
+                    Part::Whole => true,
+                    Part::Still { .. } => cast.is_some(),
+                    Part::Moving { .. } => cast.is_none(),
+                };
+                if ar == area && gm.casts && burn.is_none() && turn && sees(planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                     p.draw_indexed(0..gm.count, 0, i as u32 + 1..i as u32 + 2);
@@ -2054,7 +2156,7 @@ impl Draw<'_> {
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool| {
-            for (k, Thing { area: ar, iso, mesh, burn }) in self.f.things.iter().enumerate().take(511) {
+            for (k, Thing { area: ar, iso, mesh, burn, .. }) in self.f.things.iter().enumerate().take(511) {
                 let gm = &self.gw.meshes[*mesh];
                 if *ar == v.area && burn.is_some() == on_fire && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));

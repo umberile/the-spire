@@ -2,12 +2,14 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use glam::Vec3;
-use spire_audio::{At, Cue, Mixer, Msg, Scene, Surface};
+use spire_audio::{At, Bank, Cue, Mixer, Msg, Scene, Surface, Throat};
 use spire_sim::geo::Mat;
+use spire_sim::harbour::Life;
 use spire_sim::level::{Fuel, Motion, Noise};
 use spire_sim::sim::{Event, Sim};
+use spire_sim::watch::VOICE;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -66,13 +68,37 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
             a.gain *= (speed / 5.0).clamp(0.0, 1.0).powf(1.3);
             (Cue::Knock(surface(*mat)), a)
         }
-        Event::Bell { area, pos, note } => (Cue::Bell(*note), hear(sim, *area, *pos, 28.0)),
+        Event::Bell { area, pos, note } => {
+            // A whole city is meant to hear the great one.
+            let great = sim.world.great.iter().any(|&k| sim.world.nodes[k].note == *note);
+            (Cue::Bell(*note), hear(sim, *area, *pos, if great { 60.0 } else { 28.0 }))
+        }
         Event::Tinkle { area, pos, note } => (Cue::Chime(*note), hear(sim, *area, *pos, 3.5)),
         Event::Crossed => (Cue::Cross, here(0.6)),
         Event::PickedUp => (Cue::Take, here(1.0)),
         Event::PutDown => (Cue::Put, here(1.0)),
         Event::Cast => (Cue::Cast, here(0.9)),
-        Event::Starts { area, pos, noise } => (if *noise == Noise::Wood { Cue::Hinge } else { return None }, hear(sim, *area, *pos, 5.0)),
+        Event::Starts { area, pos, noise } => {
+            // Shutters going back all down a street are for the whole street.
+            let near = if sim.world.areas[*area].env.under.is_some() { 14.0 } else { 5.0 };
+            (if *noise == Noise::Wood { Cue::Hinge } else { return None }, hear(sim, *area, *pos, near))
+        }
+        Event::Stir { area, pos, life, loud: raised } => {
+            let (c, near, loud) = match life {
+                Life::Talk(0) => (Cue::Talk(Throat::Man), 14.0, 0.75),
+                Life::Talk(1) => (Cue::Talk(Throat::Woman), 14.0, 0.65),
+                Life::Talk(_) => (Cue::Talk(Throat::Child), 14.0, 0.55),
+                Life::Timber => (Cue::Timber, 14.0, 0.45),
+                Life::Rigging => (Cue::Rigging, 16.0, 0.40),
+                Life::Bell(hz) => (Cue::Bell(*hz), 40.0, 0.34),
+            };
+            // Raising a voice makes it carry more than it makes it loud.
+            let mut a = hear(sim, *area, *pos, near * raised);
+            a.gain *= loud * raised.sqrt();
+            // There is glass in the way, or a good deal of air.
+            a.dull = (a.dull + 0.22).min(1.0);
+            (c, a)
+        }
         Event::Stops { area, pos, noise } => match noise {
             Noise::Iron => (Cue::Clank, hear(sim, *area, *pos, 6.0)),
             Noise::Stone => (Cue::Land(Surface::Stone), hear(sim, *area, *pos, 6.0)),
@@ -112,11 +138,17 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     // At the bottom of a sea there is always something going over.
     let sea = if a.env.under.is_some() { 0.34 } else { 0.0 };
     let mut wind = a.env.wind.max(sea) * (0.2 + 0.8 * sky);
-    // A windy place is heard through its doorway.
+    // A windy place is heard through its doorway, and so is a wet one.
+    let mut water = a.env.water;
+    // And there is one overhead, once there is anybody to hear it.
+    if a.env.under.is_some() && sim.flags.contains(VOICE) {
+        water = water.max(0.22 * (0.2 + 0.8 * sky));
+    }
     for d in &a.portals {
         if let Some(b) = sim.world.areas.get(d.to_area) {
             let l = p.eye().distance(d.pose.p + d.pose.dir(Vec3::Y));
             wind = wind.max(b.env.wind * 0.55 / (1.0 + (l / 3.0).powi(2)));
+            water = water.max(b.env.water * 0.45 / (1.0 + (l / 4.0).powi(2)));
         }
     }
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
@@ -162,7 +194,48 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             waltz = At { dull: (h.dull + t.wall).min(1.0), ..h };
         }
     }
-    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
+    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, water, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
+}
+
+/// The recordings, made for one sample rate at a time. Making them takes a good
+/// part of a second, so it is done on another thread, and once.
+#[derive(Default)]
+struct Shelf {
+    ready: Option<(u32, Arc<Bank>)>,
+    making: Option<(u32, Receiver<Arc<Bank>>)>,
+}
+
+impl Shelf {
+    /// The recordings, or nothing yet; ask again.
+    fn at(&mut self, rate: u32) -> Option<Arc<Bank>> {
+        if let Some((r, rx)) = &self.making {
+            match rx.try_recv() {
+                Ok(b) => (self.ready, self.making) = (Some((*r, b)), None),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.making = None,
+            }
+        }
+        if let Some((_, b)) = self.ready.as_ref().filter(|r| r.0 == rate) {
+            return Some(b.clone());
+        }
+        if self.making.as_ref().is_none_or(|m| m.0 != rate) {
+            let (tx, rx) = channel();
+            let made = std::thread::Builder::new().name("sounds".into()).spawn(move || {
+                let _ = tx.send(Arc::new(Bank::new(rate as f32)));
+            });
+            match made {
+                Ok(_) => self.making = Some((rate, rx)),
+                Err(e) => log::warn!("no thread to make the sounds on: {e}"),
+            }
+        }
+        None
+    }
+}
+
+/// Seconds until the next try, after so many in a row have come to nothing. A
+/// device that is there and will not open belongs to another program, for now.
+fn patience(failed: u32) -> f32 {
+    if failed < 3 { 4.0 } else { 30.0 }
 }
 
 /// The speakers, if there are any. Without them the game plays on in silence.
@@ -171,17 +244,24 @@ pub struct Speakers {
     stream: Option<cpal::Stream>,
     lost: Arc<AtomicBool>,
     tried: Instant,
+    failed: u32,
+    /// The log has been told that there is no sound.
+    told: bool,
+    /// Only waiting for the recordings to be made, at this rate.
+    soon: Option<u32>,
+    shelf: Shelf,
     pub about: String,
 }
 
 fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(
     dev: &cpal::Device,
     cfg: cpal::StreamConfig,
+    bank: Arc<Bank>,
     rx: Receiver<Msg>,
     lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String> {
     let ch = cfg.channels as usize;
-    let mut m = Mixer::new(cfg.sample_rate);
+    let mut m = Mixer::with(cfg.sample_rate, bank);
     let mut buf: Vec<f32> = vec![0.0; 8192];
     dev.build_output_stream(
         cfg,
@@ -218,30 +298,50 @@ fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(
 
 impl Speakers {
     pub fn silent() -> Speakers {
-        Speakers { tx: None, stream: None, lost: Default::default(), tried: Instant::now(), about: "no sound device".into() }
+        Speakers { tx: None, stream: None, lost: Default::default(), tried: Instant::now(), failed: 0, told: false, soon: None, shelf: Shelf::default(), about: "no sound device".into() }
     }
 
     pub fn open() -> Speakers {
         let mut s = Speakers::silent();
-        if let Err(e) = s.start() {
-            log::warn!("no sound: {e}");
-        }
+        s.begin();
         s
     }
 
-    fn start(&mut self) -> Result<(), String> {
+    fn begin(&mut self) {
         self.tried = Instant::now();
+        self.soon = None;
+        match self.start() {
+            Ok(()) if self.stream.is_some() => (self.failed, self.told) = (0, false),
+            Ok(()) => {}
+            Err(e) => {
+                // Once is enough to read about it.
+                if !std::mem::replace(&mut self.told, true) {
+                    log::warn!("no sound: {e}");
+                }
+                self.about = "no sound device".into();
+            }
+        }
+    }
+
+    fn start(&mut self) -> Result<(), String> {
         let dev = cpal::default_host().default_output_device().ok_or("no output device")?;
         let c = dev.default_output_config().map_err(|e| e.to_string())?;
+        let cfg = c.config();
+        self.about = format!("{} Hz, {} channels, {}", cfg.sample_rate, cfg.channels, c.sample_format());
+        let Some(bank) = self.shelf.at(cfg.sample_rate) else {
+            self.soon = Some(cfg.sample_rate);
+            return Ok(());
+        };
+        // From here on it is a device that will not open, and not one that is not there.
+        self.failed += 1;
         let (tx, rx) = channel();
         self.lost = Default::default();
-        let (cfg, lost) = (c.config(), self.lost.clone());
-        self.about = format!("{} Hz, {} channels, {}", cfg.sample_rate, cfg.channels, c.sample_format());
+        let lost = self.lost.clone();
         let st = match c.sample_format() {
-            cpal::SampleFormat::F32 => fill::<f32>(&dev, cfg, rx, lost),
-            cpal::SampleFormat::I16 => fill::<i16>(&dev, cfg, rx, lost),
-            cpal::SampleFormat::U16 => fill::<u16>(&dev, cfg, rx, lost),
-            cpal::SampleFormat::I32 => fill::<i32>(&dev, cfg, rx, lost),
+            cpal::SampleFormat::F32 => fill::<f32>(&dev, cfg, bank, rx, lost),
+            cpal::SampleFormat::I16 => fill::<i16>(&dev, cfg, bank, rx, lost),
+            cpal::SampleFormat::U16 => fill::<u16>(&dev, cfg, bank, rx, lost),
+            cpal::SampleFormat::I32 => fill::<i32>(&dev, cfg, bank, rx, lost),
             f => Err(format!("the device wants {f}, which is not supported")),
         }?;
         st.play().map_err(|e| e.to_string())?;
@@ -252,11 +352,16 @@ impl Speakers {
 
     /// Headphones get unplugged. Try again now and then.
     pub fn tend(&mut self) {
-        if (self.stream.is_none() || self.lost.load(Ordering::Relaxed)) && self.tried.elapsed().as_secs() >= 4 {
+        if self.stream.is_some() && !self.lost.load(Ordering::Relaxed) {
+            return;
+        }
+        let now = match self.soon {
+            Some(rate) => self.shelf.at(rate).is_some(),
+            None => self.tried.elapsed().as_secs_f32() >= patience(self.failed),
+        };
+        if now {
             (self.tx, self.stream) = (None, None);
-            if self.start().is_err() {
-                self.about = "no sound device".into();
-            }
+            self.begin();
         }
     }
 
@@ -287,10 +392,11 @@ mod tests {
         for i in 0..warm + (secs * 60.0) as i32 {
             sim.tick(&if i < warm { Input::default() } else { inp });
             let ev = std::mem::take(&mut sim.events);
+            // In the order the game sends them.
+            m.send(Msg::Scene(scene(sim, 0.8, false)));
             for (c, at) in ev.iter().filter_map(|e| cue(sim, e)) {
                 m.send(Msg::Play(c, at));
             }
-            m.send(Msg::Scene(scene(sim, 0.8, false)));
             m.render(&mut buf);
             if i >= warm {
                 out.extend_from_slice(&buf);
@@ -299,6 +405,32 @@ mod tests {
         let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
         (db(rms), db(out.iter().fold(0.0, |m, v| m.max(v.abs()))))
     }
+    /// Made once, on another thread, and handed out again and again.
+    #[test]
+    fn the_recordings_are_only_made_once() {
+        let mut s = Shelf::default();
+        let mut get = |rate: u32| {
+            let (t, mut longest) = (Instant::now(), 0.0f32);
+            loop {
+                let one = Instant::now();
+                let got = s.at(rate);
+                longest = longest.max(one.elapsed().as_secs_f32());
+                if let Some(b) = got {
+                    return (b, t.elapsed().as_secs_f32(), longest);
+                }
+                assert!(t.elapsed().as_secs() < 60, "never made");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let (a, made, longest) = get(48_000);
+        println!("made in {made:.2} s, and the longest anybody waited was {:.1} ms", longest * 1000.0);
+        assert!(longest < made / 4.0, "the picture stood still for {longest:.2} s");
+        assert!(Arc::ptr_eq(&a, &get(48_000).0));
+        // Another device, another rate.
+        assert!(!Arc::ptr_eq(&a, &get(44_100).0));
+        assert!(patience(1) < 5.0 && patience(3) >= 30.0);
+    }
+
     fn stand(sim: &mut Sim, area: usize, at: Vec3) {
         let a = &sim.world.areas[area];
         let d = a.bvh.ray(at, Vec3::NEG_Y, 400.0, true).expect("ground below").0;
@@ -345,6 +477,25 @@ mod tests {
         let theirs = other.iter().map(|o| peak(o.0, o.0 + 3)).fold(-99.0, f32::max);
         println!("loudest: own {yours:.1} dB, other {theirs:.1} dB");
         assert!(theirs < yours - 3.0);
+    }
+
+    /// There is weather at the top of the sea, and none of it down in the street.
+    #[test]
+    fn wind_and_water_at_the_top_of_the_sea() {
+        let w = Arc::new(places::by_name("porch").unwrap());
+        let on = |area: &str, at: Vec3, flags: &[&str]| {
+            let mut s = Sim::new(w.clone());
+            s.flags.extend(flags.iter().map(|f| f.to_string()));
+            let a = w.area_named(area).unwrap();
+            stand(&mut s, a, at);
+            (scene(&s, 0.8, false), listen(&mut s, 20.0, Input::default()))
+        };
+        let (deck, top) = on("above-the-exchange", Vec3::new(0.0, 1.5, 0.0), &[]);
+        let (_, street) = on("exchange-porch", Vec3::new(0.0, -1.0, 60.0), &[]);
+        println!("on the deck {top:.0?}, in the street {street:.0?} (average, peak dB)");
+        assert!(deck.wind > 0.3 && deck.water > 0.5 && deck.hush == 0.0);
+        assert!(top.0 > -44.0 && top.0 < -24.0 && top.1 < -3.0, "{top:?}");
+        assert!(street.0 < top.0 - 12.0, "{street:?} against {top:?}");
     }
 
     #[test]

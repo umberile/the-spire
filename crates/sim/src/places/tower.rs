@@ -59,6 +59,8 @@ pub fn tier(g: &mut Geo, t: &Tier, i: usize, skip: bool) {
     let apo = t.r * (a * 0.5).cos();
     let half = t.r * (a * 0.5).sin();
     let mut rng = Rng::new(9000 + i as u64);
+    // The lowest is seen from its foot, so somebody better stands in it there.
+    let saint = skip.then(|| super::figures::hooded(0.15));
     let detail = if t.y0 < 330.0 { 0 } else if t.y0 < 2300.0 { 1 } else { 2 };
     for b in 0..t.bays {
         let ang = t.turn + a * b as f32;
@@ -73,7 +75,7 @@ pub fn tier(g: &mut Geo, t: &Tier, i: usize, skip: bool) {
             });
         });
         if !(skip && (ang + a * 0.5).cos() > 0.97) {
-            g.turn(ang + a * 0.5, |g| g.at(v3(0.0, t.y0, t.r), |g| pier(g, half, h, detail, stone, &mut rng)));
+            g.turn(ang + a * 0.5, |g| g.at(v3(0.0, t.y0, t.r), |g| pier(g, half, h, detail, stone, saint.as_ref().filter(|_| (ang + a * 0.5).cos() > 0.6), &mut rng)));
         }
     }
     // Gallery at the head of the tier: a deep shelf on a sloping underside.
@@ -223,7 +225,7 @@ fn wall(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
 
 /// The great pier at a corner: steps back as it climbs, then a pinnacle that
 /// stands free above the gallery, with a flying buttress to the tier above.
-fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut Rng) {
+fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], saint: Option<&Mesh>, rng: &mut Rng) {
     let (w, d) = match detail {
         0 => (half * 0.17, half * 0.42),
         1 => (half * 0.18, half * 0.36),
@@ -233,7 +235,18 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
     let stages: &[(f32, f32, f32)] = if detail == 2 { &[(0.0, 0.94, 0.9)] } else { &[(0.0, 0.40, 1.0), (0.40, 0.74, 0.74), (0.74, 1.0, 0.5)] };
     for &(a, b, k) in stages {
         let (ww, dd) = (w * (0.70 + 0.30 * k), d * k);
-        g.boxy(v3(-ww, h * a, -d), v3(ww, h * b, dd));
+        let saint = saint.filter(|_| k > 0.6);
+        // A niche on each stage's face, with someone in it.
+        let (n, y) = (ww * 0.52, h * (a + (b - a) * 0.30));
+        let tall = ((b - a) * h * 0.42).min(11.0);
+        if saint.is_some() {
+            const DEEP: f32 = 1.7;
+            g.boxy(v3(-ww, h * a, -d), v3(ww, h * b, dd - DEEP));
+            let o = Hole { x: 0.0, w: n * 1.9, sill: y, spring: y + tall * 0.72, rise: 1.5 };
+            g.at(v3(0.0, 0.0, dd - DEEP * 0.5), |g| g.wall(-ww, ww, h * a, h * b, DEEP, &[o]));
+        } else {
+            g.boxy(v3(-ww, h * a, -d), v3(ww, h * b, dd));
+        }
         if detail < 2 {
             g.mat(Mat::Carved, stone);
             let (y, s) = (h * b, d * 0.30);
@@ -245,17 +258,17 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
             g.boxy(v3(-ww - 0.5, y - 1.2, dd - 2.0), v3(ww + 0.5, y, dd + 0.5));
             g.mat(Mat::Ashlar, times(stone, 0.97));
         }
-        if detail == 0 {
-            // A shadowed niche on each stage's face, with someone in it.
-            let (n, y) = (ww * 0.52, h * (a + (b - a) * 0.30));
-            let tall = ((b - a) * h * 0.42).min(11.0);
+        if let Some(m) = saint {
+            niche(g, n, y, tall, dd, stone, m);
+        } else if detail == 0 {
+            // From this far off, a shape on a bracket will do.
             g.mat(Mat::Wax, times(DARK, 1.6));
             g.quad(v3(-n, y, dd + 0.05), v3(n, y, dd + 0.05), v3(n, y + tall, dd + 0.05), v3(-n, y + tall, dd + 0.05));
             g.mat(Mat::Carved, times(stone, 0.9));
-            g.at(v3(0.0, y, dd + 0.5), |g| g.lathe(&[v2(n * 0.85, -1.0), v2(n * 0.7, 0.0), v2(n * 0.55, tall * 0.35), v2(n * 0.62, tall * 0.62), v2(n * 0.30, tall * 0.70), v2(n * 0.36, tall * 0.80), v2(0.0, tall * 0.92)], 7));
+            g.at(v3(0.0, y, dd + 0.1), |g| g.lathe(&[v2(0.0, -n * 2.0), v2(n * 0.45, -n * 1.1), v2(n * 1.02, -0.7), v2(n * 1.02, 0.0), v2(n * 0.8, 0.0), v2(n * 0.7, 0.3), v2(n * 0.55, tall * 0.35), v2(n * 0.62, tall * 0.62), v2(n * 0.30, tall * 0.70), v2(n * 0.36, tall * 0.80), v2(0.0, tall * 0.92)], 7));
             g.at(v3(0.0, y + tall, dd + 0.4), |g| g.taper(&[v2(-n * 1.3, -0.9), v2(n * 1.3, -0.9), v2(n * 1.3, 0.6), v2(-n * 1.3, 0.6)], 0.0, n * 2.6, 0.03, v2(0.0, 0.0)));
-            g.mat(Mat::Ashlar, times(stone, 0.97));
         }
+        g.mat(Mat::Ashlar, times(stone, 0.97));
     }
     if detail == 2 {
         return;
@@ -286,6 +299,49 @@ fn pier(g: &mut Geo, half: f32, h: f32, detail: u8, stone: [f32; 3], rng: &mut R
         let s = w * 0.30;
         g.sweep(&[v2(-s, -s * 1.6), v2(s, -s * 1.6), v2(s, s), v2(-s, s)], &path, Vec3::Y, false, true);
     }
+}
+
+/// Somebody carved, half in the wall and half out, on a corbel that grows from
+/// it, with a gabled hood over them. `n` is half the width of the opening.
+pub(super) fn niche(g: &mut Geo, n: f32, y: f32, tall: f32, z: f32, stone: [f32; 3], saint: &Mesh) {
+    use super::figures;
+    let pale = times(stone, 0.95);
+    let k = tall * 0.86 / 10.0;
+    g.mat(Mat::Carved, pale);
+    let stand = z - 0.15;
+    g.at(v3(0.0, y, stand), |g| {
+        g.lathe(&[v2(0.0, -n * 2.3), v2(n * 0.20, -n * 2.2), v2(n * 0.26, -n * 1.95), v2(n * 0.16, -n * 1.85), v2(n * 0.42, -n * 1.30), v2(n * 0.80, -n * 0.70), v2(n * 0.74, -n * 0.58), v2(n * 1.00, -n * 0.34), v2(n * 1.10, -n * 0.30), v2(n * 1.10, -n * 0.04), v2(n * 1.02, 0.02), v2(0.0, 0.02)], 16);
+        g.with(glam::Affine3A::from_scale(Vec3::splat(k)), |g| {
+            figures::set(g, saint, [0.8; 3]);
+            figures::hood_shade(g);
+        });
+    });
+    // The hood: a little house front, open underneath.
+    g.mat(Mat::Carved, pale);
+    let (w, spring) = (n * 1.32, y + tall * 0.74);
+    let (eaves, apex) = (spring + n * 0.42, spring + n * 2.75);
+    let front = stand + n * 1.15;
+    let slope = move |x: f32| apex + (eaves - apex) * x.abs() / w;
+    g.at(v3(0.0, 0.0, front - 0.22), |g| g.wall_top(-w, w, spring, 0.44, &[Hole { x: 0.0, w: n * 2.05, sill: spring, spring: spring + 0.01, rise: 1.4 }], &slope, 16));
+    for s in [-1.0f32, 1.0] {
+        let (p, q) = (s * w, s * (w - 0.40));
+        g.boxy(v3(p.min(q), spring, z - 0.3), v3(p.max(q), eaves + 0.1, front - 0.40));
+        // What it hangs its corners from, and a drop at each.
+        g.at(v3(s * (w - 0.20), spring, front - 0.22), |g| g.lathe(&[v2(0.0, -n * 0.50), v2(0.16, -n * 0.36), v2(0.10, -n * 0.28), v2(0.30, -n * 0.06), v2(0.30, 0.02)], 8));
+        // The slope of the roof, a slab lying on the gable.
+        let (a, b) = (v3(0.0, apex, 0.0), v3(s * (w + 0.28), eaves - 0.28 * (apex - eaves) / w, 0.0));
+        let up = v3(s * (apex - eaves), w, 0.0).normalize() * 0.26;
+        let (z0, z1) = (z - 0.3, front + 0.16);
+        let at = |p: Vec3, z: f32| v3(p.x, p.y, z);
+        let mut face = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, out: Vec3| {
+            if (b - a).cross(c - a).dot(out) > 0.0 { g.quad(a, b, c, d) } else { g.quad(b, a, d, c) }
+        };
+        face(at(a + up, z1), at(b + up, z1), at(b + up, z0), at(a + up, z0), up);
+        face(at(a, z1), at(b, z1), at(b, z0), at(a, z0), -up);
+        face(at(a, z1), at(b, z1), at(b + up, z1), at(a + up, z1), Vec3::Z);
+        face(at(b, z1), at(b, z0), at(b + up, z0), at(b + up, z1), b - a);
+    }
+    g.at(v3(0.0, apex + 0.05, front - 0.1), |g| g.lathe(&[v2(0.0, -0.3), v2(0.24, -0.1), v2(0.16, n * 0.35), v2(0.42, n * 0.48), v2(0.18, n * 0.62), v2(0.0, n * 1.0)], 8));
 }
 
 /// The whole tower as distant scenery, centred on `at`.

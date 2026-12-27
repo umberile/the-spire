@@ -3,7 +3,7 @@
 
 use super::ascent::{carpet, chair, papered};
 use super::lodging::fittings;
-use super::chamber::{hatch, pen, pen_gate, rails, C, HATCH, SH, TOP};
+use super::chamber::{hatch, pen, pen_gate, rails, sill, C, HATCH, SH, TOP};
 use super::gothic::{shade, Tint};
 use super::stacks::{self, OAK};
 use super::{figures, props, tower};
@@ -434,6 +434,7 @@ fn terrace(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     b.solid("landing railing", Support::Rests, |g| pen(g, TOP));
+    sill(b, TOP);
     pen_gate(w, "landing-gate", 4, TOP, "car-top");
     b.solid("wheelhead", Support::Fixed, |g| g.at(C + Vec3::Y * TOP, |g| {
         let r = 2.03;
@@ -513,7 +514,8 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
                 g.lathe(&[v2(0.096, 0.21), v2(0.071, 0.16), v2(0.081, 0.10), v2(0.071, 0.03), v2(0.046, 0.0)], 18);
             });
         });
-    });
+    })
+    .shadowless = true;
     w.wicks.push(WickDef { part: None, id: "landing-lamp".into(), area: 4, pos: flame, body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
     b.interact(Interact::on_door("seven-twelve", "Try the handle", Verb::Read("seven-twelve"), &at).until("room-ready"));
     w.rules.push(Rule { flag: "room-ready", when: vec![When::Read("seven-twelve")], text: "The steps go round the bed once more, and stop. Somebody says \"There.\" The card has been turned over.", keeps: true });

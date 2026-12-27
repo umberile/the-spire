@@ -13,11 +13,23 @@ pub const VOICE: &str = "voice";
 /// How high an Auditor's eyes are, and how much room it takes up.
 pub const EYES: f32 = 2.78;
 const GIRTH: f32 = 0.62;
+const TALL: f32 = 3.2;
 /// They keep a dignified pace. Anybody can walk away from one.
 const PACE: f32 = 1.35;
 const COMING: f32 = 2.5;
+/// A door opening is no reason to look up. How long somebody has, having come
+/// in at one, before anybody begins to wonder.
+const GRACE: f32 = 2.0;
+/// How high a step it takes, up or down. Anything more is furniture.
+const STEP: f32 = 0.2;
+/// How long it gets nowhere for before it thinks of somewhere else to be, and
+/// how long it goes round the edge of something.
+const PATIENCE: f32 = 1.5;
+const ROUND: f32 = 12.0;
 /// How long they look something up for, once reminded.
 pub const LOOKING_UP: f32 = 7.0;
+/// How long it takes over offering one, however near it was to begin with.
+const OFFER: f32 = 1.0;
 /// Close enough to offer an arm.
 const ARM: f32 = 1.45;
 /// Seconds: the arm is taken, the walk is over, and you are on your own again.
@@ -58,13 +70,37 @@ pub struct Watcher {
     pub wait: f32,
     pub gone: f32,
     trail: Vec<Vec3>,
+    /// How near it is to giving up on getting where it is going, 0 to 1.
+    #[serde(default)]
+    stuck: f32,
+    /// Which way round something it is going (left, if above nothing), and for
+    /// how many seconds yet it will not change its mind.
+    #[serde(default)]
+    side: f32,
+    /// How far off the straight way that is taking it.
+    #[serde(default)]
+    bend: f32,
 }
 
 impl Watcher {
     pub fn new(d: &Auditor) -> Watcher {
         let to = d.round.get(1).map_or(d.face, |p| p.0 - d.round[0].0);
         let yaw = to.x.atan2(to.z);
-        Watcher { pos: d.round[0].0, yaw, turn: 0.0, bow: 0.0, mood: Mood::Round, sure: 0.0, seen: Vec3::ZERO, next: 0, back: false, wait: 1.0, gone: 0.0, trail: vec![] }
+        Watcher { pos: d.round[0].0, yaw, turn: 0.0, bow: 0.0, mood: Mood::Round, sure: 0.0, seen: Vec3::ZERO, next: 0, back: false, wait: 1.0, gone: 0.0, trail: vec![], stuck: 0.0, side: 0.0, bend: 0.0 }
+    }
+    /// Make for the stop after this one, whichever way along it is going.
+    fn go_on(&mut self, d: &Auditor) {
+        let last = d.round.len() - 1;
+        if d.ring {
+            self.next = (self.next + 1) % d.round.len();
+            return;
+        }
+        if self.next == last {
+            self.back = true;
+        } else if self.next == 0 {
+            self.back = false;
+        }
+        self.next = if self.back { self.next - 1 } else { self.next + 1 };
     }
     /// It faces +z, before turning.
     pub fn iso(&self) -> Iso {
@@ -75,6 +111,12 @@ impl Watcher {
     }
     pub fn gaze(&self) -> Vec3 {
         Quat::from_rotation_y(self.yaw + self.turn) * Vec3::Z
+    }
+    /// Whether it is standing about as high as its round is. An older save may
+    /// have left one up on the furniture.
+    pub fn afoot(&self, d: &Auditor) -> bool {
+        let near = |f: fn(f32, f32) -> f32| d.round.iter().map(|r| r.0.y).reduce(f).unwrap_or(self.pos.y);
+        self.pos.y > near(f32::min) - 0.4 && self.pos.y < near(f32::max) + 0.4
     }
     pub fn sound(&self) -> bool {
         self.pos.is_finite() && self.yaw.is_finite() && self.turn.is_finite() && self.bow.is_finite() && self.sure.is_finite()
@@ -137,12 +179,13 @@ impl Sim {
     pub(crate) fn audit(&mut self) {
         let w = self.world.clone();
         let awake = !self.flags.contains(VOICE);
+        self.arrived += DT;
         for (i, d) in w.auditors.iter().enumerate() {
             // Nobody walks the rounds of a place there is nobody in.
             if d.area != self.player.area && !w.areas[self.player.area].portals.iter().any(|p| p.to_area == d.area) {
                 continue;
             }
-            let sees = if awake && self.led.is_none() { self.makes_out(i) } else { 0.0 };
+            let sees = if awake && self.led.is_none() && self.arrived > GRACE { self.makes_out(i) } else { 0.0 };
             let me = self.player.pos;
             let mut a = self.watchers[i].clone();
             if !awake {
@@ -160,7 +203,9 @@ impl Sim {
             }
             let was = a.sure;
             if !matches!(a.mood, Mood::Ledger(_) | Mood::Done) {
-                a.sure = (a.sure + if sees > 0.0 { DT * (0.30 + 0.75 * sees) } else { -DT * 0.30 }).clamp(0.0, 1.0);
+                // They notice running.
+                let haste = if self.player.vel.length() > 5.0 { 1.4 } else { 1.0 };
+                a.sure = (a.sure + if sees > 0.0 { DT * (0.30 + 0.75 * sees) * haste } else { -DT * 0.30 }).clamp(0.0, 1.0);
                 if sees > 0.0 {
                     a.seen = me;
                 }
@@ -189,11 +234,21 @@ impl Sim {
                     let lost = if sees > 0.0 { 0.0 } else { lost + DT };
                     face = to(a.seen);
                     goal = a.seen;
-                    pace = COMING;
+                    // Nothing that size sets off all at once.
+                    a.wait += DT;
+                    pace = COMING * (0.25 + 0.75 * a.wait).min(1.0);
+                    if sees > 0.0 && goal.with_y(0.0).distance(a.pos.with_y(0.0)) < ARM * 0.8 {
+                        pace = 0.0;
+                    }
                     a.mood = if lost > 3.2 || (lost > 0.8 && goal.with_y(0.0).distance(a.pos.with_y(0.0)) < 0.8) { Mood::Back } else { Mood::Coming(lost) };
                     if a.mood == Mood::Back {
                         a.sure = 0.0;
                     }
+                }
+                // Whoever it has by the arm has all its attention until they are gone.
+                Mood::Back if self.led.is_some_and(|t| t < LED) && (me - a.pos).with_y(0.0).length() < ARM + 0.4 => {
+                    face = to(me);
+                    bow = 0.45;
                 }
                 Mood::Back => {
                     if let Some(p) = a.trail.last().copied() {
@@ -204,10 +259,10 @@ impl Sim {
                             a.trail.pop();
                         }
                     } else {
-                        a.mood = Mood::Round;
+                        (a.mood, a.wait) = (Mood::Round, 0.0);
                     }
                     if a.sure >= 1.0 {
-                        a.mood = Mood::Coming(0.0);
+                        (a.mood, a.wait) = (Mood::Coming(0.0), 0.0);
                     }
                 }
                 Mood::Round => {
@@ -219,7 +274,7 @@ impl Sim {
                             face = to(a.seen);
                         }
                         if a.sure >= 1.0 {
-                            a.mood = Mood::Coming(0.0);
+                            (a.mood, a.wait) = (Mood::Coming(0.0), 0.0);
                             a.trail.clear();
                             a.trail.push(a.pos);
                             self.events.push(Event::Coming { area: d.area, pos: a.eyes() });
@@ -233,17 +288,7 @@ impl Sim {
                         look = (a.wait * 0.9).sin() * 0.55 * (a.wait * 1.2).min(1.0);
                         if a.wait > rest && d.round.len() > 1 {
                             a.wait = 0.0;
-                            let last = d.round.len() - 1;
-                            if d.ring {
-                                a.next = (a.next + 1) % d.round.len();
-                            } else {
-                                if a.next == last {
-                                    a.back = true;
-                                } else if a.next == 0 {
-                                    a.back = false;
-                                }
-                                a.next = if a.back { a.next - 1 } else { a.next + 1 };
-                            }
+                            a.go_on(d);
                         }
                     } else {
                         goal = stop;
@@ -252,6 +297,9 @@ impl Sim {
                         look = (self.time as f32 * 0.55 + i as f32 * 1.7).sin() * 0.30;
                     }
                 }
+            }
+            if pace > 0.0 {
+                face += a.bend;
             }
             let turn = swing(a.yaw, face);
             let quick = if matches!(a.mood, Mood::Coming(_)) { 2.6 } else { 1.25 };
@@ -265,21 +313,42 @@ impl Sim {
                 if l > 0.02 {
                     let step = (pace * DT).min(l);
                     let from = a.pos;
-                    if let Some(p) = self.stride(d, a.pos, v / l, step) {
+                    let way = self.stride(d, &a, goal, step);
+                    let bend = way.map_or(0.0, |w| w.1);
+                    if let Some((p, _)) = way {
                         a.pos = p;
-                    } else if matches!(a.mood, Mood::Coming(_)) {
-                        a.mood = Mood::Back;
-                        a.sure = 0.0;
                     }
                     a.gone += from.distance(a.pos);
+                    a.bend += (bend - a.bend) * 0.12;
+                    a.side = if bend != 0.0 { bend.signum() } else { a.side.signum() * (a.side.abs() - DT).max(0.0) };
+                    a.stuck = if way.is_none() { a.stuck + DT / PATIENCE } else if a.side != 0.0 { a.stuck + DT / ROUND } else { 0.0 };
+                    if a.stuck > 1.0 || (way.is_none() && matches!(a.mood, Mood::Coming(_))) {
+                        // There is no getting there from here.
+                        (a.stuck, a.side) = (0.0, 0.0);
+                        match a.mood {
+                            Mood::Coming(_) => {
+                                a.mood = Mood::Back;
+                                a.sure = 0.0;
+                            }
+                            Mood::Back => { a.trail.pop(); }
+                            Mood::Round if d.ring => a.go_on(d),
+                            // Back the way it came, from whichever end.
+                            Mood::Round if d.round.len() > 1 => {
+                                a.back = !a.back;
+                                a.next = if a.back { a.next.max(1) - 1 } else { (a.next + 1).min(d.round.len() - 1) };
+                            }
+                            _ => {}
+                        }
+                    }
                     if matches!(a.mood, Mood::Coming(_)) && a.trail.last().is_none_or(|t| t.distance(a.pos) > 0.7) {
                         a.trail.push(a.pos);
                     }
                 }
             }
-            // Close enough.
+            // Close enough; and never in the same breath as making up its mind, or
+            // somebody who met one coming round a corner would have no time to sing.
             let reach = (me - a.pos).with_y(0.0).length();
-            if matches!(a.mood, Mood::Coming(_)) && sees > 0.0 && reach < ARM && (me.y - a.pos.y).abs() < 1.6 && self.player.up().y > 0.9 && self.asleep.is_none() && self.rapt.is_none() {
+            if matches!(a.mood, Mood::Coming(_)) && a.wait > OFFER && sees > 0.0 && reach < ARM && (me.y - a.pos.y).abs() < 1.6 && self.player.up().y > 0.9 && self.asleep.is_none() && self.rapt.is_none() {
                 self.drop_held(Vec3::ZERO);
                 self.led = Some(0.0);
                 a.mood = Mood::Back;
@@ -290,25 +359,55 @@ impl Sim {
         }
     }
 
-    /// One step for something three metres high, sliding along what it meets.
-    fn stride(&self, d: &Auditor, from: Vec3, dir: Vec3, step: f32) -> Option<Vec3> {
-        for a in [0.0f32, 0.5, -0.5, 1.0, -1.0] {
-            let v = Quat::from_rotation_y(a) * dir;
-            let to = from + v * step;
-            if to.with_y(0.0).cmplt(d.leash.0.with_y(0.0)).any() || to.with_y(0.0).cmpgt(d.leash.1.with_y(0.0)).any() {
-                continue;
+    /// One step for something three metres high, going round what it meets: where
+    /// that gets it, and how far off the straight way it had to turn.
+    fn stride(&self, d: &Auditor, a: &Watcher, goal: Vec3, step: f32) -> Option<(Vec3, f32)> {
+        let from = a.pos;
+        let dir = (goal - from).with_y(0.0).normalize_or_zero();
+        let inside = |p: Vec3| p.x >= d.leash.0.x && p.z >= d.leash.0.z && p.x <= d.leash.1.x && p.z <= d.leash.1.z;
+        // Whatever stands near enough to brush against.
+        let (lo, hi) = (from + Vec3::new(-GIRTH, STEP, -GIRTH) - step, from + Vec3::new(GIRTH, TALL, GIRTH) + step);
+        let mut near = vec![];
+        self.world.areas[d.area].bvh.overlap(lo, hi, |t| near.push(*t));
+        self.parts_near(d.area, lo, hi, &mut near);
+        let room = |p: Vec3| {
+            let (foot, neck) = (p + Vec3::Y * (STEP + GIRTH), p + Vec3::Y * (TALL - GIRTH));
+            near.iter().map(|t| { let (s, q) = t.closest_segment(foot, neck); s.distance(q) }).fold(GIRTH, f32::min)
+        };
+        let now = room(from);
+        let free = |bend: f32| {
+            let to = from + Quat::from_rotation_y(bend) * dir * step;
+            // One that is too close to something already may only draw away.
+            if !inside(to) || room(to) < now.min(GIRTH - 0.001) {
+                return None;
             }
-            let side = Vec3::new(v.z, 0.0, -v.x) * GIRTH * 0.8;
-            let clear = [0.55f32, 1.7, 2.9].into_iter().all(|h| {
-                [side, -side].into_iter().all(|s| self.cast(d.area, from + s + Vec3::Y * h, v, GIRTH + step, false).is_none())
-            });
-            if !clear {
-                continue;
-            }
-            let Some(g) = self.cast(d.area, to + Vec3::Y * 0.8, Vec3::NEG_Y, 1.6, false) else { continue };
-            return Some(to.with_y(to.y + 0.8 - g.dist));
+            let g = self.cast(d.area, to + Vec3::Y * 0.8, Vec3::NEG_Y, 1.6, false)?;
+            ((g.dist - 0.8).abs() <= STEP).then(|| (to.with_y(to.y + 0.8 - g.dist), bend))
+        };
+        if let Some(p) = free(0.0) {
+            return Some(p);
         }
-        None
+        // Round it, and all the way round if where it is going is on the far
+        // side; but nobody beyond the end of its beat is worth walking up and
+        // down for.
+        let most = if inside(goal) { 8 } else { 4 };
+        let round = |side: f32| (1..=most).map(|k| side * 0.3 * k as f32).find_map(free);
+        if a.side != 0.0 {
+            return round(a.side.signum()).or_else(|| round(-a.side.signum()));
+        }
+        match (round(1.0), round(-1.0)) {
+            (Some(l), Some(r)) => Some(if l.1 <= -r.1 { l } else { r }),
+            (l, r) => l.or(r),
+        }
+    }
+
+    /// Whether one of them is standing here.
+    pub(crate) fn watcher_at(&self, area: usize, at: Vec3) -> bool {
+        // A little less than its skirts, so that what is thrown past one goes past.
+        self.world.auditors.iter().zip(&self.watchers).any(|(d, a)| {
+            let v = at - a.pos;
+            d.area == area && v.with_y(0.0).length() < 0.5 && (0.0..3.2).contains(&v.y)
+        })
     }
 
     /// Something to bump into, while they are not looking.
@@ -427,9 +526,12 @@ impl Sim {
             let s = &mut self.swings[k];
             s.vel += if s.vel < 0.0 { -1.5 } else { 1.5 };
         }
-        let near = w.great.iter().map(|&k| &w.nodes[k]).find(|n| n.area == self.player.area);
-        let pos = near.map_or(self.player.eye() + Vec3::Y * 24.0, |n| n.pose.p);
-        self.events.push(Event::Bell { area: self.player.area, pos, note: w.nodes[w.great[0]].note });
+        // From where it hangs, if that is here or through a doorway. Otherwise from over everything.
+        let me = self.player.area;
+        let nodes = || w.great.iter().map(|&k| &w.nodes[k]);
+        let near = nodes().find(|n| n.area == me).or_else(|| nodes().find(|n| w.areas[me].portals.iter().any(|p| p.to_area == n.area)));
+        let (area, pos) = near.map_or((me, self.player.eye() + Vec3::Y * 24.0), |n| (n.area, n.pose.p));
+        self.events.push(Event::Bell { area, pos, note: w.nodes[w.great[0]].note });
         if let Some(t) = w.tolls.iter().find(|t| t.flag == VOICE) {
             self.tolled = Some((t.over, 0.0));
         }

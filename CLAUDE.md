@@ -29,7 +29,7 @@ A scripted player must finish each area with the real controls. Setting flags pr
 - **An outdoor floor is wanted,** eventually, that makes a player wonder whether they are in the tower at all. Approved: the Allotments, in the same file.
 
 ## Commands
-- Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).
+- Test everything: `tools/check.sh` (about twelve minutes; needs a Vulkan driver, software is fine).
 - Check one floor's places quickly: `SPIRE_PLACES=porch cargo test -p spire-sim --test places` (a few checks need the whole tower and fail there; run the lot before pushing).
 - See what a player sees: `SPIRE_TOUR=$PWD/out/tour cargo test -p spire whole_tower` plays the whole game by script and takes pictures on the way (about ten minutes). Do this after any change to light, words or the HUD.
 - Draw a view to a file: `cargo run -p spire -- shots approach out 1280x720 name:0:r0,+1.64,470:0:14:80`. The format is explained in `DEVELOPMENT.md`.

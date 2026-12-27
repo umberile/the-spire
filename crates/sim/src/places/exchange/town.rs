@@ -4,6 +4,7 @@
 use super::super::figures::ball;
 use super::super::gothic::{shade, Tint};
 use super::super::props::BRASS;
+use super::fittings::slates;
 use crate::geo::*;
 use crate::level::*;
 use crate::rng::{fbm2, mix, noise2, smooth, Rng};
@@ -16,6 +17,8 @@ pub const SEA: f32 = 34.0;
 pub const IRON: Tint = [0.25, 0.30, 0.28];
 pub const TIMBER: Tint = [0.34, 0.29, 0.23];
 pub const WET: Tint = [0.030, 0.045, 0.048];
+/// Wet slate, before the light from above gets to it.
+pub const SLATE: Tint = [0.255, 0.290, 0.310];
 pub const WEED: Tint = [0.060, 0.090, 0.040];
 
 /// An upright slab cut to an outline, its face on z = `z1`.
@@ -105,7 +108,7 @@ pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize, f
         g.mat(Mat::Rock, shade([0.72, 0.70, 0.62], r.range(0.75, 1.1)));
         for _ in 0..r.int(4) + 3 {
             let s = r.range(0.014, 0.036);
-            g.place(p + v3(r.s() * 0.09, r.s() * 0.09, -0.004), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(s, 0.0), v2(s * 0.62, s * 0.9), v2(s * 0.36, s * 0.9), v2(s * 0.25, s * 0.5), v2(0.0, s * 0.5)], 6));
+            g.place(p + v3(r.s() * 0.09, r.s() * 0.09, -0.004), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(s, 0.0), v2(s * 0.62, s * 0.9), v2(s * 0.34, s * 0.88), v2(0.0, s * 0.45)], 6));
         }
     }
 }
@@ -292,10 +295,12 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
             }
         }
     }
-    g.mat(Mat::Slate, [0.36, 0.41, 0.43]);
+    // Its own luck with slates, so that nothing else about the street changes.
+    let mut tiler = Rng::new((k.w * 1000.0) as u64 + (k.h * 77.0) as u64);
     if k.gable == Gable::Flat {
-        g.quad(v3(-x, k.h + 0.4, -T + 0.02), v3(x, k.h + 0.4, -T + 0.02), v3(x, k.h + 2.8, -k.d * 0.5), v3(-x, k.h + 2.8, -k.d * 0.5));
-        g.quad(v3(x, k.h + 0.4, -k.d), v3(-x, k.h + 0.4, -k.d), v3(-x, k.h + 2.8, -k.d * 0.5), v3(x, k.h + 2.8, -k.d * 0.5));
+        slates(g, &mut tiler, v3(-x, k.h + 0.4, -T + 0.02), v3(x, k.h + 0.4, -T + 0.02), v3(-x, k.h + 2.8, -k.d * 0.5), v3(x, k.h + 2.8, -k.d * 0.5), 0.40, 1.9, SLATE);
+        slates(g, &mut tiler, v3(x, k.h + 0.4, -k.d), v3(-x, k.h + 0.4, -k.d), v3(x, k.h + 2.8, -k.d * 0.5), v3(-x, k.h + 2.8, -k.d * 0.5), 0.40, 1.9, SLATE);
+        g.mat(Mat::Slate, SLATE);
         for s in [-1.0f32, 1.0] {
             let q = [v3(s * x, k.h + 0.4, -T), v3(s * x, k.h + 0.4, -k.d), v3(s * x, k.h + 2.8, -k.d * 0.5)];
             if s > 0.0 { g.tri(q[0], q[1], q[2]) } else { g.tri(q[1], q[0], q[2]) }
@@ -304,8 +309,8 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
         g.boxy(v3(-x + 0.01, k.h - 0.1, -k.d + 0.01), v3(x - 0.01, k.h + 0.4, -T + 0.02));
     } else {
         let t = k.h + rise * 0.90;
-        g.quad(v3(-x, k.h, -T + 0.02), v3(0.0, t, -T + 0.02), v3(0.0, t, -k.d), v3(-x, k.h, -k.d));
-        g.quad(v3(0.0, t, -T + 0.02), v3(x, k.h, -T + 0.02), v3(x, k.h, -k.d), v3(0.0, t, -k.d));
+        slates(g, &mut tiler, v3(-x, k.h, -k.d), v3(-x, k.h, -T + 0.02), v3(0.0, t, -k.d), v3(0.0, t, -T + 0.02), 0.40, 1.9, SLATE);
+        slates(g, &mut tiler, v3(x, k.h, -T + 0.02), v3(x, k.h, -k.d), v3(0.0, t, -T + 0.02), v3(0.0, t, -k.d), 0.40, 1.9, SLATE);
         g.mat(Mat::Rubble, k.brick);
         g.tri(v3(x, k.h, -k.d), v3(-x, k.h, -k.d), v3(0.0, t, -k.d));
     }
@@ -574,55 +579,169 @@ pub fn fish(deep: f32, top: Tint, belly: Tint) -> Mesh {
     g.mesh
 }
 
+/// The side of a house that has nothing built against it any more, or never
+/// had: `s` is which. What was once a window has been bricked up, a flue runs
+/// up it, and irons hold the floors in.
+pub fn blind_side(g: &mut Geo, r: &mut Rng, k: &House, s: f32) {
+    let (half, floors) = (k.d * 0.5, ((k.h - 3.5) / k.storey).round() as usize);
+    g.place(v3(s * k.w * 0.5, 0.0, -half), Quat::from_rotation_y(s * FRAC_PI_2), |g| {
+        let trim = shade(k.trim, 0.92);
+        g.mat(Mat::Carved, trim);
+        g.bevel(v3(-half, -0.5, -0.02), v3(half, 0.66, 0.070), 0.025);
+        for f in 0..floors {
+            let y = 3.40 + k.storey * f as f32;
+            g.bevel(v3(-half, y, -0.02), v3(half, y + 0.13, 0.055), 0.02);
+        }
+        g.bevel(v3(-half, k.h - 0.20, -0.02), v3(half, k.h - 0.02, 0.09), 0.02);
+        // The flue, a little off the middle, thinner above the first floor.
+        let c = half * 0.10 * r.s();
+        g.mat(Mat::Rubble, shade(k.brick, 0.80));
+        g.boxy(v3(c - 0.62, -0.5, -0.02), v3(c + 0.62, 3.05, 0.26));
+        g.boxy(v3(c - 0.42, 3.05, -0.02), v3(c + 0.42, k.h + 0.9, 0.20));
+        g.mat(Mat::Carved, trim);
+        g.sweep(&[v2(0.0, 0.0), v2(0.30, 0.0), v2(0.22, 0.20), v2(0.0, 0.26)], &[v3(c - 0.66, 3.03, -0.01), v3(c + 0.66, 3.03, -0.01)], Vec3::Y, false, true);
+        g.bevel(v3(c - 0.50, k.h + 0.90, -0.10), v3(c + 0.50, k.h + 1.04, 0.28), 0.02);
+        for f in 0..=floors {
+            let (sill, high) = if f == 0 { (1.15, 1.55) } else { (3.95 + k.storey * (f - 1) as f32, 1.45) };
+            for e in [-1.0f32, 1.0] {
+                if r.chance(0.22) {
+                    continue;
+                }
+                let (x, w) = (e * half * 0.56 + 0.12 * r.s(), 0.92f32);
+                // Filled in with whatever there was, by somebody in a hurry.
+                let mut y = sill;
+                let mut j = 0;
+                while y < sill + high - 0.02 {
+                    let h = r.range(0.17, 0.24).min(sill + high - y);
+                    let mut a = -w * 0.5;
+                    while a < w * 0.5 - 0.02 {
+                        let b = (a + r.range(0.22, 0.40)).min(w * 0.5);
+                        let b = if w * 0.5 - b < 0.10 { w * 0.5 } else { b };
+                        g.mat(Mat::Ashlar, shade([0.44, 0.42, 0.37], r.range(0.62, 1.10)));
+                        g.boxy(v3(x + a + 0.004, y + 0.004, -0.02), v3(x + b - 0.004, y + h - 0.004, 0.012 + 0.012 * r.f()));
+                        a = b;
+                    }
+                    y += h;
+                    j += 1;
+                    if j > 14 {
+                        break;
+                    }
+                }
+                g.mat(Mat::Carved, trim);
+                g.bevel(v3(x - w * 0.5 - 0.16, sill - 0.13, -0.02), v3(x + w * 0.5 + 0.16, sill, 0.115), 0.018);
+                g.bevel(v3(x - w * 0.5 - 0.17, sill + high, -0.02), v3(x + w * 0.5 + 0.17, sill + high + 0.24, 0.060), 0.016);
+                for q in [-1.0f32, 1.0] {
+                    let a = x + q * (w * 0.5 + 0.055);
+                    g.bevel(v3(a - 0.055, sill, -0.02), v3(a + 0.055, sill + high, 0.045), 0.012);
+                }
+                if r.chance(0.6) {
+                    let x = x + 0.3 * r.s();
+                    weed(g, r, v3(x, sill - 0.10, 0.118), 3);
+                }
+            }
+            // The ends of the rods that go right through.
+            if f > 0 {
+                let y = 3.40 + k.storey * (f - 1) as f32 + 0.065;
+                for e in [-0.86f32, 0.30, 0.86] {
+                    g.mat(Mat::Iron, [0.20, 0.135, 0.095]);
+                    g.place(v3(e * half, y, 0.05), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(0.0, -0.02), v2(0.17, -0.02), v2(0.18, 0.012), v2(0.13, 0.028), v2(0.05, 0.022), v2(0.045, 0.055), v2(0.0, 0.060)], 14));
+                }
+            }
+        }
+        barnacles(g, r, -half, half, 1.7, 20, &|x, y| Some(if y < 0.66 { 0.070 } else if (x - c).abs() < 0.62 { 0.26 } else { 0.0 }));
+        for _ in 0..7 {
+            let x = half * 0.95 * r.s();
+            weed(g, r, v3(x, 0.60, 0.072), 2);
+        }
+    });
+}
+
 /// Kelp, standing up as it did in the water and leaning as it did in the tide.
-pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32) {
-    let n = (h / 0.42) as usize;
+/// `close` is for what somebody may walk up to; the rest only has to stand
+/// there.
+pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32, close: bool) {
+    let n = (h / if close { 0.27 } else { 0.72 }) as usize;
     let lean = v3(r.s() * 0.16, 0.0, r.s() * 0.16);
     let a0 = r.f() * TAU;
     let at = |t: f32| v3(lean.x * h * t * t + 0.10 * (t * h * 1.3 + a0).sin(), h * t, lean.z * h * t * t + 0.10 * (t * h * 1.1 + a0).cos());
     g.mat(Mat::Leather, shade(WEED, 0.9));
     let stem: Vec<Vec3> = (0..=n).map(|i| at(i as f32 / n as f32)).collect();
-    let mark = |g: &mut Geo, first: usize| {
-        for v in &mut g.mesh.verts[first..] {
-            let t = (v.pos[1] / h).clamp(0.0, 1.0);
-            v.normal[3] = (0.75 * t * t * 32767.0) as i16;
+    let (first, foot) = (g.mesh.verts.len(), g.xf().transform_point3(Vec3::ZERO).y);
+    g.sweep(&ngon(if close { 6 } else { 4 }, if close { 0.013 } else { 0.018 }, 0.0), &stem, Vec3::X, false, true);
+    // One long blade: it lifts, turns over and trails, and its edges ruffle
+    // more the further out they are.
+    let blade = |g: &mut Geo, from: Vec3, a: f32, l: f32, w: f32, (nu, nv): (usize, usize)| {
+        let out = v3(a.cos(), 0.0, a.sin());
+        let side = v3(-out.z, 0.0, out.x);
+        let drift = 0.22 * (a * 3.0).sin();
+        let f = |u: f32, q: f32| {
+            let wide = w * (PI * (0.06 + 0.92 * q.powf(0.75))).sin().max(0.04);
+            let ruffle = u.abs() * (0.010 + 0.030 * q) * (q * l * 21.0 + a * 5.0 + u.signum() * 1.3).sin();
+            from + (out + side * drift * q) * l * (q - 0.16 * q * q) + Vec3::Y * ((0.34 * q - 0.74 * q * q) * l + ruffle - 0.012 * (1.0 - u * u)) + side * u * wide
+        };
+        for s in [-1.0f32, 1.0] {
+            g.sheet(nu, nv, |i, j| {
+                let (u, q) = (i as f32 / nu as f32 * 2.0 - 1.0, j as f32 / nv as f32);
+                let e = 0.02;
+                let n = (f(u, (q + e).min(1.0)) - f(u, (q - e).max(0.0))).cross(f(u + e, q) - f(u - e, q)).normalize_or(Vec3::Y);
+                let n = if n.y < 0.0 { -n } else { n };
+                (f(u, q) + n * s * 0.0004, n * s, v2(u * w, q * l))
+            });
         }
     };
-    let first = g.mesh.verts.len();
-    g.sweep(&ngon(4, 0.018, 0.0), &stem, Vec3::X, false, true);
     for i in 1..=n {
         let t = i as f32 / n as f32;
         let a = a0 + i as f32 * 2.4;
-        let (out, l) = (v3(a.cos(), 0.0, a.sin()), r.range(0.65, 1.20) * (1.15 - 0.45 * t));
-        let side = v3(-out.z, 0.0, out.x);
-        g.mat(Mat::Leather, shade([0.085, 0.105, 0.038], r.range(0.7, 1.35)));
-        for s in [-1.0f32, 1.0] {
-            g.sheet(1, 5, |u, j| {
-                let q = j as f32 / 5.0;
-                let w = 0.115 * (PI * (0.1 + 0.88 * q)).sin().max(0.05) * (1.0 + 0.25 * (q * 14.0 + a).sin());
-                let p = at(t) + out * l * q + Vec3::Y * (0.32 * q - 0.52 * q * q) * l + side * (u as f32 * 2.0 - 1.0) * w;
-                (p, (Vec3::Y + out * 0.3) * s, v2(u as f32 * 0.2, q))
-            });
+        let l = r.range(0.65, 1.20) * (1.15 - 0.45 * t);
+        let dye = shade([0.085, 0.105, 0.038], r.range(0.7, 1.35));
+        if !close {
+            g.mat(Mat::Leather, dye);
+            blade(g, at(t), a, l * 1.45, 0.115, (1, 4));
+            continue;
         }
+        // Each blade has a float where it joins, which is what held it up.
+        let d = v3(a.cos(), 0.55, a.sin()).normalize();
+        g.mat(Mat::Leather, shade(dye, 1.25));
+        g.place(at(t) + d * 0.045, Quat::from_rotation_arc(Vec3::Y, d), |g| g.lathe(&[v2(0.004, -0.045), v2(0.016, -0.012), v2(0.016, 0.016), v2(0.003, 0.040)], 5));
+        g.mat(Mat::Leather, shade(dye, 1.1));
+        blade(g, at(t) + d * 0.075, a, l * 1.15, 0.050, (2, 17));
     }
-    mark(g, first);
+    for v in &mut g.mesh.verts[first..] {
+        let t = ((v.pos[1] - foot) / h).clamp(0.0, 1.0);
+        v.normal[3] = (if close { 0.34 } else { 0.75 } * t * t * 32767.0) as i16;
+    }
+}
+
+/// Where a hull's skin is, and the way it faces there: `t` runs from stem to
+/// stern, `v` from the keel to the gunwale, and `s` is the side. Keel along x.
+pub fn hull_at(l: f32, beam: f32, deep: f32, t: f32, v: f32, s: f32) -> (Vec3, Vec3) {
+    // Half-breadth and rise of the keel, stem to stern.
+    let half = |t: f32| beam * (1.0 - (2.0 * t - 1.0).abs().powf(2.5)).max(0.0).powf(0.58) * if t < 0.5 { 1.0 } else { mix(1.0, 0.86, (t - 0.5) * 2.0) };
+    let sheer = |t: f32| deep * (1.0 + 0.30 * (2.0 * t - 1.0).powi(2));
+    let keel = |t: f32| deep * 0.34 * (2.0 * t - 1.0).abs().powf(5.0);
+    let at = |t: f32, v: f32| {
+        let a = v * FRAC_PI_2;
+        v3((t - 0.5) * l, mix(keel(t), sheer(t), 1.0 - a.cos().max(0.0).powf(0.85)), s * half(t) * a.sin().max(0.0).powf(0.72))
+    };
+    // Not quite as far as the stem or the keel, where every line runs together.
+    let (tt, vv, e) = (t.clamp(0.006, 0.994), v.clamp(0.02, 0.985), 0.004);
+    let n = (at(tt + e, vv) - at(tt - e, vv)).cross(at(tt, vv + e) - at(tt, vv - e)).normalize_or(Vec3::Y);
+    (at(t, v), if n.z * s < 0.0 { -n } else { n })
 }
 
 /// The hull of a boat, keel along x, `l` long: a clinker skin with ribs in it.
 /// Returns nothing; it is broken open amidships on the side `hole`, if any.
 pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: Tint) {
-    let (n, m) = (44usize, 11usize);
-    // Half-breadth and rise of the keel, stem to stern.
-    let half = |t: f32| beam * (1.0 - (2.0 * t - 1.0).abs().powf(2.5)).max(0.0).powf(0.58) * if t < 0.5 { 1.0 } else { mix(1.0, 0.86, (t - 0.5) * 2.0) };
-    let sheer = |t: f32| deep * (1.0 + 0.30 * (2.0 * t - 1.0).powi(2));
-    let keel = |t: f32| deep * 0.34 * (2.0 * t - 1.0).abs().powf(5.0);
-    let at = |t: f32, v: f32, s: f32| {
-        let a = v * FRAC_PI_2;
-        let w = half(t);
-        v3((t - 0.5) * l, mix(keel(t), sheer(t), 1.0 - a.cos().max(0.0).powf(0.85)), s * w * a.sin().max(0.0).powf(0.72))
-    };
+    // Anything that size has more and narrower planks, and has been in long
+    // enough to be foul below.
+    let great = l > 10.0;
+    let (n, m) = if great { (64usize, 17usize) } else { (30, 11) };
+    // Pieces are shorter towards the ends, where it turns.
+    let along = |i: usize| { let u = i as f32 / n as f32; u - 0.115 * (u * TAU).sin() };
+    let at = |t: f32, v: f32, s: f32| hull_at(l, beam, deep, t, v, s).0;
+    let keel = |t: f32| at(t, 0.0, 1.0).y;
     let gone = |t: f32, v: f32, s: f32| hole.is_some_and(|h| h == s && {
-        let d = v2((t - 0.47) * 6.4, (v - 0.42) * 1.9);
+        let d = v2((t - 0.47) * 6.0, (v - 0.60) * 2.6);
         d.length() + 0.22 * noise2(v2(t * 46.0, v * 11.0), 8) < 0.72
     });
     let mut r = Rng::new(5);
@@ -630,21 +749,48 @@ pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: 
         for j in 0..m {
             // One plank, lapped a little over the next one down.
             let (v0, v1) = (j as f32 / m as f32, (j as f32 + 1.0) / m as f32 + 0.012);
-            let tone = r.range(0.75, 1.15);
-            g.mat(Mat::Wood, shade(wood, tone));
+            let mut tone = r.range(0.75, 1.15);
+            // Nobody has trees that long: where one length stops and the next
+            // begins.
+            let butt = [r.int(n / 3) + n / 9, n / 2 + r.int(n / 3)];
             for i in 0..n {
-                let (t0, t1) = (i as f32 / n as f32, (i as f32 + 1.0) / n as f32);
+                let (t0, t1) = (along(i), along(i + 1));
+                if great && butt.contains(&i) {
+                    tone = (tone * r.range(0.82, 1.22)).clamp(0.72, 1.18);
+                }
                 if gone((t0 + t1) * 0.5, (v0 + v1) * 0.5, s) {
                     continue;
                 }
-                let lap = 0.030;
+                let lap = if great { 0.034 } else { 0.030 };
                 let c = |t: f32, v: f32, out: f32| {
-                    let p = at(t, v, s);
-                    let n = v3(0.0, -(1.0 - v), s * (0.25 + v)).normalize();
+                    let (p, n) = hull_at(l, beam, deep, t, v, s);
                     p + n * out
                 };
-                let (a, b, e, f) = (c(t0, v0, lap), c(t1, v0, lap), c(t1, v1, 0.0), c(t0, v1, 0.0));
-                if s > 0.0 { g.quad(a, b, e, f) } else { g.quad(b, a, f, e) }
+                // The outside is as smooth as the shape it is bent to. Only the
+                // laps are steps.
+                let dye = |t: f32, v: f32| {
+                    let own = shade(wood, tone);
+                    if !great {
+                        return own;
+                    }
+                    let q = (v - 0.47 - 0.05 * noise2(v2(t * 26.0, v * 9.0), 12) - 0.03 * noise2(v2(t * 90.0, 2.0), 3)) / 0.055;
+                    let foul = 1.0 - smooth(0.0, 1.0, q);
+                    let spot = smooth(0.15, 0.6, noise2(v2(t * 70.0, v * 24.0), 4));
+                    let grown = [mix(0.085, 0.21, spot), mix(0.105, 0.215, spot), mix(0.055, 0.165, spot)];
+                    // Wet above that, then sun and salt.
+                    let dry = mix(0.62, 1.08, smooth(0.5, 3.0, q));
+                    [0, 1, 2].map(|k| mix(own[k] * dry, grown[k] * mix(0.8, 1.1, tone - 0.3), foul))
+                };
+                let put = |g: &mut Geo, t: f32, v: f32, out: f32| {
+                    let (p, nn) = hull_at(l, beam, deep, t, v, s);
+                    g.mat(Mat::Wood, dye(t, v));
+                    g.vert(p + nn * out, nn, v2(p.x, -v * deep * 1.28 + 0.37 * j as f32))
+                };
+                let q = [put(g, t0, v0, lap), put(g, t1, v0, lap), put(g, t1, v1, 0.0), put(g, t0, v1, 0.0)];
+                let q = if s > 0.0 { q } else { [q[1], q[0], q[3], q[2]] };
+                g.index3(q[0], q[1], q[2]);
+                g.index3(q[0], q[2], q[3]);
+                g.mat(Mat::Wood, shade(wood, tone));
                 let (a, b, e, f) = (c(t0, v0, -0.06), c(t1, v0, -0.06), c(t1, v1, -0.06), c(t0, v1, -0.06));
                 if s > 0.0 { g.quad(b, a, f, e) } else { g.quad(a, b, e, f) }
                 // Where the next one is gone, the thickness of the wood shows.
@@ -654,10 +800,12 @@ pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: 
                     g.quad(q[0], q[1], q[2], q[3]);
                     g.quad(q[1], q[0], q[3], q[2]);
                 };
-                let (dt, dv, mt, mv) = (1.0 / n as f32, 1.0 / m as f32, (t0 + t1) * 0.5, (v0 + v1) * 0.5);
-                if i > 0 && gone(mt - dt, mv, s) { edge(g, (t0, v0), (t0, v1)) }
-                if i + 1 < n && gone(mt + dt, mv, s) { edge(g, (t1, v0), (t1, v1)) }
+                let mid = |i: usize| (along(i) + along(i + 1)) * 0.5;
+                let (dv, mt, mv) = (1.0 / m as f32, mid(i), (v0 + v1) * 0.5);
+                if i > 0 && gone(mid(i - 1), mv, s) { edge(g, (t0, v0), (t0, v1)) }
+                if i + 1 < n && gone(mid(i + 1), mv, s) { edge(g, (t1, v0), (t1, v1)) }
                 // And under every lap.
+                g.mat(Mat::Wood, dye(mt, v0).map(|c| c * 0.55));
                 edge(g, (t0, v0), (t1, v0));
                 if j + 1 < m && gone(mt, mv + dv, s) { edge(g, (t0, v1), (t1, v1)) }
             }
@@ -665,13 +813,18 @@ pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: 
         // The gunwale and a rubbing strake.
         g.mat(Mat::Wood, shade(wood, 1.25));
         for (v, q) in [(1.0f32, 0.075f32), (0.80, 0.045)] {
-            let p: Vec<Vec3> = (1..n).map(|i| at(i as f32 / n as f32, v, s) + v3(0.0, 0.0, s * 0.04)).collect();
+            let p: Vec<Vec3> = (1..n).map(|i| at(along(i), v, s) + v3(0.0, 0.0, s * 0.04)).collect();
             g.sweep(&[v2(-q, -q), v2(q, -q), v2(q, q), v2(-q, q)], &p, Vec3::Y, false, true);
         }
         g.mat(Mat::Wood, shade(wood, 0.7));
         for i in 0..(l / 0.62) as usize {
             let t = 0.06 + 0.88 * (i as f32 + 0.5) / (l / 0.62);
-            let p: Vec<Vec3> = (0..=9).map(|j| at(t, j as f32 / 9.0 * 0.98, s) * v3(1.0, 1.0, 0.975) + Vec3::Y * 0.06).collect();
+            let p: Vec<Vec3> = (0..=9).map(|j| {
+                // Far enough in that no corner of it comes through where she
+                // narrows.
+                let (p, n) = hull_at(l, beam, deep, t, j as f32 / 9.0 * 0.98, s);
+                p - n * (0.065 + 0.055 * n.x.abs())
+            }).collect();
             g.sweep(&[v2(-0.045, -0.05), v2(0.045, -0.05), v2(0.045, 0.05), v2(-0.045, 0.05)], &p, Vec3::X, false, true);
         }
     }
@@ -795,6 +948,38 @@ pub fn ship(g: &mut Geo) {
     g.bar(v3(-14.0, 6.5, 0.0), v3(-3.3, 13.0, 0.0), 0.02, 0.02, 5);
     g.bar(v3(-3.3, 12.8, 0.0), v3(3.2, 15.0, 0.0), 0.02, 0.02, 5);
     g.bar(v3(3.2, 15.0, 0.0), v3(10.6, 4.8, 0.0), 0.02, 0.02, 5);
+}
+
+/// What has grown on her: shells below the line she floated at, and weed along
+/// it that hangs straight down, whichever way she is leaning. `roll` is how far.
+pub fn fouling(g: &mut Geo, roll: f32) {
+    let mut r = Rng::new(616);
+    let skin = |t: f32, v: f32, s: f32| hull_at(22.0, 3.0, 3.7, t, v, s);
+    for s in [-1.0f32, 1.0] {
+        for _ in 0..90 {
+            let (t, v) = (r.range(0.05, 0.95), 0.50 - 0.34 * r.f() * r.f());
+            let v = v + 0.02 * r.s();
+            if s > 0.0 && v2((t - 0.47) * 6.0, (v - 0.60) * 2.6).length() < 0.95 {
+                continue;
+            }
+            for _ in 0..r.int(4) + 3 {
+                let (p, n) = skin(t + r.s() * 0.006, v + r.s() * 0.020, s);
+                let k = r.range(0.016, 0.040);
+                g.mat(Mat::Rock, shade([0.66, 0.65, 0.57], r.range(0.70, 1.1)));
+                g.place(p + n * 0.010, Quat::from_rotation_arc(Vec3::Y, n), |g| g.lathe(&[v2(k, 0.0), v2(k * 0.55, k * 0.9), v2(k * 0.30, k * 0.86), v2(0.0, k * 0.5)], 5));
+            }
+        }
+    }
+    // Only the side she leans to has room for it to hang.
+    for i in 0..44 {
+        let t = 0.24 + 0.66 * (i as f32 + r.f()) / 44.0;
+        let v = 0.50 + 0.05 * r.s();
+        if v2((t - 0.47) * 6.0, (v - 0.60) * 2.6).length() < 0.80 {
+            continue;
+        }
+        let (p, n) = skin(t, v, 1.0);
+        g.place(p, Quat::from_rotation_x(-roll) * Quat::from_rotation_y(n.x.atan2(n.z)), |g| weed(g, &mut r, Vec3::ZERO, 2));
+    }
 }
 
 /// A small open boat with thwarts, `l` long.

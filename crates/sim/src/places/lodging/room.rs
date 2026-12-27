@@ -8,7 +8,7 @@ use crate::places::gothic::{shade, Tint};
 use crate::places::stacks::OAK;
 use crate::places::{ascent, figures, props};
 use crate::world::World;
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The inside of it. The door is at the origin, in the wall at -z.
@@ -145,63 +145,183 @@ fn harbour(g: &mut Geo) {
     }
 }
 
+/// How far off the other side of the well is, and how thick.
+const FACE: f32 = HI.z + 6.0;
+const THICK: f32 = 0.32;
+/// The room over there, and the bed and table in it.
+const THERE: Vec3 = Vec3::new(WX, 0.0, FACE + THICK);
+
+/// Whose windows are lit at night, by how far across and how far up they are,
+/// and how much of each the blind covers.
+const LIT: [(i32, i32, f32); 4] = [(-1, 1, 0.55), (2, 0, 1.0), (1, -1, 0.30), (-2, -2, 0.75)];
+
 /// What there is to see out of the window: the other side of a well, and a
 /// window in it like this one. Seen only through the glass; the sun is not
 /// asked to notice it.
 fn across(g: &mut Geo, day: bool) {
-    let (wall, sky, lit, unlit): (Tint, Tint, Tint, Tint) = if day {
-        ([0.085, 0.093, 0.10], [0.17, 0.18, 0.19], [0.125, 0.115, 0.090], [0.040, 0.047, 0.055])
-    } else {
-        ([0.0030, 0.0038, 0.0065], [0.0016, 0.0022, 0.0045], [0.34, 0.20, 0.075], [0.0016, 0.0020, 0.0032])
+    let (x0, x1, y0, y1, z0, z1) = (WX - 6.0, WX + 6.0, -7.0f32, 9.0f32, HI.z + 0.10, FACE);
+    // Brick, and a hundred years of chimneys. By day the sun is behind it; at
+    // night there is only what spills over from this room.
+    let dim = |t: Tint| if day { shade(t, 0.62) } else { [t[0] * 0.17, t[1] * 0.20, t[2] * 0.29] };
+    let brick = dim([0.46, 0.36, 0.31]);
+    let stone = dim([0.60, 0.57, 0.52]);
+    let paint = dim([0.62, 0.61, 0.56]);
+    let (w, h) = (0.62f32, 0.86f32);
+    let middle = |i: i32, j: i32| v2(WX + 2.35 * i as f32, 1.55 + 3.1 * j as f32);
+    let windows: Vec<Hole> = (-2..=2).flat_map(|i| (-2..=2).map(move |j| (i, j))).map(|(i, j)| { let c = middle(i, j); Hole { x: -c.x, w: 2.0 * w, sill: c.y - h, spring: c.y + h, rise: 0.0 } }).collect();
+    let bricks = |g: &mut Geo, f: &mut dyn FnMut(&mut Geo)| {
+        // Ashlar at a third of its size is near enough to brick from here.
+        g.uv_scale = 3.0;
+        f(g);
+        g.uv_scale = 1.0;
     };
-    let (x0, x1, y0, y1, z0, z1) = (WX - 6.0, WX + 6.0, -7.0f32, 9.0f32, HI.z + 0.10, HI.z + 6.0);
-    g.mat(Mat::Glow, wall);
-    g.quad(v3(x1, y0, z1), v3(x0, y0, z1), v3(x0, y1, z1), v3(x1, y1, z1));
-    g.mat(Mat::Glow, shade(wall, 0.86));
-    g.quad(v3(x0, y0, z1), v3(x0, y0, z0), v3(x0, y1, z0), v3(x0, y1, z1));
-    g.quad(v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0));
-    g.mat(Mat::Glow, shade(sky, 0.9));
+    g.mat(Mat::Ashlar, brick);
+    bricks(g, &mut |g| {
+        g.place(v3(0.0, 0.0, z1 + THICK * 0.5), Quat::from_rotation_y(PI), |g| g.front(-x1, -x0, y0, y1, THICK, &windows));
+        g.quad(v3(x0, y0, z1), v3(x0, y0, z0), v3(x0, y1, z0), v3(x0, y1, z1));
+        g.quad(v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0));
+        // The side this room is on, round the window.
+        g.quad(v3(x0, y0, z0), v3(x1, y0, z0), v3(x1, LO.y - 0.05, z0), v3(x0, LO.y - 0.05, z0));
+        g.quad(v3(x0, HI.y + 0.05, z0), v3(x1, HI.y + 0.05, z0), v3(x1, y1, z0), v3(x0, y1, z0));
+        for s in [-1.0f32, 1.0] {
+            let (a, b) = if s < 0.0 { (x0, LO.x + 0.2) } else { (HI.x - 0.2, x1) };
+            g.quad(v3(a, LO.y - 0.05, z0), v3(b, LO.y - 0.05, z0), v3(b, HI.y + 0.05, z0), v3(a, HI.y + 0.05, z0));
+        }
+    });
+    g.mat(Mat::Slate, dim([0.30, 0.30, 0.31]));
     g.quad(v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y0, z0), v3(x0, y0, z0));
-    g.mat(Mat::Glow, sky);
+    // What sky there is.
+    g.mat(Mat::Glow, if day { [0.105, 0.115, 0.125] } else { [0.0011, 0.0014, 0.0021] });
     g.quad(v3(x0, y1, z0), v3(x1, y1, z0), v3(x1, y1, z1), v3(x0, y1, z1));
-    g.quad(v3(x0, y0, z0), v3(x1, y0, z0), v3(x1, LO.y - 0.05, z0), v3(x0, LO.y - 0.05, z0));
-    g.quad(v3(x0, HI.y + 0.05, z0), v3(x1, HI.y + 0.05, z0), v3(x1, y1, z0), v3(x0, y1, z0));
-    for s in [-1.0f32, 1.0] {
-        let (a, b) = if s < 0.0 { (x0, LO.x + 0.2) } else { (HI.x - 0.2, x1) };
-        g.quad(v3(a, LO.y - 0.05, z0), v3(b, LO.y - 0.05, z0), v3(b, HI.y + 0.05, z0), v3(a, HI.y + 0.05, z0));
+    // A course of stone under each row of windows.
+    g.mat(Mat::Carved, shade(stone, 0.8));
+    for j in -2..=2 {
+        let y = 1.55 + 3.1 * j as f32 - h - 0.55;
+        g.bevel(v3(x0, y - 0.09, z1 - 0.07), v3(x1, y + 0.09, z1 + 0.05), 0.02);
     }
-    // Windows, storey above storey. The one opposite is this room.
-    let z = z1 - 0.02;
-    let pane = |g: &mut Geo, cx: f32, cy: f32, t: Tint, d: f32| {
-        let (w, h) = (0.62, 0.86);
-        g.mat(Mat::Glow, shade(wall, if day { 1.20 } else { 1.9 }));
-        g.quad(v3(cx + w + 0.10, cy - h - 0.12, z), v3(cx - w - 0.10, cy - h - 0.12, z), v3(cx - w - 0.10, cy + h + 0.12, z), v3(cx + w + 0.10, cy + h + 0.12, z));
-        g.mat(Mat::Glow, t);
-        g.quad(v3(cx + w, cy - h, z - d), v3(cx - w, cy - h, z - d), v3(cx - w, cy + h, z - d), v3(cx + w, cy + h, z - d));
-    };
     for i in -2i32..=2 {
         for j in -2i32..=2 {
-            let (cx, cy) = (WX + 2.35 * i as f32, 1.55 + 3.1 * j as f32);
+            let c = middle(i, j);
             let here = i == 0 && j == 0;
-            let on = here || (!day && [(-1, 1), (2, 0), (1, -1), (-2, -2)].contains(&(i, j)));
-            pane(g, cx, cy, if on { lit } else { unlit }, 0.01);
-            let bars = if day { shade(wall, 1.25) } else { [0.0042, 0.0045, 0.0060] };
-            g.mat(Mat::Glow, bars);
-            for (a, b) in [(v2(-0.62, -0.025), v2(0.62, 0.025)), (v2(-0.018, 0.0), v2(0.018, 0.86))] {
-                g.quad(v3(cx + b.x, cy + a.y, z - 0.10), v3(cx + a.x, cy + a.y, z - 0.10), v3(cx + a.x, cy + b.y, z - 0.10), v3(cx + b.x, cy + b.y, z - 0.10));
-            }
-            if on {
-                g.mat(Mat::Glow, shade(lit, 0.42));
+            g.at(c.extend(z1), |g| {
+                g.mat(Mat::Carved, stone);
+                g.bevel(v3(-w - 0.13, -h - 0.11, -0.11), v3(w + 0.13, -h + 0.005, 0.16), 0.02);
+                g.bevel(v3(-w - 0.16, h - 0.005, -0.035), v3(w + 0.16, h + 0.24, 0.10), 0.02);
+                // The sashes, two lights over one, set well back.
+                g.mat(SMOOTH, paint);
                 for s in [-1.0f32, 1.0] {
-                    g.quad(v3(cx + s * 0.50 + 0.13, cy - 0.86, z - 0.05), v3(cx + s * 0.50 - 0.13, cy - 0.86, z - 0.05), v3(cx + s * 0.50 - 0.10, cy + 0.86, z - 0.05), v3(cx + s * 0.50 + 0.10, cy + 0.86, z - 0.05));
+                    g.boxy(v3((s * w).min(s * (w - 0.055)), -h, 0.13), v3((s * w).max(s * (w - 0.055)), h, 0.20));
                 }
-            }
-            if here {
-                // A table, a chair drawn out, and something on the table.
-                g.mat(Mat::Glow, shade(lit, 0.30));
-                for (a, b) in [(v2(-0.34, -0.42), v2(0.10, -0.38)), (v2(-0.14, -0.86), v2(-0.10, -0.40)), (v2(0.20, -0.86), v2(0.22, -0.10)), (v2(0.20, -0.52), v2(0.42, -0.49)), (v2(-0.16, -0.39), v2(-0.05, -0.33))] {
-                    g.quad(v3(cx + b.x, cy + a.y, z - 0.03), v3(cx + a.x, cy + a.y, z - 0.03), v3(cx + a.x, cy + b.y, z - 0.03), v3(cx + b.x, cy + b.y, z - 0.03));
+                g.boxy(v3(-w, h - 0.06, 0.13), v3(w, h, 0.20));
+                g.boxy(v3(-w, -h, 0.13), v3(w, -h + 0.08, 0.20));
+                g.boxy(v3(-w, -0.028, 0.12), v3(w, 0.028, 0.19));
+                g.boxy(v3(-0.014, 0.0, 0.15), v3(0.014, h, 0.18));
+                if here {
+                    return;
                 }
+                let flat = |g: &mut Geo, a: Vec2, b: Vec2, z: f32, t: Tint| {
+                    g.mat(Mat::Glow, t);
+                    g.quad(v3(b.x, a.y, z), v3(a.x, a.y, z), v3(a.x, b.y, z), v3(b.x, b.y, z));
+                };
+                let blind = LIT.iter().find(|l| !day && (l.0, l.1) == (i, j)).map(|l| l.2);
+                if let Some(down) = blind {
+                    // Somebody else's lamp, further in, and a blind that takes the
+                    // light. (A tint is kept in steps of 1/255, so these are whole ones.)
+                    flat(g, v2(-w, -h), v2(w, h), 0.29, [6.0, 4.0, 2.0].map(|c| c / 255.0));
+                    flat(g, v2(-w, h - 2.0 * h * down), v2(w, h), 0.24, [10.0, 7.0, 3.0].map(|c| c / 255.0));
+                    flat(g, v2(-w, h - 2.0 * h * down - 0.03), v2(w, h - 2.0 * h * down), 0.238, [3.0, 2.0, 1.0].map(|c| c / 255.0));
+                    return;
+                }
+                // Nobody in: the glass has only the sky in it, more at the top.
+                let sky: Tint = if day { [0.036, 0.040, 0.045] } else { [0.0040; 3] };
+                flat(g, v2(-w, -h), v2(w, h), 0.26, sky);
+                let first = g.mesh.verts.len() - 4;
+                for v in &mut g.mesh.verts[first..first + 2] {
+                    for c in &mut v.color[..3] {
+                        *c /= 3;
+                    }
+                }
+                g.mat(Mat::Cloth, dim([0.46, 0.44, 0.40]));
+                let odd = (i * 7 + j * 3).rem_euclid(5);
+                if odd > 2 {
+                    g.boxy(v3(-w, h - 0.35 * odd as f32 + 0.25, 0.215), v3(w, h, 0.225));
+                } else {
+                    for s in [-1.0f32, 1.0] {
+                        let e = 0.16 + 0.05 * odd as f32;
+                        g.boxy(v3((s * w).min(s * (w - e)), -h, 0.215), v3((s * w).max(s * (w - e)), h, 0.225));
+                    }
+                }
+            });
+        }
+    }
+    // Rain, on its way down.
+    g.mat(Mat::Iron, dim([0.30, 0.31, 0.31]));
+    for i in [-1i32, 1] {
+        let x = WX + 2.35 * (i as f32 + if i < 0 { 0.64 } else { 0.42 });
+        g.bar(v3(x, y0, z1 - 0.10), v3(x, y1, z1 - 0.10), 0.055, 0.055, 10);
+        for j in -2..=2 {
+            let y = 3.1 * j as f32 + 0.35;
+            g.bar(v3(x, y, z1 - 0.10), v3(x, y + 0.12, z1 - 0.10), 0.075, 0.075, 10);
+            g.boxy(v3(x - 0.13, y + 0.03, z1 - 0.055), v3(x + 0.13, y + 0.09, z1 + 0.02));
+        }
+    }
+    // The lamp over the door in the yard.
+    let y = v3(WX - 1.36, YARD, z1);
+    g.bar(y + v3(0.0, 0.20, 0.02), y + v3(0.0, 0.20, -0.30), 0.014, 0.014, 6);
+    g.at(y + v3(0.0, 0.06, -0.30), |g| g.lathe(&[v2(0.16, 0.0), v2(0.05, 0.10), v2(0.02, 0.15), v2(0.0, 0.15), v2(0.0, 0.14), v2(0.045, 0.09), v2(0.155, -0.004)], 16));
+    if !day {
+        g.mat(Mat::Glow, [0.30, 0.17, 0.06]);
+        g.at(y + v3(0.0, 0.03, -0.30), |g| g.with(Affine3A::from_scale(Vec3::splat(0.032)), |g| figures::ball(g, 10)));
+    }
+    // The walls of the room over there.
+    let (a, b, top, back) = (THERE.x - 1.9, THERE.x + 1.9, 2.8, THERE.z + 3.1);
+    // By day it has no more light than a room has with its lamps out.
+    let dim = |t: Tint| shade(t, if day { 0.62 } else { 0.8 });
+    g.mat(Mat::Brocade, dim(PAPER));
+    g.quad(v3(b, 0.0, back), v3(a, 0.0, back), v3(a, top, back), v3(b, top, back));
+    g.quad(v3(a, 0.0, back), v3(a, 0.0, THERE.z), v3(a, top, THERE.z), v3(a, top, back));
+    g.quad(v3(b, 0.0, THERE.z), v3(b, 0.0, back), v3(b, top, back), v3(b, top, THERE.z));
+    g.mat(Mat::Panel, dim(shade(OAK, 0.82)));
+    g.quad(v3(a, 0.0, back), v3(b, 0.0, back), v3(b, 0.0, THERE.z), v3(a, 0.0, THERE.z));
+    g.mat(SMOOTH, dim([0.90, 0.88, 0.82]));
+    g.quad(v3(a, top, THERE.z), v3(b, top, THERE.z), v3(b, top, back), v3(a, top, back));
+    g.boxy(v3(a, 0.0, back - 0.02), v3(b, 0.95, back));
+}
+
+/// Height of the lamp in the yard.
+const YARD: f32 = -1.25;
+/// Where the lamp stands in the room across the well.
+const LAMP: Vec3 = Vec3::new(THERE.x - 0.44, 0.60, THERE.z + 2.62);
+
+/// The things in it: a table laid for one, and a bed turned down.
+fn there(g: &mut Geo, day: bool) {
+    let table = THERE + v3(0.16, 0.0, 0.62);
+    let first = g.mesh.verts.len();
+    g.at(table, |g| {
+        round_table(g, 0.36, 0.74);
+        tablecloth(g, 0.36, 0.74, 0.24, 9.0);
+        g.at(v3(0.02, 0.7455, 0.0), |g| { soup(g, true); });
+    });
+    // The chair, drawn out.
+    g.place(THERE + v3(-0.42, 0.0, 0.92), Quat::from_rotation_y(1.9), ascent::chair);
+    g.place(THERE + v3(0.55, 0.0, 2.02), Quat::from_rotation_y(-FRAC_PI_2), |g| { bed(g, 0.70, 1.02, true, QUILT); });
+    g.at(LAMP * v3(1.0, 0.0, 1.0), bedside);
+    g.at(LAMP + Vec3::Y * 0.035, |g| { table_lamp(g, [1.0, 0.84, 0.60]); });
+    // Curtains like these.
+    g.mat(Mat::Cloth, [0.50, 0.17, 0.14]);
+    for s in [-1.0f32, 1.0] {
+        let x = THERE.x + s * 0.56;
+        g.sheet(24, 1, |i, j| {
+            let u = i as f32 / 24.0;
+            let fold = (u * TAU * 4.0).sin();
+            (v3(x + (u - 0.5) * 0.34, 0.1 + 2.5 * j as f32, THERE.z + 0.08 + 0.03 * fold), v3(-0.5 * (u * TAU * 4.0).cos(), 0.0, -1.0).normalize(), v2(u, 2.4 * j as f32))
+        });
+    }
+    if day {
+        // The sun would come in over the roof and through the ceiling.
+        for v in &mut g.mesh.verts[first..] {
+            for c in &mut v.color[..3] {
+                *c = (*c as f32 * 0.45) as u8;
             }
         }
     }
@@ -238,6 +358,16 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     .solid = true;
     let out = b.ghost("across the well", Support::Shell, |g| across(g, day));
     (out.shadowless, out.solid) = (true, true);
+    b.ghost("the room across the well", Support::Shell, |g| there(g, day)).shadowless = true;
+    // The light in the well is its own, and none of it gets in here.
+    let zone = |fill: Vec3| Zone { name: "the well", center: v3(WX, 1.0, FACE - 1.0), half: v3(7.0, 9.0, 1.6), yaw: 0.0, sky: 0.0, echo: 0.6, fill, soft: 0.8, hush: 0.0 };
+    if day {
+        b.a.zones.push(zone(v3(0.30, 0.33, 0.37)));
+    } else {
+        b.a.zones.push(zone(v3(0.012, 0.014, 0.020)));
+        b.a.lights.push(Light { pos: LAMP + v3(0.0, 0.285, 0.0), color: v3(1.0, 0.66, 0.34) * 0.55, radius: 3.6, shadow: false, flicker: 0.0 });
+        b.a.lights.push(Light { pos: v3(WX - 1.36, YARD, FACE - 0.34), color: v3(1.0, 0.60, 0.26) * 1.3, radius: 3.2, shadow: false, flicker: 0.02 });
+    }
     b.solid("wainscot and paper", Support::Fixed, |g| {
         let (hx, hz, h) = ((HI.x - LO.x) * 0.5, (HI.z - LO.z) * 0.5, HI.y);
         let door = Hole { x: -MID, w: 1.22, sill: 0.0, spring: DH + 0.13, rise: 0.0 };

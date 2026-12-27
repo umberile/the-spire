@@ -681,7 +681,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         g.bevel(v3((s * 0.31).min(s * 0.37), -0.05, -0.022), v3((s * 0.31).max(s * 0.37), 0.05, 0.022), 0.006);
     }
     part(w, "shutter", 0, Iso::new(base + v3(0.0, 1.35, -0.74), Quat::IDENTITY), g.mesh, Motion::Slide(v3(0.0, -0.70, 0.0)), Drive::Flag("shutter"), 0.9, Noise::Iron);
-    w.tuned.push(Tuned { id: "shutter", area: 0, pos: base + v3(0.0, 1.35, -0.74), note: 311.0, flag: "shutter", toggles: true, when: "", deaf: "", within: 7.0 });
+    w.tuned.push(Tuned { id: "shutter", area: 0, pos: base + v3(0.0, 1.35, -0.74), note: 311.0, flag: "shutter", toggles: true, when: "", deaf: "", within: 7.0, faint: "Over by the great lamp a piece of iron answers, faintly. It would have to hear you from nearer than this.", astride: None });
     b.interact(Interact::new("shutter", "Look at the shutter", Verb::Listen(&["An iron plate in front of the lens, and no handle on it. When you tap it, it gives back a clear small note, and shivers."]), base + v3(0.0, 1.35, -0.77), 0.30, 2.4));
     let note = facing(base + v3(-0.248, 0.47, -0.21), v3(-1.0, 0.0, 0.0));
     b.solid("lamp note", Support::Fixed, |g| g.place(note.p, note.q, |g| {
@@ -1078,7 +1078,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
         let q = Quat::from_rotation_z(-a);
         b.a.signs.push(Sign { text: n, pose: Iso::new(face + q * v3(0.0, r * 0.775, 0.0415), q), w: 0.80, h: 0.40, size: 0.34, ink: [0.10, 0.08, 0.07], ..Default::default() });
     }
-    b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["The clock says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
+    b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["All of it, from up here, and the clock at the far end. It says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
     // Reading by the far window of the gallery.
     let settle = v3(-8.3, GY, -LONG + 0.34);
     b.solid("gallery settle", Support::Rests, |g| g.at(settle, |g| props::settle(g, 1.9)));
@@ -1203,7 +1203,7 @@ pub fn build() -> World {
         art: Art::Vox,
         text: "primer-vox",
         thoughts: &[
-            "It is quiet the way a room is when somebody has only just stopped talking.",
+            "It is quiet the way a room goes quiet when you come into it.",
             "You hum, to hear how big it is. It tells you, a little late.",
             "There are other voices under yours. They have been going round a long time and have worn smooth.",
             "They have left room for one more note. You find it.",
