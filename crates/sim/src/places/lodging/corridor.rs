@@ -371,7 +371,8 @@ pub fn build() -> World {
             let at = along(k, x, 1.78);
             g.place(at.p, at.q, |g| lit.push(at.point(wall_lamp(g))));
         }
-    });
+    })
+    .shadowless = true;
     for (n, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("seventh-{n}"), area: 0, pos: p, body: None, fuel: Fuel::Lamp, lit: true, shadow: n % 3 == 1, mesh: None });
     }

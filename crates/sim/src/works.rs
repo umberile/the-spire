@@ -319,7 +319,7 @@ impl Sim {
                 let (mid, home) = ((lo + hi) * 0.5, m.x == 0.0);
                 for i in 0..self.wicks.len() {
                     let d = &w.wicks[i];
-                    if d.area != p.area || d.fuel != Fuel::Lamp || d.body.is_some() || d.part.is_some() {
+                    if d.area != p.area || !matches!(d.fuel, Fuel::Lamp | Fuel::Shaded) || d.body.is_some() || d.part.is_some() {
                         continue;
                     }
                     if home {
@@ -592,7 +592,7 @@ impl Sim {
             let f = self.world.wicks[i].fuel;
             let (a, at) = self.wick_pos(i);
             let along = (at - from).dot(d);
-            if self.wicks[i].lit && a == path.area && matches!(f, Fuel::Candle | Fuel::Taper | Fuel::Lamp) && along > 0.0 && along < end + 0.3 && (from + d * along).distance(at) < 0.35 {
+            if self.wicks[i].lit && a == path.area && matches!(f, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded) && along > 0.0 && along < end + 0.3 && (from + d * along).distance(at) < 0.35 {
                 self.wicks[i].lit = false;
                 self.wicks[i].heat = 0.0;
                 self.events.push(Event::Snuffed { area: a, pos: at });

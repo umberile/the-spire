@@ -371,7 +371,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
         let at = Iso::new(v3(HI.x - 0.27, 0.0, z), bed_q);
         b.solid("bedside table", Support::Rests, |g| g.place(at.p, at.q, bedside));
         let top = Iso::new(at.point(v3(if i == 0 { 0.03 } else { -0.03 }, 0.635, -0.02)), at.q);
-        b.solid("bedside lamp", Support::Rests, |g| g.place(top.p, top.q, |g| lit.push(top.point(table_lamp(g, [1.0, 0.84, 0.60])))));
+        b.solid("bedside lamp", Support::Rests, |g| g.place(top.p, top.q, |g| lit.push(top.point(table_lamp(g, [1.0, 0.84, 0.60]))))).shadowless = true;
     }
     b.solid("glass of water", Support::Rests, |g| g.at(v3(HI.x - 0.36, 0.635, BED.z - 1.36), |g| glass(g, false)));
     b.solid("slippers", Support::Rests, |g| g.place(v3(2.62, 0.004, BED.z - half - 0.06), Quat::from_rotation_y(PI), slippers));
@@ -451,7 +451,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
     // ---- Light ----
     let table = top + v3(0.0, 0.0, 0.0);
     for (i, p) in lit.into_iter().enumerate() {
-        w.wicks.push(WickDef { part: None, id: format!("{}-lamp-{i}", b.a.name), area, pos: p, body: None, fuel: Fuel::Lamp, lit: !day, shadow: i == 0, mesh: None });
+        w.wicks.push(WickDef { part: None, id: format!("{}-lamp-{i}", b.a.name), area, pos: p, body: None, fuel: Fuel::Shaded, lit: !day, shadow: i == 0, mesh: None });
     }
     if day {
         // The day comes in at the window whether or not the sun does.

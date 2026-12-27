@@ -6,7 +6,7 @@
 //! towards the answer. Nothing is spent while nothing changes.
 
 use crate::gpu::Gpu;
-use crate::scene::DynLight;
+use crate::scene::{breadth, DynLight};
 use glam::{Quat, Vec3, Vec4};
 use spire_sim::geo::Mat;
 use spire_sim::level::Env;
@@ -415,7 +415,7 @@ fn work(fields: &[Option<Field>], w: &World, desk: &(Mutex<Desk>, Condvar), send
                         if *see {
                             let d = l.p - s.p;
                             let q = d.length_squared();
-                            let fall = (1.0 - (q / (l.r * l.r)).powi(2)).max(0.0).powi(2) / (q + 0.10);
+                            let fall = (1.0 - (q / (l.r * l.r)).powi(2)).max(0.0).powi(2) / (q + 0.10 + breadth(l.c));
                             *o += s.al * l.c * (fall * d.normalize().dot(s.n).max(0.0));
                         }
                     }

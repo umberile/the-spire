@@ -154,7 +154,7 @@ fn baize() -> Mesh {
 pub fn build() -> World {
     let mut w = World { name: "service", ..Default::default() };
     let mut b = AreaBuilder::new("service", "The Service Stair");
-    b.a.env = Env { ambient_up: v3(0.070, 0.066, 0.056), ambient_down: v3(0.046, 0.043, 0.037), exposure: 1.75, echo: 0.22, motes: 0.35, ..Default::default() };
+    b.a.env = Env { ambient_up: v3(0.070, 0.066, 0.056), ambient_down: v3(0.046, 0.043, 0.037), exposure: 2.1, echo: 0.22, motes: 0.35, ..Default::default() };
     b.a.probes = Some((v3(-2.0, LOW + 0.3, 0.4), v3(2.6, 2.4, LHI.z - 0.3), 1.3));
 
     let (mx, lz) = ((LLO.x + LHI.x) * 0.5, (LLO.z + LHI.z) * 0.5);
@@ -375,7 +375,7 @@ pub fn build() -> World {
         g.mat(Mat::Gilt, shade(props::BRASS, 0.7));
         let p = [v3(0.03, -0.05, 0.012), v3(0.05, -0.16, 0.018), v3(0.12, -0.22, 0.018), v3(0.20, -0.20, 0.018)];
         g.sweep(&ngon(7, 0.008, 0.0), &p, Vec3::Z, false, true);
-    }));
+    })).shadowless = true;
     w.wicks.push(WickDef { part: None, id: "lamp-eleven".into(), area: 0, pos: flame, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
     b.interact(Interact::new("lamp-eleven", "Look at the lamp", Verb::Listen(&["The eleventh lamp from upstairs, on a nail. The pipe has been cut a hand's breadth below the plate, and joined to nothing. It is burning."]), nail.point(v3(0.0, 0.05, 0.12)), 0.30, 2.8));
     // The bed in the wall.
@@ -437,8 +437,14 @@ pub fn build() -> World {
 
     let lamp = Iso::yaw(v3(1.45, 1.90, ULO.z), 0.0);
     let mut over = Vec3::ZERO;
-    b.solid("service lamp", Support::Fixed, |g| g.place(lamp.p, lamp.q, |g| over = lamp.point(wall_lamp(g))));
+    b.solid("service lamp", Support::Fixed, |g| g.place(lamp.p, lamp.q, |g| over = lamp.point(wall_lamp(g)))).shadowless = true;
     w.wicks.push(WickDef { part: None, id: "service-lamp".into(), area: 0, pos: over, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
+
+    // Half way down, over people's heads, so that nobody has to feel for the next step.
+    let half_way = Iso::yaw(v3(HALF, -RISE * 9.0 + 1.97, TOP + 8.0 * GOING), -FRAC_PI_2);
+    let mut flame = Vec3::ZERO;
+    b.solid("stair lamp", Support::Fixed, |g| g.place(half_way.p, half_way.q, |g| g.with(Affine3A::from_scale(Vec3::splat(0.72)), |g| flame = half_way.point(wall_lamp(g) * 0.72)))).shadowless = true;
+    w.wicks.push(WickDef { part: None, id: "stair-lamp".into(), area: 0, pos: flame, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
 
     b.opening("behind the paper", &[v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, 4.4)]);
     b.opening("down the service stair", &[v3(0.0, 0.0, 4.4), v3(0.0, LOW, FOOT + 0.6), v3(-0.1, LOW, LHI.z - 0.9)]);

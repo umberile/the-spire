@@ -476,7 +476,13 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let di = sqrt(q);
         let ld = d / di;
         // A flame is not a point: held against a wall it does not burn it white.
-        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0));
+        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
+        // What the shade keeps in has no edge to it.
+        if (l.gate.w > 0.5) { att *= 0.45 + 0.55 * smoothstep(0.15, 0.85, abs(ld.y)); }
+        // Wax and silk let through what burns just behind them.
+        if (m == WAX && l.gate.x < 0.0 && q < 0.075) {
+            direct += s.base * l.col.rgb * (0.35 * smoothstep(0.075, 0.01, q) * smoothstep(0.15, -0.35, dot(ld, geo_n)));
+        }
         if (l.gate.x >= 0.0) {
             let ga = V.gates[u32(l.gate.x)];
             if (l.gate.y > 0.5) {

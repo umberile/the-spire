@@ -613,6 +613,8 @@ pub enum Fuel {
     Campfire,
     /// A lamp on a stand, behind glass. Fingers can put it out.
     Lamp,
+    /// The same under a silk shade, which sends it up and down more than out.
+    Shaded,
     /// Tarred cord: burns along its length and is gone.
     Cord,
 }
@@ -622,11 +624,12 @@ impl Fuel {
     pub fn light(self) -> (Vec3, f32, f32) {
         match self {
             Fuel::Candle => (Vec3::new(1.0, 0.56, 0.22) * 1.5, 7.0, 0.055),
-            Fuel::Taper => (Vec3::new(1.0, 0.56, 0.22) * 0.45, 7.0, 0.050),
+            Fuel::Taper => (Vec3::new(1.0, 0.56, 0.22) * 0.26, 7.0, 0.050),
             Fuel::Torch => (Vec3::new(1.0, 0.50, 0.17) * 5.0, 13.0, 0.26),
             Fuel::Brazier => (Vec3::new(1.0, 0.48, 0.16) * 9.0, 17.0, 0.55),
             Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
             Fuel::Lamp => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.11),
+            Fuel::Shaded => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.08),
             Fuel::Cord => (Vec3::new(1.0, 0.46, 0.15) * 1.6, 6.0, 0.16),
         }
     }
@@ -635,7 +638,7 @@ impl Fuel {
         match self {
             Fuel::Candle | Fuel::Taper => 0.16,
             Fuel::Torch => 0.35,
-            Fuel::Lamp => 0.14,
+            Fuel::Lamp | Fuel::Shaded => 0.14,
             Fuel::Cord => 0.48,
             Fuel::Brazier | Fuel::Campfire => 0.7,
         }

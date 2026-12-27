@@ -603,8 +603,8 @@ pub fn build() -> World {
     }));
     let mut desk_lamp = Vec3::ZERO;
     let lamp_at = Iso::new(desk.point(v3(-1.75, 1.085, 0.10)), desk.q);
-    b.solid("desk lamp", Support::Rests, |g| g.place(lamp_at.p, lamp_at.q, |g| desk_lamp = lamp_at.point(table_lamp(g, [0.62, 0.86, 0.60]))));
-    w.wicks.push(WickDef { part: None, id: "desk-lamp".into(), area: 0, pos: desk_lamp, body: None, fuel: Fuel::Lamp, lit: true, shadow: true, mesh: None });
+    b.solid("desk lamp", Support::Rests, |g| g.place(lamp_at.p, lamp_at.q, |g| desk_lamp = lamp_at.point(table_lamp(g, [0.62, 0.86, 0.60])))).shadowless = true;
+    w.wicks.push(WickDef { part: None, id: "desk-lamp".into(), area: 0, pos: desk_lamp, body: None, fuel: Fuel::Shaded, lit: true, shadow: true, mesh: None });
     b.interact(Interact::new("guest-ledger", "Read the register", Verb::Read("guest-ledger"), desk.point(v3(-0.35, 1.13, 0.14)), 0.34, 2.6));
     let bell = desk.point(v3(0.62, 1.15, 0.22));
     w.meshes.push(Mesh::default());
@@ -953,7 +953,7 @@ pub fn build() -> World {
         let at = side(k, 0.0);
         let at = Iso::new(at.point(v3(x, 1.95, 0.004)), at.q);
         g.place(at.p, at.q, |g| lit.push(at.point(wall_lamp(g))));
-    });
+    }).shadowless = true;
     for (n, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("reception-{n}"), area: 0, pos: p, body: None, fuel: Fuel::Lamp, lit: true, shadow: matches!(n, 1 | 4 | 7), mesh: None });
     }

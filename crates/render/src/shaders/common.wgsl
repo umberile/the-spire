@@ -38,6 +38,8 @@ struct View {
     heaven: vec4f,     // how bright the stars are; height of a sea of cloud, and 1 if there is one
 }
 struct Pane { o: vec4f, r: vec4f, u: vec4f }
+// gate: which doorway it comes through, or below nothing; 1 if from this side; how broad it is, squared;
+// 1 under a silk shade.
 struct Light { pos: vec4f, col: vec4f, gate: vec4f }
 
 @group(0) @binding(0) var<uniform> V: View;

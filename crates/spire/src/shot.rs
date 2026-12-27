@@ -348,6 +348,16 @@ mod tests {
             (8, [0.0, 30.0, -12.0], TWO), (9, [0.0, 230.0, -12.0], TWO), (10, [0.0, 328.0, -12.0], TWO), (10, [0.0, 341.64, -8.0], TWO),
         ]);
     }
+    #[test]
+    fn the_lodging_draws_cleanly() {
+        const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
+        look_over("approach", 2, (640, 360), &[
+            (11, [1.2, 1.64, 1.5], TWO), (12, [1.2, 1.64, 1.5], TWO),
+            (13, [4.0, 1.64, 0.2], &[(-90.0, 0.0), (90.0, 0.0)]), (14, [0.0, 1.64, 4.6], &[(180.0, -10.0)]), (14, [0.0, -1.56, 10.5], &[(-65.0, 0.0)]),
+            (15, [-8.0, 1.64, -8.0], &[(-135.0, 20.0), (-135.0, -40.0)]), (15, [6.5, 33.4, 6.5], &[(35.0, -50.0)]), (15, [-11.0, 14.0, -9.8], TWO),
+            (16, [0.4, 1.64, 7.6], TWO), (17, [0.0, 1.64, 3.0], &[(180.0, -10.0)]),
+        ]);
+    }
     /// Shadows are kept from one picture to the next. After walking, turning and
     /// moving things about they must be what they would be drawn from nothing.
     fn keeps_up(area: usize, eyes: f32, from: Vec3, to: Vec3, at: Vec3, crates: impl Fn(&spire_sim::sim::Sim, f32, usize) -> Vec3) {

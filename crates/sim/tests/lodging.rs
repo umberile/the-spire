@@ -111,3 +111,18 @@ fn saved_on_a_wall() {
     let r = lodging::by_the_stair(&mut b).and_then(|_| lodging::to_the_gate(&mut b));
     ok(&b, r);
 }
+
+/// A game saved by the version before the Lodging was built, on the landing
+/// with everything done, goes on from there.
+#[test]
+fn a_game_saved_before_the_lodging_was_built_goes_on() {
+    let w = start().sim.world.clone();
+    let old = serde_json::from_str(include_str!("saves/first-landing.json")).unwrap();
+    let mut b = Bot::new(Sim::load(w, &old).unwrap());
+    // The card on the door has been read already, so by now the room is ready.
+    b.wait(1.0);
+    assert!(b.flag("room-ready"));
+    let r = lodging::play(&mut b);
+    ok(&b, r);
+    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the gate did not finish it");
+}

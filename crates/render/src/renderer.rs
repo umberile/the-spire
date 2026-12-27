@@ -8,7 +8,7 @@
 
 use crate::gpu::*;
 use crate::probes::Probes;
-use crate::scene::{Frame, Fx, Thing};
+use crate::scene::{breadth, Frame, Fx, Thing};
 use crate::text::{Atlas, Face, Fonts};
 use crate::textures;
 use crate::ui::{Ui, UiVert};
@@ -1546,7 +1546,7 @@ impl Renderer {
             };
             for (i, l) in f.lights.iter().enumerate() {
                 if l.area == v.area {
-                    push(LightU { pos: l.pos.extend(l.radius), col: l.color.extend(cube_of(i)), gate: Vec4::new(-1.0, 0.0, 0.0, 0.0) });
+                    push(LightU { pos: l.pos.extend(l.radius), col: l.color.extend(cube_of(i)), gate: Vec4::new(-1.0, 0.0, breadth(l.color), l.shade as u8 as f32) });
                 }
             }
             // Light that comes in from the places beyond.
@@ -1578,7 +1578,7 @@ impl Renderer {
                 for (i, l) in f.lights.iter().enumerate() {
                     if l.area == p.to_area && o.portals[p.to_portal].pose.p.distance(l.pos) < l.radius + p.w {
                         let _ = i;
-                        push(LightU { pos: back.point(l.pos).extend(l.radius), col: l.color.extend(-1.0), gate: Vec4::new(ng as f32, 0.0, 0.0, 0.0) });
+                        push(LightU { pos: back.point(l.pos).extend(l.radius), col: l.color.extend(-1.0), gate: Vec4::new(ng as f32, 0.0, breadth(l.color), l.shade as u8 as f32) });
                     }
                 }
                 let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };

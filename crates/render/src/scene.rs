@@ -23,6 +23,15 @@ pub struct DynLight {
     pub steady: Vec3,
     pub radius: f32,
     pub shadow: bool,
+    /// Under a silk shade: more of it goes up and down than out.
+    pub shade: bool,
+}
+
+/// How far from a point a light is, squared. A bright one is a big one: a
+/// flame in a shade or a glass, or a fire, and it does not burn the wall white.
+pub fn breadth(color: Vec3) -> f32 {
+    let i = color.max_element();
+    0.75 * (1.0 - (-(i * i + 1.2) / 6.0).exp())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +101,7 @@ impl<'a> Frame<'a> {
         for (area, a) in world.areas.iter().enumerate() {
             for (i, l) in a.lights.iter().enumerate() {
                 let k = 1.0 + (wobble(time, i as f32) - 1.0) * l.flicker;
-                f.lights.push(DynLight { area, pos: l.pos, color: l.color * k, steady: l.color, radius: l.radius, shadow: l.shadow });
+                f.lights.push(DynLight { area, pos: l.pos, color: l.color * k, steady: l.color, radius: l.radius, shadow: l.shadow, shade: false });
             }
         }
         f.exposure = exposure_at(world, cam.area, cam.pose.p);
@@ -263,7 +272,7 @@ impl<'a> Frame<'a> {
                     }
                     if n > 0.0 {
                         let c = Vec3::new(1.0, 0.46, 0.15) * (3.0 + n * 0.45);
-                        f.lights.push(DynLight { area: p.area, pos: heart / n + iso.dir(Vec3::Z) * 0.45, color: c * wobble(time, 3.1), steady: Vec3::ZERO, radius: 15.0, shadow: false });
+                        f.lights.push(DynLight { area: p.area, pos: heart / n + iso.dir(Vec3::Z) * 0.45, color: c * wobble(time, 3.1), steady: Vec3::ZERO, radius: 15.0, shadow: false, shade: false });
                     }
                 }
             }
@@ -288,8 +297,8 @@ impl<'a> Frame<'a> {
             let seed = (i as f32 * 0.618).fract() * 10.0;
             let grow = (w.age * 1.6).min(1.0) * if d.fuel == Fuel::Cord { 1.0 - (w.age / d.fuel.life() - 0.7).max(0.0) * 2.0 } else { 1.0 };
             let k = wobble(time, seed) * grow;
-            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * if d.fuel == Fuel::Brazier { 0.95 } else { 0.55 }, color: color * k, steady: color, radius, shadow: d.shadow });
-            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp) { 0.0 } else { 1.0 };
+            f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * if d.fuel == Fuel::Brazier { 0.95 } else { 0.55 }, color: color * k, steady: color, radius, shadow: d.shadow, shade: d.fuel == Fuel::Shaded });
+            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded) { 0.0 } else { 1.0 };
             // A big halo would be cut in a line by the floor it stands on.
             let floor = (d.fuel == Fuel::Brazier).then(|| world.areas[area].bvh.ray_if(pos, Vec3::NEG_Y, 4.0, true, |t, r| t.n.y > 0.9 && r > 0.5)).flatten().map(|h| pos.y - h.0);
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));
@@ -305,7 +314,7 @@ impl<'a> Frame<'a> {
                         let r = s.size * (0.30 + 1.0 * life);
                         let at = s.pos + Vec3::new(turn.sin() * r * 0.6, s.size * 4.2 * life, (turn * 1.3).cos() * r * 0.5);
                         let k = (life * 6.0).min(1.0) * (1.0 - life).powi(2);
-                        f.fx.push((area, at, Fx::Glow { size: s.size * (0.55 + 1.5 * life), color: Vec3::new(1.0, 0.80, 0.58) * 0.52 * k, floor: None }));
+                        f.fx.push((area, at, Fx::Glow { size: s.size * (0.55 + 1.5 * life), color: Vec3::new(1.0, 0.70, 0.42) * 0.50 * k, floor: None }));
                     }
                 }
             }
@@ -314,7 +323,7 @@ impl<'a> Frame<'a> {
                     let k = 0.85 + 0.15 * (time * 0.9).sin() * (time * 0.37).cos();
                     f.fx.push((area, b.pos, Fx::Glow { size: b.size, color: b.color * k, floor: None }));
                     if b.reach > 0.0 {
-                        f.lights.push(DynLight { area, pos: b.pos, color: b.color * k * 8.0, steady: b.color * 8.0, radius: b.reach, shadow: false });
+                        f.lights.push(DynLight { area, pos: b.pos, color: b.color * k * 8.0, steady: b.color * 8.0, radius: b.reach, shadow: false, shade: false });
                     }
                 }
             }
@@ -322,13 +331,13 @@ impl<'a> Frame<'a> {
         for b in &sim.beams {
             f.fx.push((b.area, b.a, Fx::Beam { to: b.b, width: 0.16, color: Vec3::new(1.0, 0.80, 0.48) * 0.55 }));
             f.fx.push((b.area, b.b, Fx::Glow { size: 0.55, color: Vec3::new(1.0, 0.76, 0.42) * 0.30, floor: None }));
-            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 1.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false });
+            f.lights.push(DynLight { area: b.area, pos: b.b - (b.b - b.a).normalize_or(Vec3::Y) * 0.25, color: Vec3::new(1.0, 0.78, 0.46) * 1.6, steady: Vec3::new(1.0, 0.78, 0.46) * 1.6, radius: 7.0, shadow: false, shade: false });
         }
         if let Some(l) = &sim.wisp {
             // Between ticks it goes on the way it was going.
             let pos = l.pos - l.vel * (1.0 - t) / 60.0;
             let c = Vec3::new(1.0, 0.80, 0.52) * (l.age * 2.0).min(1.0);
-            f.lights.push(DynLight { area: l.area, pos, color: c * 3.0 * wobble(time * 0.5, 1.7), steady: c * 1.4, radius: 12.0, shadow: true });
+            f.lights.push(DynLight { area: l.area, pos, color: c * 3.0 * wobble(time * 0.5, 1.7), steady: c * 1.4, radius: 12.0, shadow: true, shade: false });
             f.fx.push((l.area, pos, Fx::Ember { size: 0.045 }));
             f.fx.push((l.area, pos, Fx::Glow { size: 0.36, color: c * 0.16, floor: None }));
         }
@@ -399,7 +408,7 @@ impl<'a> Frame<'a> {
             f.fx.push((area, b, Fx::Glow { size: 1.5, color: c * 0.35 * k, floor: None }));
         }
         for e in &sim.embers {
-            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false });
+            f.lights.push(DynLight { area: e.area, pos: e.pos, color: Vec3::new(1.0, 0.5, 0.18) * 2.2, steady: Vec3::ZERO, radius: 8.0, shadow: false, shade: false });
             f.fx.push((e.area, e.pos, Fx::Ember { size: 0.05 }));
             f.fx.push((e.area, e.pos, Fx::Glow { size: 0.45, color: Vec3::new(1.0, 0.42, 0.12) * 0.12, floor: None }));
         }

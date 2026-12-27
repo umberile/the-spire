@@ -379,7 +379,7 @@ impl Sim {
                 continue;
             }
             if self.wicks[i].lit {
-                if w.wicks[i].fuel == Fuel::Lamp && self.held.is_none() {
+                if matches!(w.wicks[i].fuel, Fuel::Lamp | Fuel::Shaded) && self.held.is_none() {
                     offer(Focus::Snuff(i), at, 0.18, 2.3);
                 }
                 continue;

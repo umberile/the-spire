@@ -251,13 +251,14 @@ pub fn build() -> World {
 
     // Lamps, one to a side. Nobody has said which way a flame should point.
     let mut lit = vec![];
+    b.solid("chapel door frame", Support::Fixed, |g| g.place(v3(0.0, 0.0, T), Quat::IDENTITY, |g| casing(g, DARK)));
     b.solid("chapel lamps", Support::Fixed, |g| {
-        g.place(v3(0.0, 0.0, T), Quat::IDENTITY, |g| casing(g, DARK));
         for x in [-2.6f32, 3.4] {
             let at = Iso::yaw(v3(x, 1.95, T), 0.0);
             g.place(at.p, at.q, |g| lit.push(at.point(wall_lamp(g))));
         }
-    });
+    })
+    .shadowless = true;
     for (n, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("chapel-{n}"), area: 0, pos: p, body: None, fuel: Fuel::Lamp, lit: true, shadow: n == 0, mesh: None });
     }

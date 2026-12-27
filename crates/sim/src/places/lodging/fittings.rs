@@ -166,7 +166,7 @@ pub fn table_lamp(g: &mut Geo, silk: Tint) -> Vec3 {
     }
     g.mat(Mat::Wax, silk);
     g.lathe(&[v2(0.168, 0.235), v2(0.150, 0.31), v2(0.105, 0.40), v2(0.082, 0.455), v2(0.080, 0.455), v2(0.103, 0.40), v2(0.148, 0.31), v2(0.166, 0.235)], 28);
-    v3(0.0, 0.33, 0.0)
+    v3(0.0, 0.25, 0.0)
 }
 
 /// Something stuffed: `half` across, and square in plan as pillows are.
