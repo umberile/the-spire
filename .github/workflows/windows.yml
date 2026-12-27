@@ -56,10 +56,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
   tests:
-    name: Tests
+    name: Tests (${{ matrix.what }})
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # Two machines side by side: the ones that draw pictures are most of the time on their own.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: the game and its pictures
+            crates: -p spire
+          - what: places, sound and signs
+            crates: --workspace --exclude spire
     env:
+      # Thirty test programs, each put through the optimiser that looks at the whole program at
+      # once, took nineteen minutes to build. The game that is handed over still has it: see above.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       # With these the graphics library asks DirectX to check how it is used, and a test
       # fails if DirectX complains, or if its checker or the driver below is not there.
       CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
@@ -74,15 +87,16 @@ jobs:
         shell: powershell
         run: Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0'
       - name: Build
-        run: cargo test --release --locked --workspace --no-run
+        run: cargo test --release --locked ${{ matrix.crates }} --no-run
       # The software driver that comes with this Windows writes outside its own memory when it
       # draws triangles, and once crashed the tests (DEVELOPMENT.md, "Known problems"). This is
       # Microsoft's newer one. It is only used here: the job above plays on the driver Windows has.
       - name: Newer software driver
+        if: matrix.crates == '-p spire'
         run: |
           curl -sSfL --retry 4 -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
           echo "$DRIVER_SHA256 *driver.zip" | sha256sum -c
           python -m zipfile -e driver.zip driver
           for d in target/release/build/spire/*/out; do cp driver/build/native/bin/x64/d3d10warp.dll "$d/"; done
       - name: Tests
-        run: cargo test --release --locked --workspace
+        run: cargo test --release --locked ${{ matrix.crates }}
