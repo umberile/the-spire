@@ -253,7 +253,8 @@ pub fn to_the_hall(b: &mut Bot) -> Result<(), String> {
 
 /// The Charter, and what comes of reading the back of it.
 pub fn vault(b: &mut Bot) -> Result<(), String> {
-    b.wait(6.0);
+    // Long enough to have a look round, and for whoever is in here to come over.
+    linger(b, 6.0)?;
     go(b, &[v3(4.0, 0.0, -2.6), v3(4.0, 0.0, -10.4), v3(0.4, 0.0, -12.2), v3(0.4, 0.0, -14.8)])?;
     b.use_thing("jars")?;
     b.use_thing("charter")?;

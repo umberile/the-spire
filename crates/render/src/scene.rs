@@ -490,8 +490,12 @@ impl<'a> Frame<'a> {
                     mark(a, p, Vec3::new(1.0, 0.42, 0.10) * (0.7 + 0.3 * w.heat));
                 }
             }
-            for (i, b) in sim.bodies.iter().enumerate() {
+            for (i, b) in sim.bodies.iter().enumerate().filter(|b| sim.penned(b.0).is_none()) {
                 mark(b.area, mix(i).p, blue);
+            }
+            // Bells that have still to be rung.
+            for n in world.nodes.iter().filter(|n| !n.ring.is_empty() && !sim.flags.contains(n.ring) && (n.when.is_empty() || sim.flags.contains(n.when))) {
+                mark(n.area, n.pose.point(Vec3::NEG_Y * 0.6), blue);
             }
             for (k, p) in world.parts.iter().enumerate() {
                 match p.by {
@@ -501,7 +505,7 @@ impl<'a> Frame<'a> {
                 }
             }
             let green = Vec3::new(0.40, 1.0, 0.62);
-            for q in &world.tuned {
+            for q in world.tuned.iter().filter(|q| sim.listens(q)) {
                 mark(q.area, q.pos, green);
             }
             for q in &world.echoes {

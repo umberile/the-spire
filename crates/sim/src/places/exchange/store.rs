@@ -236,6 +236,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     });
     w.meshes.push(g.mesh);
     w.wicks.push(WickDef { part: None, id: "weight-cord".into(), area, pos: BOX, body: None, fuel: Fuel::Cord, lit: false, shadow: false, mesh: Some((w.meshes.len() - 1, Iso::new(BOX, Quat::IDENTITY))) });
+    w.damp.push(Damp { part: "weight-cord", dry: "tin-open", text: "The lid of the tin gets warm, and smells of hot dust. Whatever is inside goes on not being on fire." });
     // A tin box round the cord, with a lid that listens.
     b.solid("tin box", Support::Fixed, |g| g.at(BOX, |g| {
         g.mat(Mat::Iron, [0.42, 0.45, 0.44]);
@@ -249,13 +250,20 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     g.mat(Mat::Gilt, BRASS);
     g.place(v3(0.018, -0.25, 0.0), Quat::from_rotation_z(-FRAC_PI_2), |g| g.lathe(&[v2(0.10, 0.0), v2(0.11, 0.012), v2(0.085, 0.020), v2(0.05, 0.006), v2(0.0, 0.004)], 22));
     part(w, "tin-lid", area, Iso::new(BOX + v3(0.121, 0.255, 0.0), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.9 }, Drive::Flag("tin-open"), 1.4, Noise::Iron);
-    w.tuned.push(Tuned { id: "tin", area, pos: BOX, note: 392.0, flag: "tin-open", toggles: true, when: "", deaf: "cage-up", within: 7.0 });
+    w.tuned.push(Tuned { id: "tin", area, pos: BOX, note: 392.0, flag: "tin-open", toggles: true, when: "", deaf: "", within: 7.0, faint: "Somewhere in the store something made of tin answers, faintly." });
     w.rules.push(Rule { flag: "weight-lit", when: vec![When::Lit("weight-cord")], text: "", keeps: true });
     w.rules.push(Rule { flag: "cage-up", when: vec![When::Since("weight-lit", 1.4)], text: "The cord parts. Something very heavy goes down inside the wall without a sound, and the cage goes up.", keeps: true });
     let mesh = w.meshes.len();
     w.meshes.push(tide_bell());
     let body = w.bodies.len();
     w.bodies.push(BodyDef { id: "tide-bell", name: "tide bell", area, pose: Iso::yaw(CAGE + Vec3::Y * (0.112 + 0.311), 0.5), half: v3(0.31, 0.309, 0.31), mass: 38.0, mesh, sound: Mat::Gilt });
+    // Not between the bars, nor from under them while they are still going by.
+    w.rules.push(Rule { flag: "cage-clear", when: vec![When::At("bell-cage", 1.0)], text: "", keeps: false });
+    w.penned.push(Penned { body, until: "cage-clear", text: "It comes as far as the bars, which are closer together than it is wide." });
+    b.interact(Interact::new("cage-try", "Reach through the bars", Verb::Listen(&[
+        "Your arm goes in, and the bell does not come out. Somebody measured both.",
+        "There is no door in it anywhere. It is a cage that goes up, and there is a rod from the top of it to something on the floor above.",
+    ]), CAGE + Vec3::Y * 0.62, 0.66, 2.3).until("cage-up"));
     let node = w.nodes.iter().position(|n| n.name == "tide bell").unwrap();
     w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.4, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it." });
     b.solid("cage tag stand", Support::Rests, |g| {

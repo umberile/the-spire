@@ -502,7 +502,7 @@ pub struct Eye {
 }
 
 /// Something that answers a voice with its own note.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Tuned {
     pub id: &'static str,
     pub area: usize,
@@ -517,6 +517,9 @@ pub struct Tuned {
     pub deaf: &'static str,
     /// Hears only from this close.
     pub within: f32,
+    /// What is said when somebody sings from further off than that. Nothing, if
+    /// empty: it gives its note, and that is all.
+    pub faint: &'static str,
 }
 
 /// Old speech left in a place. A voice wakes it.
@@ -699,7 +702,7 @@ pub struct BodyDef {
 }
 
 /// A part that moves by itself (a bell on its headstock).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Node {
     pub name: &'static str,
     pub area: usize,
@@ -714,6 +717,9 @@ pub struct Node {
     pub ring: &'static str,
     /// ... once this flag is.
     pub when: &'static str,
+    /// What is said when somebody close by sings to it, which only sways it, as
+    /// long as it has not been struck.
+    pub sung: &'static str,
 }
 
 /// One of his: goes a round of the streets with a ledger, looks about, and
@@ -765,7 +771,18 @@ pub struct Toll {
     pub over: Vec3,
 }
 
-/// Too wet to burn, until this flag says otherwise.
+/// A loose thing shut in somewhere: neither hands nor force can have it until
+/// this flag is set.
+#[derive(Clone, Debug)]
+pub struct Penned {
+    pub body: usize,
+    pub until: &'static str,
+    /// What is said to force. Hands are never offered it.
+    pub text: &'static str,
+}
+
+/// Too wet to burn, or too well shut in, until this flag says otherwise: the
+/// name of a cloth or of a wick.
 #[derive(Clone, Debug)]
 pub struct Damp {
     pub part: &'static str,
