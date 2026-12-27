@@ -293,7 +293,7 @@ pub struct Interact {
     pub pos: Vec3,
     pub size: f32,
     pub reach: f32,
-    /// Writing in the dark: there must be a flame near enough to read it by.
+    /// In the dark: there must be a flame near enough to see it, or read it, by.
     pub dark: bool,
     /// Offered only once this flag is set (always, if empty) ...
     pub when: &'static str,
@@ -756,6 +756,9 @@ pub struct Cradle {
     pub near: f32,
     pub flag: &'static str,
     pub text: &'static str,
+    /// Whether it can be fetched from here, in the node's own place. Left lying
+    /// anywhere else, it goes back to where it was.
+    pub keep: fn(Vec3) -> bool,
 }
 
 /// A bell that the sea overhead can feel, and the place it feels it.
@@ -894,6 +897,8 @@ pub struct Area {
     pub floor: f32,
     /// Below this there is nowhere to get back from: whoever lands is put back.
     pub deep: f32,
+    /// Whoever comes in standing on their head is stood on their feet.
+    pub upright: bool,
     /// Roofless places let rays escape upwards.
     pub open_sky: bool,
     /// What blended ground is made of at a given x and z, for footsteps.

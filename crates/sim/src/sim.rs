@@ -182,6 +182,12 @@ pub struct Sim {
     firm: Player,
     /// Seconds on the ground so far; below nothing, seconds off it.
     footing: f32,
+    /// Put back, and not touched ground since.
+    returned: bool,
+    /// Where the traveller has been hanging in the air, and for how long.
+    caught: (Vec3, f32),
+    /// How long each cradle's own thing has been out of anybody's reach.
+    astray: Vec<f32>,
     /// How long flags that something is waiting on have been set.
     ages: BTreeMap<&'static str, f32>,
     /// How long since something last did not know which way is down.
@@ -218,6 +224,10 @@ pub struct Saved {
     pub chosen: Option<Art>,
     #[serde(default)]
     pub watchers: BTreeMap<String, Watcher>,
+    /// Where the traveller last stood firmly, and in which place, by name:
+    /// the numbers change from one version to the next.
+    #[serde(default)]
+    pub firm: Option<(String, Player)>,
 }
 
 /// A bell that only answers the hand that rings it.
@@ -230,6 +240,14 @@ impl Sim {
     pub(crate) fn stand_firm(&mut self) {
         self.firm = self.player;
         self.footing = 0.0;
+        self.returned = false;
+    }
+
+    /// Whether somebody could go on from there: not at the bottom of anything
+    /// that has no way up.
+    fn can_go_on(w: &World, p: &Player) -> bool {
+        let a = &w.areas[p.area];
+        p.sound() && p.pos.y >= a.floor.max(a.deep)
     }
 
     pub fn new(world: Arc<World>) -> Sim {
@@ -287,6 +305,9 @@ impl Sim {
             second: Second::default(),
             firm: player,
             footing: 0.0,
+            returned: false,
+            caught: (player.pos, 0.0),
+            astray: vec![0.0; world.cradles.len()],
             ages: BTreeMap::new(),
             puzzled: 9.0,
             watchers: world.auditors.iter().map(Watcher::new).collect(),
@@ -404,42 +425,52 @@ impl Sim {
                 offer_by((eye, dir, Iso::ID), Focus::Thing(i), t.pos, t.size, t.reach);
             }
         }
-        let mut offer = |f: Focus, at: Vec3, size: f32, reach: f32| offer_by((from, d2, path.via), f, at, size, reach);
+        // Nor is what has been put down on the sill out of reach from here.
+        let mine = |at: Vec3| w.first_crossing(p.area, eye, at - (at - eye).normalize_or_zero() * 0.1).is_none();
+        let seen_from = |ar: usize, at: Vec3| match () {
+            _ if ar == path.area => Some((from, d2, path.via)),
+            _ if ar == p.area && mine(at) => Some((eye, dir, Iso::ID)),
+            _ => None,
+        };
         let a = &w.areas[path.area];
         for (i, t) in a.interacts.iter().enumerate().filter(|(_, t)| there(t.when, t.until) && !hidden(t, from)) {
-            offer(Focus::Thing(i), t.pos, t.size, t.reach);
+            offer_by((from, d2, path.via), Focus::Thing(i), t.pos, t.size, t.reach);
         }
         if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.dist < 2.4) {
             let k = (h.body & !PART) as usize;
             if w.parts[k].by == Drive::Hand {
-                offer(Focus::Turn(k), h.pos, 0.25, 2.6);
+                offer_by((from, d2, path.via), Focus::Turn(k), h.pos, 0.25, 2.6);
             }
         }
         let flame = self.holding_flame();
         for i in 0..self.wicks.len() {
             let (ar, at) = self.wick_pos(i);
-            let mine = w.wicks[i].body.is_some() && w.wicks[i].body == self.held.map(|h| h.0);
-            if ar != path.area || self.wicks[i].spent || mine {
+            let in_hand = w.wicks[i].body.is_some() && w.wicks[i].body == self.held.map(|h| h.0);
+            if self.wicks[i].spent || in_hand {
                 continue;
             }
+            let Some(by) = seen_from(ar, at) else { continue };
             if self.wicks[i].lit {
                 if matches!(w.wicks[i].fuel, Fuel::Lamp | Fuel::Shaded) && self.held.is_none() {
-                    offer(Focus::Snuff(i), at, 0.18, 2.3);
+                    offer_by(by, Focus::Snuff(i), at, 0.18, 2.3);
                 }
                 continue;
             }
             if flame.is_some() {
-                offer(Focus::Kindle(i), at, 0.16, 2.3);
+                offer_by(by, Focus::Kindle(i), at, 0.16, 2.3);
             } else if self.held.is_none() && w.wicks[i].body.is_none() {
-                offer(Focus::Cold(i), at, 0.13, 2.0);
+                offer_by(by, Focus::Cold(i), at, 0.13, 2.0);
             }
         }
         if self.held.is_none() {
             for (i, b) in self.bodies.iter().enumerate() {
-                if b.area == path.area && !self.hung(i) {
+                if self.hung(i) {
+                    continue;
+                }
+                if let Some(by) = seen_from(b.area, b.pos) {
                     let h = w.bodies[i].half;
                     let what = if w.bodies[i].mass > HEAVY { Focus::Heavy(i) } else { Focus::Lift(i) };
-                    offer(what, b.pos, h.max_element().max(0.14), 2.5);
+                    offer_by(by, what, b.pos, h.max_element().max(0.14), 2.5);
                 }
             }
         }
@@ -506,7 +537,10 @@ impl Sim {
                 let area = self.world.trace_area(&self.player, &via);
                 let t = self.world.areas[area].interacts[i].clone();
                 if t.dark && !self.lit_near(area, t.pos, 4.4) {
-                    self.say("There is writing here. You would need a light to make it out.");
+                    self.say(match t.verb {
+                        Verb::Read(_) => "There is writing here. You would need a light to make it out.",
+                        _ => "There is something here. You would need a light to say what.",
+                    });
                     return;
                 }
                 match t.verb {
@@ -561,6 +595,10 @@ impl Sim {
             (l.area, l.pos, l.vel) = (area, xf.point(l.pos), xf.dir(l.vel));
         }
         self.events.push(Event::Crossed);
+        // Some rooms do not let anybody in on their head.
+        if self.world.areas[area].upright && self.player.up().y < -0.5 {
+            self.tip_to(Vec3::Y);
+        }
     }
 
     /// Where a second pair of feet is kept, let it keep up.
@@ -718,8 +756,19 @@ impl Sim {
                     }
                 }
             }
-            // Nothing is ever lost.
-            if b.pos.y < w.areas[b.area].floor || !b.pos.is_finite() {
+            // Nothing is ever lost, nor left lying where nobody can get at it.
+            let a = &w.areas[b.area];
+            let held = self.held.is_some_and(|h| h.0 == i);
+            let mut gone = b.pos.y < a.floor || (b.pos.y < a.deep && b.still >= 0.5 && !held);
+            if let Some(k) = w.cradles.iter().position(|c| c.body == i) {
+                let c = &w.cradles[k];
+                let out = b.area == w.nodes[c.node].area && !held && !self.hung(i) && !(c.keep)(b.pos);
+                let t = if out { self.astray[k] + DT } else { 0.0 };
+                self.astray[k] = t;
+                // Lying there. Or rocking there: not everything ever lies still.
+                gone |= t > 8.0 || (t > 2.0 && b.still >= 0.5);
+            }
+            if gone || !b.pos.is_finite() {
                 let d = &w.bodies[i];
                 self.bodies[i] = Body {
                     area: d.area,
@@ -804,7 +853,8 @@ impl Sim {
                     if !v.text.is_empty() {
                         self.events.push(Event::Say(v.text));
                     }
-                    if v.keeps {
+                    // Worth saving, if it was worth mentioning.
+                    if v.keeps && !v.text.is_empty() {
                         self.events.push(Event::Checkpoint);
                     }
                 }
@@ -856,21 +906,28 @@ impl Sim {
             s.angle += s.vel * DT;
         }
 
-        // Fallen out of the world, or falling along it for ever: set back a
-        // short way, not punished.
+        // Fallen out of the world, or falling along it for ever, or stuck fast
+        // with nothing underfoot: set back a short way, not punished.
         let p = &self.player;
         let more = if p.grounded { DT } else { -DT };
         self.footing = more + if (self.footing > 0.0) == p.grounded { self.footing } else { 0.0 };
-        if self.footing > 0.5 && p.on == u32::MAX && p.tip >= 1.0 {
+        if self.footing > 0.5 && p.on == u32::MAX && p.tip >= 1.0 && Sim::can_go_on(&w, p) {
             self.firm = Player { vel: Vec3::ZERO, ..*p };
         }
+        self.returned &= !(p.grounded && Sim::can_go_on(&w, p));
+        // Between a chair and a wall there may be neither a floor nor a fall.
+        self.caught = if p.grounded || p.area != self.prev.area || p.pos.distance(self.caught.0) > 0.3 { (p.pos, 0.0) } else { (self.caught.0, self.caught.1 + DT) };
         let upright = p.up().y > 0.999;
         let sunk = p.grounded && upright && p.pos.y < w.areas[p.area].deep;
-        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) {
+        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || self.caught.1 > 2.0 || !p.pos.is_finite() {
             let a = p.area;
-            self.player = if self.firm.area == a && self.firm.pos.y > w.areas[a].floor { self.firm } else { Player::new(a, w.areas[a].spawn) };
+            // Put back there once already, and nothing to stand on: not again.
+            let back = self.firm.area == a && !self.returned && Sim::can_go_on(&w, &self.firm);
+            self.player = if back { self.firm } else { Player::new(a, w.areas[a].spawn) };
             self.prev = self.player;
             self.footing = 0.0;
+            self.caught = (self.player.pos, 0.0);
+            self.returned = true;
             self.say("The ground thinks better of it, and puts you back.");
         }
 
@@ -980,6 +1037,7 @@ impl Sim {
             spent: w.wicks.iter().zip(&self.wicks).filter(|x| x.1.spent).map(|x| x.0.id.clone()).collect(),
             chosen: self.chosen,
             watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
+            firm: Some((w.areas[self.firm.area].name.into(), self.firm)),
         }
     }
 
@@ -994,10 +1052,21 @@ impl Sim {
             return Err("the traveller's position is not a real place".into());
         }
         let mut sim = Sim::new(world.clone());
-        sim.player = s.player;
-        sim.player.area = area;
+        sim.player = Player { area, ..s.player };
+        if !s.player.sound() {
+            // Where is known, and which way up. The rest is only manner.
+            sim.player = Player { area, pos: s.player.pos, frame: s.player.frame, grounded: s.player.grounded, ..Player::new(area, Iso::ID) };
+        }
         sim.prev = sim.player;
-        sim.firm = sim.player;
+        // Nobody is moved by being saved in the middle of a jump. But a point in
+        // the air is not somewhere to be put back to.
+        let firm = s.firm.as_ref().and_then(|(n, p)| Some(Player { area: world.area_named(n)?, ..*p }));
+        sim.firm = [firm, Some(sim.player).filter(|p| p.grounded)]
+            .into_iter()
+            .flatten()
+            .find(|p| Sim::can_go_on(&world, p))
+            .unwrap_or(Player::new(area, world.areas[area].spawn));
+        sim.caught = (sim.player.pos, 0.0);
         for (id, (an, b)) in &s.bodies {
             let (Some(i), Some(a)) = (world.bodies.iter().position(|d| d.id == id), world.area_named(an)) else {
                 continue;
@@ -1010,9 +1079,14 @@ impl Sim {
         for (i, d) in world.wicks.iter().enumerate() {
             if let Some(&l) = s.lit.get(&d.id) {
                 sim.wicks[i].lit = l;
+                if l && d.fuel.life().is_finite() {
+                    // Still burning, and with the whole of itself left to burn.
+                    sim.wicks[i].age = 0.0;
+                }
             }
             sim.wicks[i].spent = s.spent.contains(&d.id);
         }
+        sim.finish_burning();
         let keys = part_keys(&world);
         for (k, d) in world.parts.iter().enumerate() {
             if let Some(m) = s.parts.get(&keys[k]).filter(|m| m.x.is_finite() && m.to.is_finite()) {
@@ -1034,6 +1108,17 @@ impl Sim {
             sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;
         }
         sim.flags.extend(s.flags.iter().cloned());
+        // What has already come of waiting is not waited for again.
+        for r in world.rules.iter().filter(|r| sim.flags.contains(r.flag)) {
+            for c in &r.when {
+                if let When::Since(f, t) = *c {
+                    if sim.flags.contains(f) {
+                        let a = sim.ages.entry(f).or_default();
+                        *a = a.max(t);
+                    }
+                }
+            }
+        }
         // It has said what it had to say.
         sim.pealing = sim.flags.contains(crate::watch::VOICE).then_some(1e6);
         sim.chosen = s.chosen.filter(|a| sim.knows(*a)).or(sim.chosen);
@@ -1041,6 +1126,21 @@ impl Sim {
         sim.talk = s.talk.clone();
         sim.time = s.time;
         Ok(sim)
+    }
+
+    /// Games saved while a cord burned used to open with the fire out, and past
+    /// a certain length nothing could start it again. If it had got nearly as far
+    /// as the bowl it was going to, say that it arrived.
+    fn finish_burning(&mut self) {
+        let w = self.world.clone();
+        let was = self.wicks.clone();
+        let cords = || w.wicks.iter().zip(&was).filter(|(d, _)| d.fuel == Fuel::Cord);
+        for (i, d) in w.wicks.iter().enumerate().filter(|(_, d)| d.fuel == Fuel::Brazier) {
+            let near = |c: &WickDef| c.area == d.area && c.pos.distance(d.pos) < 2.2;
+            if !self.wicks[i].lit && cords().any(|(c, k)| k.spent && near(c)) && !cords().any(|(c, k)| k.lit && near(c)) {
+                self.wicks[i].lit = true;
+            }
+        }
     }
 
     /// Everything that matters, boiled down to one number, for checking that

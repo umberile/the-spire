@@ -122,6 +122,7 @@ pub fn build() -> World {
     b.a.triggers.push(Trigger { id: "exchange-porch", center: v3(0.0, 1.0, 1.8), half: v3(1.6, 1.4, 1.4), text: "The right way up again, and wet boards. It smells of low tide. Nobody has said anything here for a long time.", checkpoint: true });
     b.a.spawn = Iso::yaw(v3(0.0, 0.02, 1.3), PI);
     b.a.floor = BED - 20.0;
+    b.a.upright = true;
     w.areas.push(b.finish());
     // What can be gone into, each a place of its own.
     let store = exchange::store::build(&mut w);
