@@ -69,6 +69,8 @@ pub struct App {
     hidden: bool,
     grabbed: bool,
     alt: bool,
+    /// The mouse was let go of for a page, which has still to be drawn.
+    put_pointer: bool,
     picture: bool,
     rebuilt: u32,
     failed: bool,
@@ -198,17 +200,28 @@ impl App {
         } else {
             let _ = w.set_cursor_grab(CursorGrabMode::None);
             w.set_cursor_visible(true);
-            // Leave the pointer where the menu is.
-            let s = w.inner_size();
-            if self.focused && w.set_cursor_position(PhysicalPosition::new(s.width / 2, s.height / 2)).is_ok() {
-                self.game.mouse = glam::Vec2::new(s.width as f32, s.height as f32) * 0.5;
-            }
+            self.put_pointer = self.focused;
         }
         self.grabbed = want;
     }
 
+    /// Leave the pointer next to the page that has just been drawn, and on no line of
+    /// it: a hand that goes from the mouse to Enter must not find another line lit
+    /// than the first.
+    fn place_pointer(&mut self) {
+        if let (Some(w), true) = (&self.window, std::mem::take(&mut self.put_pointer) && !self.grabbed) {
+            let at = self.game.beside;
+            if let Err(e) = w.set_cursor_position(PhysicalPosition::new(at.x as f64, at.y as f64)) {
+                log::info!("the pointer stays where it is: {e}");
+            }
+            // Either way a click means nothing before the mouse has moved.
+            self.game.mouse = at;
+        }
+    }
+
     /// Out of sight first: putting everything away can take a second.
     fn leave(&mut self, el: &ActiveEventLoop) {
+        self.game.keep_settings();
         if let Some(w) = &self.window {
             let _ = w.set_cursor_grab(CursorGrabMode::None);
             w.set_visible(false);
@@ -226,6 +239,7 @@ impl App {
                 let i = &s.r.gpu.info;
                 self.game.about = format!("{}, {:?}, {} {}", i.name, i.backend, i.driver, i.driver_info);
                 self.screen = Some(s);
+                self.game.coarse = self.game.set.quality == 0;
             }
             Err(e) => {
                 oops::tell("The Spire could not start", &e);
@@ -334,6 +348,7 @@ impl App {
             self.build_screen(el);
         }
         self.draw();
+        self.place_pointer();
     }
 
     fn draw(&mut self) {
@@ -512,6 +527,9 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(m) => self.alt = m.state().alt_key(),
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
+                if let (winit::keyboard::Key::Character(s), ElementState::Pressed) = (&event.logical_key, event.state) {
+                    s.chars().take(1).for_each(|c| self.game.typed(k, c));
+                }
                 match event.state {
                     ElementState::Pressed if is_synthetic => {}
                     ElementState::Pressed if self.alt && k == KeyCode::Enter => {
@@ -616,6 +634,7 @@ pub fn run(store: Store) -> Result<(), String> {
         hidden: false,
         grabbed: false,
         alt: false,
+        put_pointer: false,
         picture: false,
         rebuilt: 0,
         failed: false,
