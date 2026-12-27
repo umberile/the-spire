@@ -37,7 +37,10 @@ fn manus_holds_what_it_sees_through_a_join() {
             assert!(b.sim.held.is_some_and(|h| h.0 == k), "not taken, {d} m past the join");
             b.wait(1.0);
             assert!(b.sim.held.is_some(), "dropped, {d} m past the join");
-            assert!(b.sim.bodies[k].pos.distance(from) > 0.1, "held, and it has not moved");
+            // And it goes where it is looked.
+            b.look_at(q.xf.inv().point(from + Vec3::Y * 0.8)).unwrap();
+            b.wait(1.0);
+            assert!(b.sim.held.is_some() && b.sim.bodies[k].pos.y > from.y + 0.4, "held, and only risen {:.2}", b.sim.bodies[k].pos.y - from.y);
         }
     }
     assert!(joins >= 2, "the floor is not joined to itself any more");
