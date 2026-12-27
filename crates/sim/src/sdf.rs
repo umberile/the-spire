@@ -44,6 +44,13 @@ pub fn smax(a: f32, b: f32, k: f32) -> f32 {
 
 /// Turn a distance function into a mesh (naive surface nets).
 pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn Fn(Vec3) -> f32 + Sync)) -> Mesh {
+    sculpt_near(lo, hi, cell, 2.4, mat, tint, f)
+}
+
+/// The same, for a function that can be believed about how far off the surface
+/// is: `trust` is how many times too large its answer may be. 1.2 costs about
+/// half of what 2.4 does.
+pub fn sculpt_near(lo: Vec3, hi: Vec3, cell: f32, trust: f32, mat: Mat, tint: [f32; 3], f: &(dyn Fn(Vec3) -> f32 + Sync)) -> Mesh {
     let size = hi - lo;
     let n = [
         (size.x / cell).ceil() as usize + 1,
@@ -69,7 +76,7 @@ pub fn sculpt(lo: Vec3, hi: Vec3, cell: f32, mat: Mat, tint: [f32; 3], f: &(dyn 
                         for i0 in (0..n[0]).step_by(B) {
                             let mid = at(i0, j0, k0 + t * per) + Vec3::splat(cell * (B - 1) as f32 * 0.5);
                             let far = f(mid);
-                            let far = (far.abs() > wide * 2.4).then_some(far);
+                            let far = (far.abs() > wide * trust).then_some(far);
                             for k in k0..(k0 + B).min(planes) {
                                 for j in j0..(j0 + B).min(n[1]) {
                                     for i in i0..(i0 + B).min(n[0]) {
@@ -178,6 +185,115 @@ pub fn sculpt_into(g: &mut Geo, lo: Vec3, hi: Vec3, cell: f32, f: &(dyn Fn(Vec3)
     g.add(&m);
 }
 
+/// Take away the points that make no difference: where a surface is flat to
+/// within `tol`, evenly coloured and unfolded one way, it does with far fewer.
+pub fn thin(m: &mut Mesh, tol: f32) {
+    let way = |v: &Vertex| {
+        let a = v.n().abs();
+        if v.mat & crate::geo::FROM_SIDES != 0 { 3 } else if a.y > a.x && a.y > a.z { 0 } else if a.x > a.z { 1 } else { 2 }
+    };
+    // Colour can jump further between points that were far apart to begin with.
+    let shade = if tol > 0.001 { 48 } else { 22 };
+    for _ in 0..16 {
+        let n = m.verts.len();
+        // Which triangles meet at each point.
+        let mut first = vec![0u32; n + 1];
+        for i in &m.idx {
+            first[*i as usize + 1] += 1;
+        }
+        for i in 0..n {
+            first[i + 1] += first[i];
+        }
+        let (mut fill, mut at) = (first.clone(), vec![0u32; m.idx.len()]);
+        for (k, i) in m.idx.iter().enumerate() {
+            at[fill[*i as usize] as usize] = k as u32 / 3;
+            fill[*i as usize] += 1;
+        }
+        let mut done = vec![false; n];
+        let mut gone = vec![false; m.idx.len() / 3];
+        let mut any = 0;
+        let mut ring: Vec<(u32, u32)> = vec![];
+        for v in 0..n {
+            let around = &at[first[v] as usize..first[v + 1] as usize];
+            if done[v] || !(3..=9).contains(&around.len()) {
+                continue;
+            }
+            ring.clear();
+            ring.extend(around.iter().map(|t| {
+                let t = &m.idx[*t as usize * 3..][..3];
+                let k = t.iter().position(|i| *i as usize == v).unwrap();
+                (t[(k + 1) % 3], t[(k + 2) % 3])
+            }));
+            // Not at an edge, and not beside anything already moved.
+            let whole = ring.iter().all(|(a, _)| !done[*a as usize] && ring.iter().filter(|(_, b)| a == b).count() == 1);
+            let here = &m.verts[v];
+            let (p, nor, w) = (here.p(), here.n(), way(here));
+            let alike = |k: u32| {
+                let o = &m.verts[k as usize];
+                way(o) == w && o.mat == here.mat && o.n().dot(nor) > 0.95 && (0..3).all(|c| o.color[c].abs_diff(here.color[c]) < shade)
+            };
+            if !whole || !ring.iter().all(|(a, _)| alike(*a)) {
+                continue;
+            }
+            let mut best: Option<(f32, u32)> = None;
+            'to: for &(u, _) in &ring {
+                let q = m.verts[u as usize].p();
+                let far = q.distance(p);
+                if best.is_some_and(|b| b.0 <= far) || (q - p).dot(nor).abs() > tol {
+                    continue;
+                }
+                for &(a, b) in &ring {
+                    if a == u || b == u {
+                        continue;
+                    }
+                    let (a, b) = (m.verts[a as usize].p(), m.verts[b as usize].p());
+                    let (new, old) = ((a - q).cross(b - q), (a - p).cross(b - p));
+                    let long = a.distance_squared(b).max(a.distance_squared(q)).max(b.distance_squared(q));
+                    if new.length() < 0.16 * long || new.dot(old) < 0.93 * new.length() * old.length() || (p - q).dot(new.normalize()).abs() > tol {
+                        continue 'to;
+                    }
+                }
+                // Two shared neighbours and no more, or the skin would pinch.
+                let theirs = &at[first[u as usize] as usize..first[u as usize + 1] as usize];
+                let shared = ring.iter().filter(|(a, _)| *a != u && theirs.iter().any(|t| m.idx[*t as usize * 3..][..3].contains(a))).count();
+                if shared == 2 {
+                    best = Some((far, u));
+                }
+            }
+            let Some((_, u)) = best else { continue };
+            for &t in around {
+                let tri = &mut m.idx[t as usize * 3..][..3];
+                if tri.contains(&u) {
+                    gone[t as usize] = true;
+                } else {
+                    tri.iter_mut().filter(|i| **i as usize == v).for_each(|i| *i = u);
+                }
+            }
+            done[v] = true;
+            for (a, _) in &ring {
+                done[*a as usize] = true;
+            }
+            any += 1;
+        }
+        m.idx = m.idx.chunks_exact(3).zip(&gone).filter(|(_, g)| !**g).flat_map(|(t, _)| t.iter().copied()).collect();
+        // And the points nobody uses any more.
+        let mut to = vec![u32::MAX; n];
+        let mut kept = vec![];
+        for i in &mut m.idx {
+            let k = &mut to[*i as usize];
+            if *k == u32::MAX {
+                *k = kept.len() as u32;
+                kept.push(m.verts[*i as usize]);
+            }
+            *i = *k;
+        }
+        m.verts = kept;
+        if any * 40 < n {
+            break;
+        }
+    }
+}
+
 /// Cutting and roughening can leave crumbs hanging in the air. Keep only the
 /// parts that are a fair size next to the largest.
 fn drop_crumbs(mesh: Mesh) -> Mesh {
@@ -215,4 +331,26 @@ fn drop_crumbs(mesh: Mesh) -> Mesh {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn thinning_keeps_the_shape_and_leaves_no_holes() {
+        let f = |p: Vec3| smin(boxd(p, Vec3::ZERO, Vec3::new(0.5, 0.2, 0.3), 0.05), sphere(p, Vec3::new(0.4, 0.3, 0.0), 0.25), 0.1);
+        let mut m = sculpt(Vec3::splat(-0.8), Vec3::splat(0.8), 0.03, Mat::Carved, [1.0; 3], &f);
+        let before = m.idx.len();
+        thin(&mut m, 0.003);
+        assert!(m.idx.len() * 2 < before, "{} of {before}", m.idx.len());
+        let mut edges = std::collections::HashMap::new();
+        for t in m.idx.chunks_exact(3) {
+            let v = [0, 1, 2].map(|k| m.verts[t[k] as usize].p());
+            assert!(f((v[0] + v[1] + v[2]) / 3.0).abs() < 0.012);
+            for k in 0..3 {
+                *edges.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1;
+            }
+        }
+        assert!(edges.iter().all(|((a, b), n)| *n == 1 && edges.get(&(*b, *a)) == Some(&1)), "a hole");
+    }
 }
