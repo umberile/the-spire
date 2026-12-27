@@ -976,7 +976,7 @@ impl Sim {
             journal: self.journal.clone(),
             talk: self.talk.clone(),
             time: self.time,
-            parts: w.parts.iter().zip(&self.parts).map(|(d, m)| (d.id.to_string(), *m)).collect(),
+            parts: part_keys(w).into_iter().zip(&self.parts).map(|(k, m)| (k, *m)).collect(),
             spent: w.wicks.iter().zip(&self.wicks).filter(|x| x.1.spent).map(|x| x.0.id.clone()).collect(),
             chosen: self.chosen,
             watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
@@ -1013,8 +1013,9 @@ impl Sim {
             }
             sim.wicks[i].spent = s.spent.contains(&d.id);
         }
+        let keys = part_keys(&world);
         for (k, d) in world.parts.iter().enumerate() {
-            if let Some(m) = s.parts.get(d.id).filter(|m| m.x.is_finite() && m.to.is_finite()) {
+            if let Some(m) = s.parts.get(&keys[k]).filter(|m| m.x.is_finite() && m.to.is_finite()) {
                 sim.parts[k] = Moving { v: 0.0, ..*m };
                 sim.poses[k] = d.pose_at(m.x);
             }
@@ -1071,6 +1072,20 @@ impl Sim {
         }
         h
     }
+}
+
+/// What each part is called in a save. Shutters are all called "shutter", so
+/// after the first of a name the rest are numbered.
+fn part_keys(w: &World) -> Vec<String> {
+    let mut met: BTreeMap<&str, usize> = BTreeMap::new();
+    w.parts
+        .iter()
+        .map(|p| {
+            let n = met.entry(p.id).or_insert(0);
+            *n += 1;
+            if *n == 1 { p.id.to_string() } else { format!("{}#{n}", p.id) }
+        })
+        .collect()
 }
 
 impl Sim {

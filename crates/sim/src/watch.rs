@@ -111,8 +111,9 @@ impl Sim {
         let eyes = w.eyes();
         let to = p.pos + p.up() * 0.9 - eyes;
         let flat = to.with_y(0.0).length();
-        // Nobody has ever asked them to audit a ceiling.
-        if flat < 0.01 || to.y > flat * 0.36 {
+        // Nobody has ever asked them to audit a ceiling, however far off.
+        let above = p.up().y < 0.5 && to.y > 0.6;
+        if flat < 0.01 || above || to.y > flat * 0.36 {
             return if flat < 1.2 && to.y.abs() < 3.0 { 1.0 } else { 0.0 };
         }
         let carrying = self.held.is_some_and(|h| self.wicks.iter().enumerate().any(|(k, s)| s.lit && self.world.wicks[k].body == Some(h.0)));

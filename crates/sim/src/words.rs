@@ -495,6 +495,16 @@ It takes you a moment to notice that you did not hear it.
 You try the gate. The chain, when you look into it, goes twice round one leaf and not at all round the other. What holds the two together is a few turns of tarred cord, and a very good knot.
 
 It does not rattle, either."),
+    d("greenwood", "By water", Kind::Letter,
+"You untie it yourself. There is nobody to pay.
+
+The boat knows the way, or the water does. Behind you the tower gets smaller, which you had not seen it do before: one stone roof, a rail, a bench, standing in the sea as if somebody had put them down for a moment.
+
+It rings again while you can still make it out. It does not sound far off. A dog answers it, under the keel, and then a great many people all talking at once.
+
+Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
+
+You can smell hay, and something baking."),
     d("directory", "The Lodging: directory", Kind::Letter,
 "UNDER YOUR FEET, the Well. Please do not.
 

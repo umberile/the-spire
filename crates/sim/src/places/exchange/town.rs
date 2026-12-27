@@ -96,9 +96,12 @@ pub fn shutter(w: f32, h: f32, paint: Tint) -> Mesh {
 }
 
 /// Cones of barnacle, thick near the ground.
-pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize) {
+/// `face` says how far out the wall is there, or that it is not there at all.
+pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize, face: &dyn Fn(f32, f32) -> Option<f32>) {
     for _ in 0..n {
         let p = v3(r.range(x0, x1), r.f() * r.f() * y, 0.0);
+        let Some(z) = face(p.x, p.y) else { continue };
+        let p = p.with_z(z);
         g.mat(Mat::Rock, shade([0.72, 0.70, 0.62], r.range(0.75, 1.1)));
         for _ in 0..r.int(4) + 3 {
             let s = r.range(0.014, 0.036);
@@ -108,6 +111,7 @@ pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize) {
 }
 
 /// Weed that grew on a wall and has hung there since, still moving a little.
+/// `at` is on the face it grew on.
 pub fn weed(g: &mut Geo, r: &mut Rng, at: Vec3, n: usize) {
     for _ in 0..n {
         let (l, w) = (r.range(0.45, 1.9), r.range(0.022, 0.050));
@@ -120,7 +124,7 @@ pub fn weed(g: &mut Geo, r: &mut Rng, at: Vec3, n: usize) {
             g.sheet(1, m, |i, j| {
                 let t = j as f32 / m as f32;
                 let q = w * (1.0 - 0.75 * t) * (1.0 + 0.35 * (t * 15.0 + bend).sin());
-                (at + v3(dx + lean * t * t + (i as f32 * 2.0 - 1.0) * q, -l * t, 0.030 + 0.05 * t + 0.012 * (t * 9.0 + bend).sin() + 0.001 * s), Vec3::Z * s, v2(i as f32 * 0.1, l * t))
+                (at + v3(dx + lean * t * t + (i as f32 * 2.0 - 1.0) * q, -l * t, 0.004 + 0.076 * t + 0.012 * t.min(0.3) * 3.3 * (t * 9.0 + bend).sin() + 0.0002 * s), Vec3::Z * s, v2(i as f32 * 0.1, l * t))
             });
             let k = g.mesh.verts.len() - first;
             for (i, v) in g.mesh.verts[first..].iter_mut().enumerate() {
@@ -189,7 +193,7 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
     let mut holes = vec![];
     for i in 0..cols {
         if i == door {
-            holes.push(Hole { x: cx(i), w: 1.16, sill: 0.35, spring: 2.45, rise: 0.0 });
+            holes.push(Hole { x: cx(i), w: 1.16, sill: 0.34, spring: 2.45, rise: 0.0 });
         } else {
             holes.push(Hole { x: cx(i), w: ww.max(1.15), sill: 1.05, spring: 2.55, rise: if arched { 0.55 } else { 0.0 } });
         }
@@ -297,11 +301,11 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
             if s > 0.0 { g.tri(q[0], q[1], q[2]) } else { g.tri(q[1], q[0], q[2]) }
             g.quad(v3(-x, k.h, -T), v3(-x, k.h, -T), v3(-x, k.h + 0.4, -T), v3(-x, k.h + 0.4, -T));
         }
-        g.boxy(v3(-x, k.h - 0.1, -k.d), v3(x, k.h + 0.4, -T + 0.02));
+        g.boxy(v3(-x + 0.01, k.h - 0.1, -k.d + 0.01), v3(x - 0.01, k.h + 0.4, -T + 0.02));
     } else {
         let t = k.h + rise * 0.90;
-        g.quad(v3(-x - 0.12, k.h - 0.1, -T + 0.02), v3(0.0, t, -T + 0.02), v3(0.0, t, -k.d), v3(-x - 0.12, k.h - 0.1, -k.d));
-        g.quad(v3(0.0, t, -T + 0.02), v3(x + 0.12, k.h - 0.1, -T + 0.02), v3(x + 0.12, k.h - 0.1, -k.d), v3(0.0, t, -k.d));
+        g.quad(v3(-x, k.h, -T + 0.02), v3(0.0, t, -T + 0.02), v3(0.0, t, -k.d), v3(-x, k.h, -k.d));
+        g.quad(v3(0.0, t, -T + 0.02), v3(x, k.h, -T + 0.02), v3(x, k.h, -k.d), v3(0.0, t, -k.d));
         g.mat(Mat::Rubble, k.brick);
         g.tri(v3(x, k.h, -k.d), v3(-x, k.h, -k.d), v3(0.0, t, -k.d));
     }
@@ -362,12 +366,12 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
             g.at(v3(h.x + 0.03, 1.42, -T + 0.15), |g| g.with(Affine3A::from_scale(Vec3::splat(0.045)), |g| ball(g, 10)));
             continue;
         }
-        g.bevel(v3(h.x - h.w * 0.5 - 0.12, h.sill - 0.11, -0.03), v3(h.x + h.w * 0.5 + 0.12, h.sill, 0.13), 0.018);
+        g.bevel(v3(h.x - h.w * 0.5 - 0.12, h.sill - 0.11, -0.03), v3(h.x + h.w * 0.5 + 0.12, h.sill + 0.012, 0.13), 0.018);
         if h.rise == 0.0 {
-            g.bevel(v3(h.x - h.w * 0.5 - 0.10, h.spring, -0.02), v3(h.x + h.w * 0.5 + 0.10, h.spring + 0.20, 0.055), 0.016);
+            g.bevel(v3(h.x - h.w * 0.5 - 0.10, h.spring - 0.008, -0.02), v3(h.x + h.w * 0.5 + 0.10, h.spring + 0.20, 0.055), 0.016);
             g.bevel(v3(h.x - 0.09, h.spring - 0.01, -0.02), v3(h.x + 0.09, h.spring + 0.25, 0.085), 0.016);
         } else {
-            g.arch_trim(*h, 0.0, &[v2(0.0, -0.02), v2(0.0, 0.045), v2(0.13, 0.045), v2(0.13, -0.02)], 8);
+            g.arch_trim(*h, 0.0, &trim_section(0.0, 0.13, 0.045), 8);
         }
         let up = h.sill > 3.0;
         let square = h.rise == 0.0;
@@ -421,20 +425,30 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
         g.mat(Mat::Bark, [0.34, 0.28, 0.20]);
         g.bar(v3(0.0, y - 0.17, 1.045), v3(0.0, y - 0.17 - drop, 1.045), 0.017, 0.017, 6);
         g.mat(Mat::Iron, IRON);
-        let hook: Vec<Vec3> = (0..=9).map(|i| { let a = 0.5 + 4.2 * i as f32 / 9.0; v3(0.055 * a.sin(), y - 0.27 - drop + 0.06 * a.cos(), 1.045) }).collect();
+        let hook: Vec<Vec3> = (0..=9).map(|i| { let a = 0.5 + 4.2 * i as f32 / 9.0; v3(0.055 * a.sin(), y - 0.23 - drop + 0.06 * a.cos(), 1.045) }).collect();
         g.sweep(&ngon(6, 0.012, 0.0), &hook, Vec3::Z, false, true);
     }
     if r.chance(0.6) && cols > 1 {
         let i = (door + 1) % cols;
         sign(g, r, v3((cx(door) + cx(i)) * 0.5, 3.0, 0.0));
     }
-    barnacles(g, r, -x + 0.05, dx0 - 0.3, 1.6, 14);
-    barnacles(g, r, dx1 + 0.3, x - 0.05, 1.6, 14);
+    let face = |px: f32, py: f32| {
+        if holes.iter().any(|h| (px - h.x).abs() < h.w * 0.5 + 0.18 && py > h.sill.min(0.9) - 0.16) {
+            None
+        } else if py < 0.60 {
+            Some(0.085)
+        } else {
+            (py > 0.90 && px.abs() < x - 0.46).then_some(0.0)
+        }
+    };
+    barnacles(g, r, -x + 0.05, dx0 - 0.3, 1.6, 14, &face);
+    barnacles(g, r, dx1 + 0.3, x - 0.05, 1.6, 14, &face);
     for _ in 0..(k.w * 1.1) as usize {
         let f = r.int(floors + 1);
         let y = if f == floors { k.h } else { 3.42 + k.storey * f as f32 };
         let n = 1 + r.int(4);
-        let at = v3(r.range(-x, x), y - r.f() * 0.1, 0.06);
+        // From the string course, or from under the eaves.
+        let at = v3(r.range(-x + 0.28, x - 0.28), y - r.f() * 0.04, if f == floors { 0.0 } else { 0.075 });
         weed(g, r, at, n);
     }
 }
@@ -450,8 +464,15 @@ fn sign(g: &mut Geo, r: &mut Rng, at: Vec3) {
             g.bar(v3(0.0, 0.45, z), v3(0.0, 0.33, z), 0.006, 0.006, 5);
         }
         g.place(v3(0.0, 0.0, 0.64), Quat::from_rotation_y(FRAC_PI_2), |g| {
+            // What it hangs from.
+            g.bar(v3(-0.25, 0.33, 0.0), v3(0.25, 0.33, 0.0), 0.008, 0.008, 6);
+            let which = r.int(5);
+            let drops: &[(f32, f32)] = [&[(0.04, 0.27), (0.14, 0.26)][..], &[(-0.16, 0.28), (0.20, 0.19)], &[(-0.13, 0.30), (0.13, 0.30), (0.0, 0.10)], &[], &[]][which];
+            for (a, y) in drops {
+                g.bar(v3(*a, 0.33, 0.0), v3(*a, *y, 0.0), 0.006, 0.006, 5);
+            }
             g.mat(Mat::Gilt, shade(BRASS, 0.75));
-            match r.int(5) {
+            match which {
                 0 => {
                     // A fish.
                     let p: Vec<Vec2> = (0..=20).map(|i| { let t = i as f32 / 20.0; v2(0.34 - 0.60 * t, 0.12 * (PI * t.powf(0.7)).sin()) }).chain((1..20).rev().map(|i| { let t = i as f32 / 20.0; v2(0.34 - 0.60 * t, -0.12 * (PI * t.powf(0.7)).sin()) })).collect();
@@ -495,7 +516,7 @@ fn sign(g: &mut Geo, r: &mut Rng, at: Vec3) {
 /// A street lamp: `y` is where its light is.
 pub fn lamp_post(g: &mut Geo) -> f32 {
     g.mat(Mat::Iron, IRON);
-    g.lathe(&[v2(0.24, -0.5), v2(0.24, 0.16), v2(0.18, 0.22), v2(0.16, 0.50), v2(0.11, 0.58), v2(0.075, 0.66), v2(0.055, 1.6), v2(0.085, 1.66), v2(0.085, 1.72), v2(0.05, 1.78), v2(0.040, 3.55), v2(0.075, 3.62), v2(0.045, 3.70), v2(0.045, 3.86), v2(0.12, 3.94), v2(0.12, 3.97), v2(0.0, 3.97)], 12);
+    g.lathe(&[v2(0.24, -0.5), v2(0.24, 0.16), v2(0.18, 0.22), v2(0.16, 0.50), v2(0.11, 0.58), v2(0.075, 0.66), v2(0.055, 1.6), v2(0.085, 1.66), v2(0.085, 1.72), v2(0.05, 1.78), v2(0.040, 3.55), v2(0.075, 3.62), v2(0.045, 3.70), v2(0.045, 3.86), v2(0.12, 3.95), v2(0.13, 4.01), v2(0.09, 4.045), v2(0.0, 4.045)], 12);
     g.bar(v3(-0.36, 3.40, 0.0), v3(0.36, 3.40, 0.0), 0.016, 0.016, 7);
     // A fishing float for a globe: green glass, once.
     let y = 4.22;
@@ -507,7 +528,7 @@ pub fn lamp_post(g: &mut Geo) -> f32 {
         let rib: Vec<Vec3> = (0..=8).map(|i| { let t = PI * (0.06 + 0.88 * i as f32 / 8.0); v3(0.205 * t.sin() * a.cos(), y - 0.215 * t.cos(), 0.205 * t.sin() * a.sin()) }).collect();
         g.sweep(&ngon(5, 0.009, 0.0), &rib, v3(-a.sin(), 0.0, a.cos()), false, true);
     }
-    g.at(v3(0.0, y + 0.19, 0.0), |g| g.lathe(&[v2(0.16, 0.0), v2(0.13, 0.05), v2(0.05, 0.11), v2(0.03, 0.18), v2(0.05, 0.22), v2(0.0, 0.27)], 12));
+    g.at(v3(0.0, y + 0.19, 0.0), |g| g.lathe(&[v2(0.0, 0.0), v2(0.16, 0.0), v2(0.13, 0.05), v2(0.05, 0.11), v2(0.03, 0.18), v2(0.05, 0.22), v2(0.0, 0.27)], 12));
     y
 }
 
@@ -568,7 +589,7 @@ pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32) {
         }
     };
     let first = g.mesh.verts.len();
-    g.sweep(&ngon(4, 0.018, 0.0), &stem, Vec3::X, false, false);
+    g.sweep(&ngon(4, 0.018, 0.0), &stem, Vec3::X, false, true);
     for i in 1..=n {
         let t = i as f32 / n as f32;
         let a = a0 + i as f32 * 2.4;
@@ -626,6 +647,19 @@ pub fn hull(g: &mut Geo, l: f32, beam: f32, deep: f32, hole: Option<f32>, wood: 
                 if s > 0.0 { g.quad(a, b, e, f) } else { g.quad(b, a, f, e) }
                 let (a, b, e, f) = (c(t0, v0, -0.06), c(t1, v0, -0.06), c(t1, v1, -0.06), c(t0, v1, -0.06));
                 if s > 0.0 { g.quad(b, a, f, e) } else { g.quad(a, b, e, f) }
+                // Where the next one is gone, the thickness of the wood shows.
+                let edge = |g: &mut Geo, (t, v): (f32, f32), (u, w): (f32, f32)| {
+                    let out = |v: f32| if v == v0 { lap } else { 0.0 };
+                    let q = [c(t, v, out(v)), c(u, w, out(w)), c(u, w, -0.06), c(t, v, -0.06)];
+                    g.quad(q[0], q[1], q[2], q[3]);
+                    g.quad(q[1], q[0], q[3], q[2]);
+                };
+                let (dt, dv, mt, mv) = (1.0 / n as f32, 1.0 / m as f32, (t0 + t1) * 0.5, (v0 + v1) * 0.5);
+                if i > 0 && gone(mt - dt, mv, s) { edge(g, (t0, v0), (t0, v1)) }
+                if i + 1 < n && gone(mt + dt, mv, s) { edge(g, (t1, v0), (t1, v1)) }
+                // And under every lap.
+                edge(g, (t0, v0), (t1, v0));
+                if j + 1 < m && gone(mt, mv + dv, s) { edge(g, (t0, v1), (t1, v1)) }
             }
         }
         // The gunwale and a rubbing strake.
@@ -675,6 +709,15 @@ pub fn ship(g: &mut Geo) {
             g.quad(p[0] + Vec3::Z * 0.095, p[1] + Vec3::Z * 0.095, p[1] - Vec3::Z * 0.095, p[0] - Vec3::Z * 0.095);
             let d = Vec3::NEG_Y * 0.06;
             g.quad(p[0] - Vec3::Z * 0.095 + d, p[1] - Vec3::Z * 0.095 + d, p[1] + Vec3::Z * 0.095 + d, p[0] + Vec3::Z * 0.095 + d);
+            for e in [-1.0f32, 1.0] {
+                let z = Vec3::Z * 0.095 * e;
+                let f = [p[0] + z, p[0] + z + d, p[1] + z + d, p[1] + z];
+                if e > 0.0 { g.quad(f[0], f[1], f[2], f[3]) } else { g.quad(f[3], f[2], f[1], f[0]) }
+            }
+            if q == 0 {
+                let (s, t) = (p[0] - Vec3::Z * 0.095, p[0] + Vec3::Z * 0.095);
+                g.quad(s + d, t + d, t, s);
+            }
         }
     }
     for i in 0..7 {
@@ -694,12 +737,13 @@ pub fn ship(g: &mut Geo) {
         let top = |k: f32| v3(x + lean * k, 0.7 + h * k * 1.16, 0.0);
         g.bar(top(0.0), top(0.72), 0.23, 0.17, 12);
         g.bar(top(0.66) + v3(0.24, 0.0, 0.0), top(1.0) + v3(0.24, 0.0, 0.0), 0.13, 0.07, 9);
+        let yard = |k: f32| if k > 0.7 { 0.08 } else { -0.28 };
         // A top, for somebody to look out from.
         g.at(top(0.66), |g| {
             g.lathe(&[v2(0.25, -0.14), v2(0.78, 0.0), v2(0.78, 0.07), v2(0.0, 0.07)], 14);
         });
         for (k, s, tilt) in [(0.42f32, 3.7f32, 0.16f32), (0.64, 2.9, -0.10), (0.88, 1.9, 0.05)] {
-            let c = top(k) + v3(-0.28, 0.0, 0.0);
+            let c = top(k) + v3(yard(k), 0.0, 0.0);
             g.bar(c, c + v3(0.0, s * tilt, s), 0.095, 0.05, 8);
             g.bar(c, c - v3(0.0, s * tilt, s), 0.095, 0.05, 8);
         }
@@ -720,7 +764,7 @@ pub fn ship(g: &mut Geo) {
             }
         }
         // What is left of a sail, in strips, still filling now and then.
-        for (yk, wide, drop) in [(0.62f32, 2.5f32, 3.3f32), (0.86, 1.6, 2.4)] {
+        for (yk, wide, drop, tilt) in [(0.64f32, 2.5f32, 3.3f32, -0.10f32), (0.88, 1.6, 2.4, 0.05)] {
             for q in 0..5 {
                 let u0 = -1.0 + 0.4 * q as f32;
                 let long = drop * r.range(0.45, 1.0);
@@ -732,7 +776,8 @@ pub fn ship(g: &mut Geo) {
                         let (u, v) = (u0 + 0.40 * i as f32 / 4.0, j as f32 / 10.0);
                         let taper = 1.0 - 0.45 * v * v;
                         let c = top(yk);
-                        let p = v3(c.x - 0.36 + 0.42 * (PI * v * 0.8).sin() + 0.08 * (v * 7.0 + a).sin() + 0.004 * side, c.y - 0.1 - long * v, (u0 + 0.2 + (u - u0 - 0.2) * taper) * wide);
+                        let z = (u0 + 0.2 + (u - u0 - 0.2) * taper) * wide;
+                        let p = v3(c.x + yard(yk) + 0.42 * (PI * v * 0.8).sin() + 0.08 * v.min(0.2) * 5.0 * (v * 7.0 + a).sin() + 0.0003 * side, c.y - 0.05 + z * tilt - long * v, z);
                         (p, v3(side, 0.12, 0.0), v2(u * 2.0, v * 3.0))
                     });
                     for (i, v) in g.mesh.verts[first..].iter_mut().enumerate() {
@@ -784,7 +829,7 @@ pub fn anchor(g: &mut Geo, h: f32) {
 /// An oyster basket, a coil, and something to tie up to.
 pub fn bollard(g: &mut Geo) {
     g.mat(Mat::Iron, IRON);
-    g.lathe(&[v2(0.24, -0.2), v2(0.24, 0.05), v2(0.15, 0.11), v2(0.13, 0.42), v2(0.20, 0.50), v2(0.20, 0.57), v2(0.10, 0.63), v2(0.0, 0.64)], 14);
+    g.lathe(&[v2(0.24, -0.02), v2(0.24, 0.05), v2(0.15, 0.11), v2(0.13, 0.42), v2(0.20, 0.50), v2(0.20, 0.57), v2(0.10, 0.63), v2(0.0, 0.64)], 14);
 }
 
 pub fn coil(g: &mut Geo, r0: f32, turns: usize) {

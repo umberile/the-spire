@@ -53,7 +53,7 @@ pub fn build(w: &mut World) -> AreaBuilder {
     b.solid("walls", Support::Shell, |g| {
         g.mat(Mat::Plaster, PLASTER);
         let (door, loft) = (street::STORE_DOOR, street::STORE_LOFT);
-        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[door, loft]));
+        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[Hole { sill: -0.04, ..door }, loft]));
         g.boxy(v3(-X - t, -t, BACK - t), v3(X + t, TOP + t, BACK));
         for s in [-1.0f32, 1.0] {
             g.boxy(v3((s * X).min(s * (X + t)), -t, BACK), v3((s * X).max(s * (X + t)), TOP + t, FRONT));
@@ -150,6 +150,7 @@ pub fn build(w: &mut World) -> AreaBuilder {
     bell_cage(w, &mut b, area);
     downstairs(w, &mut b, area);
     upstairs(w, &mut b, area);
+    b.a.zones.push(Zone { name: "store hush", center: v3(0.0, TOP * 0.5, (BACK + FRONT) * 0.5), half: v3(X + 0.3, TOP * 0.5 + 0.5, (FRONT - BACK) * 0.5 + 0.4), yaw: 0.0, sky: 1.0, echo: 0.25, fill: Vec3::ZERO, soft: 1.0, hush: 1.0 });
     b.a.triggers.push(Trigger { id: "store-loft", center: v3(0.0, LOFT + 1.4, -6.0), half: v3(6.9, 1.6, 5.5), text: "It smells of camphor, and wet dog, and four or five kinds of weather. Nothing up here has a label. He knew what it all was.", checkpoint: true });
     b.a.spawn = Iso::new(v3(0.0, LOFT, -3.0), Quat::IDENTITY);
     b.a.floor = -20.0;
@@ -213,8 +214,11 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let (z0, z1) = (BOX.z - 0.30, BOX.z + 0.30);
         g.boxy(v3(-X, 0.0, z0), v3(BOX.x - 0.16, CEIL - 0.001, z0 + 0.05));
         g.boxy(v3(-X, 0.0, z1 - 0.05), v3(BOX.x - 0.16, CEIL - 0.001, z1));
-        for (y0, y1) in [(0.0f32, 0.70f32), (0.78, 1.40), (1.48, 2.10), (2.95, CEIL - 0.001)] {
+        for (y0, y1) in [(0.0f32, 0.70f32), (0.78, 1.40), (1.48, 2.30), (2.80, CEIL - 0.001)] {
             g.boxy(v3(BOX.x - 0.21, y0, z0 + 0.05), v3(BOX.x - 0.16, y1, z1 - 0.05));
+        }
+        for (a, c) in [(z0 + 0.05, BOX.z - 0.19), (BOX.z + 0.19, z1 - 0.05)] {
+            g.boxy(v3(BOX.x - 0.205, 2.295, a), v3(BOX.x - 0.165, 2.805, c));
         }
         // The chain across to the hoist, boxed in too.
         g.boxy(v3(-X, CEIL - 0.20, BOX.z - 2.55), v3(BOX.x - 0.10, CEIL - 0.001, z0));
@@ -685,6 +689,6 @@ fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let boot = props::boot();
     b.solid("seven boots", Support::Rests, |g| {
         // Boots that are much too big, caked with seven different soils.
-        g.place(v3(0.2, f, -11.2), Quat::from_rotation_y(0.3), |g| g.with(Affine3A::from_scale(Vec3::splat(1.9)), |g| boots(g, &boot, [0.20, 0.12, 0.07])));
+        g.place(v3(0.32, f, -11.1), Quat::from_rotation_y(0.3), |g| g.with(Affine3A::from_scale(Vec3::splat(1.9)), |g| boots(g, &boot, [0.20, 0.12, 0.07])));
     });
 }

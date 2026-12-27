@@ -262,7 +262,7 @@ pub fn vault(b: &mut Bot) -> Result<(), String> {
 
 /// Up past the great bell, and out into the air.
 pub fn belfry(b: &mut Bot) -> Result<(), String> {
-    b.path(&[v3(0.4, 0.0, -12.6), v3(-1.4, 0.0, -10.6), v3(0.0, 0.0, -9.6), v3(0.0, 0.0, -8.2)])?;
+    b.path(&[v3(0.4, 0.0, -12.6), v3(0.1, 0.0, -11.4), v3(0.0, 0.0, -9.6), v3(0.0, 0.0, -8.2)])?;
     let r = plate(b, 0);
     b.path(&[v3(0.8, 0.0, -5.60)])?;
     b.plumb_to(r)?;

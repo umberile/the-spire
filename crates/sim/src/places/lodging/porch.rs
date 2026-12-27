@@ -73,7 +73,7 @@ pub fn build() -> World {
     b.a.env = Env { mist_base: BED, shadow_range: 90.0, ..exchange::deep() };
     let doorway = Hole { x: 0.0, w: DW + 0.20, sill: 0.0, spring: DH + 0.08, rise: 0.0 };
     let front = Hole { x: 0.0, w: 2.4, sill: 0.0, spring: 2.45, rise: 0.0 };
-    b.solid("porch", Support::Rests, |g| {
+    b.solid("porch", Support::Shell, |g| {
         g.mat(Mat::Wood, DAMP);
         shell(g, LO, HI, DEEP, [&[doorway], &[], &[front], &[]]);
         // It is built against the end of a quay.

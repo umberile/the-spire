@@ -123,7 +123,7 @@ fn bottom(b: &mut AreaBuilder) {
     b.ghost("sea bed", Support::Shell, |g| {
         let (nx, nz) = (76usize, 190usize);
         let x = |i: usize| { let u = i as f32 / nx as f32 * 2.0 - 1.0; 19.0 * u + 130.0 * u.powi(5) };
-        let z = |j: usize| { let u = j as f32 / nz as f32; 9.0 + 150.0 * u + 130.0 * u.powi(8) };
+        let z = |j: usize| { let u = j as f32 / nz as f32; 3.44 + 155.56 * u + 130.0 * u.powi(8) };
         g.mat(Mat::Earth, [0.80, 0.78, 0.64]);
         g.sheet(nx, nz, |i, j| {
             let (x, z) = (x(i), z(nz - j));
@@ -167,7 +167,7 @@ fn bottom(b: &mut AreaBuilder) {
             for q in 0..if k < 70 { 3 } else { 2 } {
                 let (x, z) = (x + 0.32 * (q as f32 * 2.3 + k as f32).sin(), z + 0.32 * (q as f32 * 2.1 + k as f32).cos());
                 let h = h * (1.0 - 0.22 * q as f32);
-                g.at(v3(x, ground(x, z) - 0.05, z), |g| kelp(g, &mut r, h));
+                g.at(v3(x, ground(x, z) - 0.25, z), |g| kelp(g, &mut r, h));
             }
         }
     });
@@ -202,7 +202,7 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
     b.solid("sea wall", Support::Fixed, |g| {
         let z = crate::places::lodging::porch::FACE;
         g.mat(Mat::Carved, [0.60, 0.60, 0.53]);
-        g.bevel(v3(-13.0, 7.32, z - 0.5), v3(13.0, 7.62, z + 0.30), 0.03);
+        g.bevel(v3(-13.03, 7.32, z - 0.5), v3(13.03, 7.62, z + 0.30), 0.03);
         g.bevel(v3(-13.0, 5.60, z - 0.02), v3(13.0, 5.72, z + 0.07), 0.015);
         for x in [-12.6f32, -8.6, 8.9, 12.6] {
             g.bevel(v3(x - 0.4, QUAY - 0.05, z - 0.02), v3(x + 0.4, 5.60, z + 0.20), 0.03);
@@ -214,6 +214,17 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
         }
     });
     let z = crate::places::lodging::porch::FACE;
+    // The same wall going on, to either side, until there is too much water to see it through.
+    b.ghost("harbour wall", Support::Shell, |g| {
+        for s in [-1.0f32, 1.0] {
+            g.mat(Mat::Rubble, [0.36, 0.39, 0.36]);
+            let (a, c) = ((s * 12.9).min(s * 149.0), (s * 12.9).max(s * 149.0));
+            g.boxy(v3(a, BED - 1.0, z - 0.8), v3(c, 5.2, z - 0.25));
+            g.mat(Mat::Carved, [0.50, 0.51, 0.45]);
+            g.boxy(v3(a, 5.2, z - 0.95), v3(c, 5.45, z - 0.10));
+        }
+    })
+    .solid = true;
     sign(b, "high water board", Iso::new(v3(0.0, 4.62, z + 0.02), Quat::IDENTITY), 3.4, 0.86, 0.20, "HIGH WATER\nevery day for nine hundred years");
 
     b.solid("quay", Support::Rests, |g| {
@@ -260,13 +271,13 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
             if x.abs() < 2.1 {
                 continue;
             }
-            let at = v3(x, QUAY - r.range(0.2, 1.4), EDGE + 0.01);
+            let at = v3(x, QUAY - r.range(0.2, 1.4), EDGE);
             let n = 2 + r.int(4);
             weed(g, &mut r, at, n);
         }
         g.at(v3(0.0, BED, EDGE + 0.005), |g| {
-            barnacles(g, &mut r, -12.8, -2.0, 2.6, 60);
-            barnacles(g, &mut r, 2.0, 12.8, 2.6, 60);
+            barnacles(g, &mut r, -12.8, -2.1, 2.6, 60, &|_, _| Some(0.0));
+            barnacles(g, &mut r, 2.1, 12.8, 2.6, 60, &|_, _| Some(0.0));
         });
     });
     b.solid("harbour steps", Support::Rests, |g| {
@@ -282,7 +293,7 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
             // Cheeks, stepping down beside it.
             for k in 0..3 {
                 let (z0, z1) = (EDGE + 1.85 * k as f32, EDGE + 1.85 * (k + 1) as f32);
-                let y = QUAY - 1.08 * k as f32;
+                let y = QUAY - 0.012 - 1.08 * k as f32;
                 g.boxy(v3((s * 1.66).min(s * 2.02), BED - 0.6, z0), v3((s * 1.66).max(s * 2.02), y, z1));
             }
         }
@@ -300,9 +311,9 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
         g.mat(Mat::Wood, TIMBER);
         for s in [-1.0f32, 1.0] {
             let x = p.x + s * 0.92;
-            g.bevel(v3(x - 0.09, QUAY - 0.05, p.z - 0.09), v3(x + 0.09, p.y + 0.42, p.z + 0.09), 0.015);
+            g.bevel(v3(x - 0.09, QUAY - 0.03, p.z - 0.09), v3(x + 0.09, p.y + 0.42, p.z + 0.09), 0.015);
             for e in [-1.0f32, 1.0] {
-                g.bar(v3(x, QUAY - 0.02, p.z + e * 0.80), v3(x, p.y - 0.55, p.z), 0.062, 0.055, 7);
+                g.bar(v3(x, QUAY + 0.03, p.z + e * 0.80), v3(x, p.y - 0.55, p.z), 0.062, 0.055, 7);
             }
             g.bevel(v3(x - 0.13, QUAY - 0.02, p.z - 1.0), v3(x + 0.13, QUAY + 0.10, p.z + 1.0), 0.015);
         }
@@ -326,7 +337,7 @@ fn harbour(w: &mut World, b: &mut AreaBuilder) {
     g.bar(v3(0.0, -0.02, 0.0), v3(0.0, -0.10, 0.0), 0.03, 0.03, 8);
     w.meshes.push(g.mesh);
     w.nodes.push(Node { name: "tide bell", area: 0, pose: Iso::new(TIDE, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 392.0, ring: "bell-2", when: "tide-hung" });
-    let board = Iso::yaw(v3(TIDE.x + 0.92, QUAY + 1.32, TIDE.z), FRAC_PI_2).then_z(0.105);
+    let board = Iso::yaw(v3(TIDE.x + 0.92, QUAY + 1.32, TIDE.z), FRAC_PI_2).then_z(0.095);
     sign(b, "tide bell board", board, 0.34, 0.42, 0.040, "TIDE BELL\n\nremoved for\nits own\nsafety\n\nC.V.");
     b.interact(Interact::new("tide-ring", "Ring the bell", Verb::Ring { node: 0, note: 392.0 }, TIDE - Vec3::Y * 0.65, 0.42, 2.6).after("tide-hung").until("bell-2"));
 
@@ -365,7 +376,7 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
             g.mat(Mat::Wood, shade([0.44, 0.38, 0.30], r.range(0.8, 1.1)));
             g.quad(v3(x0 - 0.08, y + 0.045, a + 0.194), v3(x1, y + 0.045, a + 0.194), v3(x1, y + 0.045, a), v3(x0 - 0.08, y + 0.045, a));
         }
-        g.boxy(v3(x0 - 0.08, y, z0), v3(x0 - 0.04, y + 0.045, z1));
+        g.boxy(v3(x0 - 0.08, y, z0), v3(x0 - 0.04, y + 0.038, z1));
         // Corner posts, a beam over the counter, a tarred roof.
         g.mat(Mat::Wood, shade(paint, 0.7));
         for z in [z0 + 0.02, z1 - 0.02] {
@@ -383,7 +394,7 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
             if s > 0.0 { g.quad(q[1] + d, q[0] + d, q[3] + d, q[2] + d) } else { g.quad(q[0] + d, q[1] + d, q[2] + d, q[3] + d) }
         }
         g.mat(Mat::Wood, shade(paint, 1.1));
-        for x in [x0 - 0.02, x1 + 0.05] {
+        for x in [x0 - 0.012, x1 + 0.05] {
             let q = [v3(x, top + 0.04, z0 - 0.08), v3(x, top + 0.04, z1 + 0.08), v3(x, ridge.y - 0.04, ridge.z)];
             g.tri(q[0], q[1], q[2]);
             g.tri(q[1], q[0], q[2]);
@@ -515,9 +526,9 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
     let post = v3(2.55, QUAY - 0.012, 7.55);
     b.solid("harbour notice post", Support::Rests, |g| {
         g.mat(Mat::Wood, TIMBER);
-        g.bevel(post + v3(-0.05, -0.02, -0.05), post + v3(0.05, 1.75, 0.05), 0.01);
+        g.bevel(post + v3(-0.05, -0.005, -0.05), post + v3(0.05, 1.75, 0.05), 0.01);
     });
-    let at = Iso::yaw(post + Vec3::Y * 1.38, PI + 0.25).then_z(0.075);
+    let at = Iso::yaw(post + Vec3::Y * 1.38, PI + 0.25).then_z(0.068);
     sign(b, "harbour notice", at, 0.62, 0.52, 0.050, "TO ALL MASTERS\n\nThe harbour is\nclosed. It has\nbeen moved.\n\nLook up.");
     b.interact(Interact::new("harbour-notice", "Read the small print", Verb::Read("harbour-notice"), at.p, 0.36, 2.4));
 }
@@ -742,7 +753,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     let (ex0, ex1, ez0, ez1) = (8.1f32, 21.9f32, 57.1f32, 76.9f32);
     let (tx, tz) = (1.15f32, 1.15f32);
     let (y0, y1) = (eaves + 0.24, eaves + 3.7);
-    b.solid("market roof", Support::Rests, |g| {
+    b.solid("market roof", Support::Fixed, |g| {
         let m = MARKET;
         let low = [v3(ex0, y0, ez0), v3(ex1, y0, ez0), v3(ex1, y0, ez1), v3(ex0, y0, ez1)];
         let high = [v3(m.x - tx, y1, m.z - tz), v3(m.x + tx, y1, m.z - tz), v3(m.x + tx, y1, m.z + tz), v3(m.x - tx, y1, m.z + tz)];
@@ -770,7 +781,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         // The lantern: four posts and a cap with a hole in it.
         let (l0, l1) = (y1 - 0.14, y1 + 1.7);
         for (a, d) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            g.bevel(v3(m.x + a * tx - 0.09, l0, m.z + d * tz - 0.09), v3(m.x + a * tx + 0.09, l1, m.z + d * tz + 0.09), 0.015);
+            g.bevel(v3(m.x + a * tx - 0.09, l0, m.z + d * tz - 0.09), v3(m.x + a * tx + 0.09, l1 + 0.21, m.z + d * tz + 0.09), 0.015);
         }
         for (a, d) in [(v3(-tx, 0.0, -tz - 0.07), v3(tx, 0.18, -tz + 0.07)), (v3(-tx, 0.0, tz - 0.07), v3(tx, 0.18, tz + 0.07)), (v3(-tx - 0.07, 0.0, -tz + 0.07), v3(-tx + 0.07, 0.18, tz - 0.07)), (v3(tx - 0.07, 0.0, -tz + 0.07), v3(tx + 0.07, 0.18, tz - 0.07))] {
             for y in [l0, l1 - 0.18] {
@@ -806,7 +817,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         w.parts[k].solid = false;
     };
     drip("leak-above", throat - 0.02, SEA + 0.1, Drive::While("", "never"), Motion::Spin { axis: Vec3::Y, rate: 7.0 });
-    drip("leak", floor + 0.50, throat - 0.02, Drive::While("", "louvre-shut"), Motion::Here);
+    drip("leak", floor + 0.43, throat - 0.02, Drive::While("", "louvre-shut"), Motion::Here);
     for s in [-1.0f32, 1.0] {
         let mut g = Geo::default();
         g.mat(Mat::Iron, IRON);
@@ -845,7 +856,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         ring(g, 1.34, 0.94, 0.50, 0.60);
         ring(g, 1.40, 1.25, 0.0, 0.12);
         g.mat(Mat::Gilt, [0.12, 0.19, 0.20]);
-        g.prism(&oct(1.0), 0.0, 0.44);
+        g.prism(&oct(1.0), 0.01, 0.44);
     }));
     // Slabs, with what they were selling the day it stopped.
     b.solid("fish slabs", Support::Rests, |g| {
@@ -908,8 +919,8 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
 fn rows(g: &mut Geo, holes: &[Hole], back: f32, trim: Tint, barred: bool) {
     for h in holes {
         g.mat(Mat::Carved, trim);
-        g.bevel(v3(h.x - h.w * 0.5 - 0.12, h.sill - 0.13, -0.03), v3(h.x + h.w * 0.5 + 0.12, h.sill, 0.12), 0.018);
-        g.arch_trim(*h, 0.0, &[v2(0.0, -0.02), v2(0.0, 0.045), v2(0.16, 0.045), v2(0.16, -0.02)], 8);
+        g.bevel(v3(h.x - h.w * 0.5 - 0.12, h.sill - 0.13, -0.03), v3(h.x + h.w * 0.5 + 0.12, h.sill + 0.012, 0.12), 0.018);
+        g.arch_trim(*h, 0.0, &trim_section(0.0, 0.16, 0.045), 8);
         window(g, v3(h.x, h.sill, 0.0), h.w, h.top() - h.sill, back, (2, 3), [0.30, 0.34, 0.32], (Mat::Marble, WET));
         if barred {
             g.mat(Mat::Iron, IRON);
@@ -1010,9 +1021,15 @@ fn store(w: &mut World, b: &mut AreaBuilder) {
             if y == 4.05 && (x - loft.x).abs() < 3.6 || y == 8.0 && (x - loft.x).abs() < 3.4 {
                 continue;
             }
-            weed(g, &mut r, v3(x, y, 0.06), 3);
+            weed(g, &mut r, v3(x, if y > 11.0 { high + 0.1 } else { y + 0.02 }, if y > 11.0 { 0.21 } else { 0.06 }), 3);
         }
-        barnacles(g, &mut r, -half + 0.1, 2.2, 1.5, 40);
+        barnacles(g, &mut r, -half + 0.1, 2.2, 1.5, 40, &|x, y| {
+            if y < 0.92 {
+                Some(0.10)
+            } else {
+                (y > 1.0 && !wins.iter().any(|o| (x - o.x).abs() < o.w * 0.5 + 0.28 && y > o.sill - 0.22 && y < o.top() + 0.3)).then_some(0.0)
+            }
+        });
     }));
     way(b, "store", at, UP, STORE_DOOR);
     b.door("store-shut");
@@ -1092,6 +1109,10 @@ fn custom(w: &mut World, b: &mut AreaBuilder) {
         }
         g.bevel(v3(door.x - 1.25, door.spring + 0.03, -0.02), v3(door.x + 1.25, door.spring + 0.34, 0.20), 0.02);
         g.bevel(v3(door.x - 1.40, door.spring + 0.34, -0.02), v3(door.x + 1.40, door.spring + 0.46, 0.34), 0.02);
+        // Two battens for the notice.
+        for x in [1.40f32, 1.84] {
+            g.bevel(v3(door.x + x - 0.05, 1.86, -0.02), v3(door.x + x + 0.05, 2.44, 0.122), 0.008);
+        }
         // His face over the door, small, as if he had been embarrassed about it.
         g.place(v3(door.x, door.spring + 0.52, 0.02), Quat::IDENTITY, |g| g.with(Affine3A::from_scale(Vec3::splat(1.35)), |g| crate::places::emblem::emblem(g, 0.012)));
     }));
@@ -1195,7 +1216,7 @@ fn exchange(w: &mut World, b: &mut AreaBuilder) {
                 g.mat(Mat::Ashlar, c);
                 g.at(v3(0.0, 0.0, -0.3), |g| g.wall(-r + 0.0, r, y0, 40.0, 0.6, &[arch]));
                 g.mat(Mat::Carved, shade(c, 1.12));
-                g.arch_trim(arch, 0.0, &[v2(0.0, -0.02), v2(0.0, 0.09), v2(0.26, 0.09), v2(0.26, -0.02)], 16);
+                g.arch_trim(arch, 0.0, &trim_section(0.0, 0.26, 0.09), 16);
                 for (y, o, t) in [(21.6f32, 0.14f32, 0.16f32), (21.76, 0.28, 0.16), (30.2, 0.16, 0.18), (30.38, 0.34, 0.20)] {
                     g.bevel(v3(-r - o, y, -0.02), v3(r + o, y + t, o), 0.02);
                 }
@@ -1262,7 +1283,7 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [
         ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
-        ("market", vec![on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0), on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 11.0),
+        ("market", vec![on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0), on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 11.0),
         ("street", vec![on(-2.6, 85.0, 3.0), on(1.4, 100.0, 1.5), on(-2.0, 118.0, 3.5)], false, (v3(-9.4, 0.0, 78.0), v3(7.6, 0.0, 126.0)), 14.0),
     ] {
         w.auditors.push(Auditor { id, area: 0, round, ring, face: Vec3::NEG_Z, leash, keen, done: v3(0.0, 0.0, 139.5), body, head, dark });

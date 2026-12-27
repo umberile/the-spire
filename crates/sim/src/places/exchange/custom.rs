@@ -43,7 +43,7 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
     let t = WALL * 0.5;
     b.solid("walls", Support::Shell, |g| {
         g.mat(Mat::Plaster, PAINT);
-        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[street::CUSTOM_DOOR]));
+        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[Hole { sill: -0.04, ..street::CUSTOM_DOOR }]));
         g.boxy(v3(-X - t, -t, BACK - t), v3(X + t, TOP + t, BACK));
         for s in [-1.0f32, 1.0] {
             g.boxy(v3((s * X).min(s * (X + t)), -t, BACK), v3((s * X).max(s * (X + t)), TOP + t, FRONT));
@@ -70,7 +70,7 @@ pub fn build(w: &mut World, faces: (usize, usize, usize)) -> AreaBuilder {
         g.place(v3(PART, 0.0, MID), Quat::from_rotation_y(FRAC_PI_2), |g| {
             // Local x runs towards -z.
             let gap = Hole { x: -((GAP.0 + GAP.1) * 0.5 - MID), w: GAP.1 - GAP.0, sill: 3.9, spring: TOP + 0.02, rise: 0.0 };
-            g.front(-half, half, 0.0, TOP + 0.02, 0.24, &[Hole { x: -(-5.3 - MID), ..DOOR }, gap]);
+            g.front(-half, half, -0.05, TOP + 0.02, 0.24, &[Hole { x: -(-5.3 - MID), sill: -0.04, ..DOOR }, gap]);
             g.mat(Mat::Panel, OAK);
             for s in [-1.0f32, 1.0] {
                 let (o, x) = (DOOR, -(-5.3 - MID));
@@ -156,7 +156,7 @@ fn lights(w: &mut World, b: &mut AreaBuilder, area: usize) {
                     g.bar(v3(q.x * 0.044, -0.06, q.y * 0.044), v3(q.x * 0.045, 0.29, q.y * 0.045), 0.003, 0.003, 5);
                 }
                 g.mat(Mat::Wax, [0.10, 0.30, 0.17]);
-                g.lathe(&[v2(0.24, 0.13), v2(0.15, 0.24), v2(0.05, 0.285), v2(0.05, 0.280), v2(0.147, 0.234), v2(0.236, 0.126)], 28);
+                g.lathe(&[v2(0.24, 0.13), v2(0.15, 0.24), v2(0.05, 0.285), v2(0.05, 0.280), v2(0.147, 0.234), v2(0.236, 0.126), v2(0.24, 0.13)], 28);
             });
         });
         const ID: [&str; 4] = ["custom-lamp-0", "custom-lamp-1", "custom-lamp-2", "custom-lamp-3"];
@@ -209,11 +209,11 @@ fn lobby(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
         g.mat(Mat::Gilt, [0.40, 0.33, 0.16]);
         // An ear trumpet, a horn, a hand-bell without its tongue, a whistle.
-        g.place(v3(PART - 0.38, 0.75, -8.9), Quat::from_rotation_z(1.35), |g| g.lathe(&[v2(0.012, -0.20), v2(0.014, 0.05), v2(0.035, 0.16), v2(0.095, 0.24), v2(0.088, 0.24), v2(0.030, 0.16), v2(0.010, 0.05)], 18));
+        g.place(v3(PART - 0.38, 0.7035, -8.9), Quat::from_rotation_z(1.384), |g| g.lathe(&[v2(0.012, -0.20), v2(0.014, 0.05), v2(0.035, 0.16), v2(0.095, 0.24), v2(0.088, 0.24), v2(0.030, 0.16), v2(0.010, 0.05)], 18));
         g.at(v3(PART - 0.38, 1.255, -9.3), |g| g.lathe(&[v2(0.0, 0.0), v2(0.07, 0.0), v2(0.052, 0.05), v2(0.040, 0.11), v2(0.012, 0.13), v2(0.010, 0.22), v2(0.0, 0.225)], 18));
         g.at(v3(PART - 0.36, 1.255, -8.85), |g| g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.038, 0.035), v2(0.030, 0.08), v2(0.010, 0.095), v2(0.008, 0.16), v2(0.0, 0.165)], 16));
         g.mat(Mat::Bark, [0.50, 0.36, 0.20]);
-        g.place(v3(PART - 0.36, 0.70, -9.5), Quat::from_rotation_y(0.7) * Quat::from_rotation_z(1.571), |g| g.lathe(&[v2(0.0, -0.18), v2(0.012, -0.18), v2(0.012, 0.18), v2(0.0, 0.18)], 10));
+        g.place(v3(PART - 0.36, 0.6665, -9.5), Quat::from_rotation_y(0.7) * Quat::from_rotation_z(1.571), |g| g.lathe(&[v2(0.0, -0.18), v2(0.012, -0.18), v2(0.012, 0.18), v2(0.0, 0.18)], 10));
     });
     let form = letter + v3(0.02, 0.0, 0.0);
     b.solid("waiting ticket", Support::Rests, |g| g.place(form.with_y(0.452), Quat::from_rotation_y(1.2), |g| {
@@ -324,9 +324,13 @@ fn long_room(w: &mut World, b: &mut AreaBuilder, area: usize, (body, head, dark)
             }
             g.at(p - Vec3::Y * (drop + 0.05), |g| g.lathe(&[v2(0.0, 0.0), v2(0.24, 0.02), v2(0.34, 0.07), v2(0.33, 0.07), v2(0.23, 0.032), v2(0.0, 0.012)], 26));
         }
-        // It is not quite touching the pan.
+        g.mat(Mat::Cloth, [0.40, 0.34, 0.24]);
+        g.at(beam[2] - v3(0.0, 0.80, 0.0), |g| g.with(Affine3A::from_scale(v3(0.21, 0.19, 0.20)), |g| ball(g, 12)));
+    }));
+    // It is not quite touching the pan.
+    b.solid("small moon", Support::Floats, |g| g.at(s, |g| {
         g.mat(Mat::Glow, [0.090, 0.092, 0.082]);
-        g.at(beam[0] - Vec3::Y * 0.70, |g| {
+        g.at(v3(-0.95, 1.48, 0.0), |g| {
             let first = g.mesh.verts.len();
             g.with(Affine3A::from_scale(Vec3::splat(0.175)), |g| ball(g, 26));
             for v in &mut g.mesh.verts[first..] {
@@ -337,8 +341,6 @@ fn long_room(w: &mut World, b: &mut AreaBuilder, area: usize, (body, head, dark)
                 }
             }
         });
-        g.mat(Mat::Cloth, [0.40, 0.34, 0.24]);
-        g.at(beam[2] - v3(0.0, 0.80, 0.0), |g| g.with(Affine3A::from_scale(v3(0.21, 0.19, 0.20)), |g| ball(g, 12)));
     }));
     b.a.lights.push(Light { pos: s + v3(-0.95, 1.50, 0.45), color: v3(0.70, 0.80, 0.86) * 0.7, radius: 4.0, shadow: false, flicker: 0.0 });
     // More of them, in a cabinet, waiting their turn.
@@ -401,6 +403,6 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
         part(w, ID[k], area, Iso::new(v3(WELL.x, TOP + 0.10 + 0.014 * (k % 2) as f32, z), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::X, angle: 1.45 }, Drive::Flag("slats-open"), 1.1, if k == 2 { Noise::Wood } else { Noise::None });
     }
     w.tuned.push(Tuned { id: "slats", area, pos: WELL + Vec3::Y * 0.1, note: 659.25, flag: "slats-open", toggles: false, when: "", deaf: "", within: 6.0 });
-    b.interact(Interact::new("third-bell", "Ring the bell", Verb::Ring { node, note: 659.25 }, at - Vec3::Y * 0.50, 0.40, 2.9).after("slats-open").until("bell-3"));
+    b.interact(Interact::new("third-bell", "Ring the bell", Verb::Ring { node, note: 659.25 }, at - Vec3::Y * 0.50, 0.90, 3.0).after("slats-open").until("bell-3"));
     b.opening_up("over the lobby", Vec3::NEG_Y, &[v3(-9.2, TOP, -4.4), v3(-7.2, TOP, -5.3)]);
 }

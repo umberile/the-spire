@@ -45,7 +45,7 @@ pub fn build(w: &mut World, (body, head, dark): (usize, usize, usize)) -> AreaBu
     let wins = [-3.9f32, -7.5, -11.1].map(|z| Hole { x: z, w: 1.7, sill: 3.6, spring: 7.6, rise: 1.0 });
     b.solid("walls", Support::Shell, |g| {
         g.mat(Mat::Ashlar, STONE);
-        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[street::HALL_DOOR]));
+        g.at(v3(0.0, 0.0, FRONT + t * 0.5), |g| g.front(-X - t, X + t, -t, TOP + t, t, &[Hole { sill: -0.04, ..street::HALL_DOOR }]));
         g.boxy(v3(-X - t, -t, BACK - t), v3(X + t, TOP + t, BACK));
         for s in [-1.0f32, 1.0] {
             // Windows on nothing but the sea.
@@ -88,7 +88,7 @@ pub fn build(w: &mut World, (body, head, dark): (usize, usize, usize)) -> AreaBu
         for s in [-1.0f32, 1.0] {
             for h in wins {
                 g.place(v3(s * X, 0.0, h.x), Quat::from_rotation_y(-s * FRAC_PI_2), |g| {
-                    g.arch_trim(Hole { x: 0.0, ..h }, 0.0, &[v2(0.0, -0.02), v2(0.0, 0.08), v2(0.22, 0.08), v2(0.22, -0.02)], 16);
+                    g.arch_trim(Hole { x: 0.0, ..h }, 0.0, &trim_section(0.0, 0.22, 0.08), 16);
                     g.bevel(v3(-h.w * 0.5 - 0.3, h.sill - 0.2, -0.02), v3(h.w * 0.5 + 0.3, h.sill, 0.18), 0.02);
                 });
             }
@@ -177,8 +177,8 @@ fn floor(w: &mut World, b: &mut AreaBuilder, area: usize) {
     });
     // Boards, with what things fetched on the last day.
     let boards: [(f32, &'static str); 2] = [
-        (-4.25, "CLOSING PRICES\n\nFog, per bank ...... 11\nTides (spring) ..... 40\nTides (neap) ....... 12\nGulls, assorted ..... 0\nHarbour, one ...... 900\nLighthouse, w. light 210"),
-        (4.95, "LAST LOT\n\nVoice, one city's,\ncomplete: bells, cries,\nshutters, rain on slates,\nchildren, and Sundays.\n\nSOLD"),
+        (-3.35, "CLOSING PRICES\n\nFog, per bank ...... 11\nTides (spring) ..... 40\nTides (neap) ....... 12\nGulls, assorted ..... 0\nHarbour, one ...... 900\nLighthouse, w. light 210"),
+        (3.35, "LAST LOT\n\nVoice, one city's,\ncomplete: bells, cries,\nshutters, rain on slates,\nchildren, and Sundays.\n\nSOLD"),
     ];
     for (x, text) in boards {
         b.solid(if x < 0.0 { "west board" } else { "east board" }, Support::Fixed, |g| {
@@ -219,7 +219,7 @@ fn floor(w: &mut World, b: &mut AreaBuilder, area: usize) {
 fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.solid("vault wall", Support::Rests, |g| {
         g.mat(Mat::Ashlar, STONE);
-        g.at(v3(0.0, 0.0, VAULT - 0.15), |g| g.front(-X, X, 0.0, TOP, 0.30, &[VDOOR]));
+        g.at(v3(0.0, 0.0, VAULT - 0.15), |g| g.front(-X, X, -0.05, TOP, 0.30, &[Hole { sill: -0.04, ..VDOOR }]));
         // The room behind it, plated.
         g.mat(Mat::Iron, [0.30, 0.32, 0.31]);
         let z = VAULT - 0.30;
@@ -233,7 +233,7 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
         g.boxy(v3(-VDOOR.w * 0.5 - 0.02, VDOOR.top() + 0.02, z - 0.05), v3(VDOOR.w * 0.5 + 0.02, VTOP, z + 0.001));
         g.mat(Mat::Carved, shade(STONE, 1.2));
-        g.arch_trim(VDOOR, VAULT, &[v2(0.0, -0.02), v2(0.0, 0.05), v2(0.10, 0.07), v2(0.12, 0.05), v2(0.30, 0.05), v2(0.30, -0.02)], 24);
+        g.arch_trim(VDOOR, VAULT, &trim_section(0.0, 0.30, 0.07), 24);
     });
     // The door: a plug of iron, hinged on the left, too thick to argue with.
     let mut g = Geo::default();
@@ -265,6 +265,8 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.place(v3(0.0, VDOOR.spring, 0.03), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(0.0, 0.0), v2(0.20, 0.0), v2(0.17, 0.05), v2(0.15, 0.13), v2(0.0, 0.15)], 26));
         g.place(v3(0.0, VDOOR.spring - 0.10, 0.17), Quat::IDENTITY, |g| g.with(Affine3A::from_scale(Vec3::splat(0.5)), |g| crate::places::emblem::emblem(g, 0.014)));
     });
+    // It swings, so nothing on it may take its grain from the room.
+    g.mesh.verts.iter_mut().for_each(|v| v.mat &= !FROM_SIDES);
     part(w, "vault-door", area, Iso::new(v3(-VDOOR.w * 0.5, 0.0, VAULT + 0.02), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::Y, angle: -1.75 }, Drive::Flag("vault-open"), 0.16, Noise::Iron);
     let l = v3(0.0, 3.25, VAULT + 1.15);
     b.solid("door lamp", Support::Fixed, |g| {
@@ -397,7 +399,7 @@ fn shaft(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 }
                 // Louvres, which the sea shows through.
                 let o = Hole { x: 0.0, w: 2.4, sill: 23.2, spring: 26.2, rise: 1.0 };
-                g.arch_trim(o, t * 0.5, &[v2(0.0, -0.02), v2(0.0, 0.10), v2(0.20, 0.10), v2(0.20, -0.02)], 18);
+                g.arch_trim(o, t * 0.5, &trim_section(0.0, 0.20, 0.10), 18);
                 g.mat(Mat::Glow, [0.030, 0.062, 0.066]);
                 let mut p = vec![v2(-1.2, o.sill), v2(1.2, o.sill)];
                 p.extend((0..=16).map(|i| { let a = PI * i as f32 / 16.0; v2(1.2 * a.cos(), o.spring + 1.2 * a.sin()) }));
@@ -459,7 +461,7 @@ fn shaft(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.solid("great bell, felt", Support::Fixed, |g| g.at(at - Vec3::Y * 0.28, |g| {
         g.mat(Mat::Gilt, bell::METAL);
         g.lathe(&[v2(0.0, -1.79), v2(1.18, -1.79), v2(0.90, -1.20), v2(0.70, -0.50), v2(0.45, -0.10), v2(0.0, 0.0)], 16);
-        g.boxy(v3(-1.40, 0.0, -0.15), v3(1.40, 0.42, 0.15));
+        g.boxy(v3(-1.43, 0.0, -0.15), v3(1.43, 0.42, 0.15));
     })).unseen = true;
     // The same bell as the street sees it.
     let out = street::hall_front();

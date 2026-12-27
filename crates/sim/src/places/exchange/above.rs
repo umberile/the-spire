@@ -50,7 +50,7 @@ pub fn build() -> AreaBuilder {
         weather: 0.5,
         ..Default::default()
     };
-    b.solid("tower top", Support::Rests, |g| {
+    b.solid("tower top", Support::Shell, |g| {
         g.mat(Mat::Ashlar, STONE);
         let low = FOOT - 0.3;
         // Solid, but for the stair.
@@ -69,7 +69,7 @@ pub fn build() -> AreaBuilder {
         }
         for (a, c) in [(v3(WX.0, -0.02, WZ.0), v3(WX.1 + 0.18, 0.0, WZ.0)), (v3(WX.1 + 0.18, -0.02, WZ.1), v3(WX.0, 0.0, WZ.1)), (v3(WX.0, -0.02, WZ.1), v3(WX.0, 0.0, WZ.0)), (v3(WX.1 + 0.18, -0.02, WZ.0), v3(WX.1 + 0.18, 0.0, WZ.1))] {
             // The edge of the flags, round the hole.
-            g.quad(v3(c.x, a.y, c.z), v3(a.x, a.y, a.z), v3(a.x, c.y, a.z), v3(c.x, c.y, c.z));
+            g.quad(v3(a.x, a.y, a.z), v3(c.x, a.y, c.z), v3(c.x, c.y, c.z), v3(a.x, c.y, a.z));
         }
         // String course and parapet, open in front.
         let o = 0.28;
@@ -139,12 +139,12 @@ pub fn build() -> AreaBuilder {
     sea.solid = true;
     // Down the outside, to where the boat is.
     let (stage, z0) = (WATER + 0.32, HALF + 0.28);
-    b.solid("landing steps", Support::Rests, |g| {
+    b.solid("landing steps", Support::Fixed, |g| {
         let n = 11;
         for k in 0..n {
             let y = (stage) * (k as f32 + 1.0) / (n + 1) as f32;
             g.mat(Mat::Carved, shade(STONE, 0.86 + 0.05 * (k % 3) as f32));
-            g.bevel(v3(-0.80, FOOT - 0.3, z0 - 0.02 + 0.29 * k as f32), v3(0.80, y, z0 + 0.29 * (k + 1) as f32), 0.012);
+            g.bevel(v3(-0.80, FOOT - 0.3, if k == 0 { HALF - 0.02 } else { z0 - 0.02 + 0.29 * k as f32 }), v3(0.80, y, z0 + 0.29 * (k + 1) as f32), 0.012);
         }
         g.quad(v3(-0.78, 0.0, z0 + 0.0), v3(0.78, 0.0, z0), v3(0.78, 0.0, HALF - 0.01), v3(-0.78, 0.0, HALF - 0.01));
         g.mat(Mat::Wood, [0.46, 0.42, 0.35]);
@@ -154,6 +154,8 @@ pub fn build() -> AreaBuilder {
             g.bevel(v3(-1.15, stage - 0.06, z + 0.006), v3(1.15, stage, z + 0.229), 0.008);
         }
         g.mat(Mat::Wood, TIMBER);
+        // The end of it is let into the last step.
+        g.bevel(v3(-1.12, stage - 0.20, z1 - 0.10), v3(1.12, stage - 0.055, z1 + 0.12), 0.01);
         for x in [-1.05f32, 1.05] {
             for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
                 g.bar(v3(x, FOOT - 0.3, z), v3(x, stage + if z > z1 + 1.0 { 0.75 } else { -0.02 }, z), 0.085, 0.080, 9);
@@ -190,7 +192,7 @@ pub fn build() -> AreaBuilder {
     });
     b.interact(Interact::new("to-the-greenwood", "Step into the boat", Verb::Finish("greenwood"), at + v3(-0.25, 0.42, 0.0), 0.55, 2.9));
     let sign = Iso::yaw(v3(-1.05, stage + 1.10, z1 + 1.4), 0.95 + FRAC_PI_2 * 1.05);
-    b.solid("ferry board", Support::Rests, |g| {
+    b.solid("ferry board", Support::Fixed, |g| {
         g.mat(Mat::Wood, TIMBER);
         g.bar(v3(-1.05, stage + 0.70, z1 + 1.4), v3(-1.05, stage + 1.42, z1 + 1.4), 0.045, 0.045, 8);
         g.place(sign.p, sign.q, |g| {
@@ -206,8 +208,8 @@ pub fn build() -> AreaBuilder {
         for x in [-0.6f32, 0.6] {
             g.bevel(v3(x - 0.04, 0.0, -0.20), v3(x + 0.04, 0.42, 0.20), 0.008);
         }
-        for z in [-0.19f32, 0.01] {
-            g.bevel(v3(-0.78, 0.42, z), v3(0.78, 0.46, z + 0.18), 0.008);
+        for z in [-0.195f32, -0.063, 0.069] {
+            g.bevel(v3(-0.78, 0.418, z), v3(0.78, 0.46, z + 0.133), 0.008);
         }
     }));
     b.solid("bench book", Support::Rests, |g| g.place(seat + v3(0.0, 0.461, -0.25), Quat::from_rotation_y(-FRAC_PI_2 + 0.2), |g| props::open_book(g, 0.34, [0.12, 0.20, 0.10], 12)));
@@ -240,7 +242,7 @@ pub fn build() -> AreaBuilder {
 fn wood(b: &mut AreaBuilder) {
     let shore = |x: f32| 128.0 + 14.0 * (x * 0.021).sin() + 6.0 * (x * 0.07 + 1.0).sin() + x.abs().max(60.0) * 0.12;
     let rise = |x: f32, d: f32| WATER - 0.6 + d * 0.105 + 3.0 * (x * 0.018 + 0.6).sin() * (d / 60.0).min(1.0) + (d * 0.02).powi(2) * 2.0;
-    b.ghost("greenwood shore", Support::Rests, |g| {
+    b.ghost("greenwood shore", Support::Shell, |g| {
         g.mat(Mat::Grass, [0.52, 0.50, 0.22]);
         g.sheet(60, 14, |i, j| {
             let (x, d) = ((i as f32 - 30.0) * 14.0, (14 - j) as f32 * 9.0 - 4.0);
@@ -286,23 +288,23 @@ fn wood(b: &mut AreaBuilder) {
         }
         for _ in 0..1500 {
             let x = r.s() * 390.0;
-            let d = 4.0 + 120.0 * r.f().powf(1.3);
+            let d = 4.0 + 114.0 * r.f().powf(1.3);
             // A ride cut straight back into it, with the light coming down.
             if (x - 8.0).abs() < 5.5 + d * 0.03 {
                 continue;
             }
             let h = r.range(9.0, 17.0);
             let at = v3(x, rise(x, d) - 0.3, shore(x) + d);
-            if d < 30.0 {
+            {
                 g.mat(Mat::Bark, [0.16, 0.13, 0.09]);
-                g.bar(at, at + v3(r.s() * 0.5, h * 0.6, 0.0), 0.30, 0.16, 5);
+                g.bar(at - Vec3::Y * 1.5, at + v3(r.s() * 0.5, h * 0.82, 0.0), 0.30, 0.10, 5);
             }
             let green = shade(if r.chance(0.12) { [0.36, 0.30, 0.06] } else { [0.19, 0.29, 0.06] }, r.range(0.65, 1.25));
             let turn = r.f() * TAU;
             for q in 0..if d < 40.0 { 5 } else { 2 } {
                 let t = q as f32 / 4.0;
                 let a = turn + 2.4 * q as f32;
-                let o = v3(a.cos(), 0.0, a.sin()) * h * 0.20 * (1.0 - 0.55 * t);
+                let o = v3(a.cos(), 0.0, a.sin()) * h * if d < 40.0 { 0.16 } else { 0.12 } * (1.0 - 0.55 * t);
                 let s = h * r.range(0.19, 0.28) * (1.0 - 0.2 * t);
                 leaf(g, at + Vec3::Y * h * (0.40 + 0.42 * t) + o, v3(s * r.range(0.9, 1.25), s * 0.85, s), shade(green, r.range(0.8, 1.2)));
             }

@@ -5,7 +5,7 @@ use spire_sim::level::{Art, Iso};
 use spire_sim::places::{self, landing};
 use spire_sim::player::Player;
 use spire_sim::geo::v3;
-use spire_sim::sim::{Event, Sim};
+use spire_sim::sim::Sim;
 use spire_sim::world::World;
 use std::sync::{Arc, OnceLock};
 
@@ -38,7 +38,7 @@ fn the_lodging_can_be_finished() {
     let mut b = start();
     let r = lodging::play(&mut b);
     ok(&b, r);
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the gate did not finish it");
+    assert!(b.read("exchange-gate"), "never looked through the gate");
     println!("finished in {:.1} minutes of play", b.ticks as f32 / 3600.0);
 }
 
@@ -124,5 +124,5 @@ fn a_game_saved_before_the_lodging_was_built_goes_on() {
     assert!(b.flag("room-ready"));
     let r = lodging::play(&mut b);
     ok(&b, r);
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the gate did not finish it");
+    assert!(b.read("exchange-gate"), "never looked through the gate");
 }
