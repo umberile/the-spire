@@ -345,7 +345,7 @@ pub fn build() -> World {
         Interact::on_door(id, prompt, Verb::Listen(lines), &along(k, x, 0.0))
     };
     b.interact(listen("door-716", 4, "Listen at the door", &[
-        "A waltz. There is room in there for forty couples, by the sound of the feet, and the door is an ordinary door.",
+        "A waltz. There is room in there for a hundred couples, by the sound of the feet, and the door is an ordinary door.",
         "You try the handle. The band plays on, and everybody who was dancing stops.",
         "They have begun again. Someone near the door is counting under their breath, and is always one behind.",
     ]));

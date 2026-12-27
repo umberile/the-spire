@@ -757,7 +757,7 @@ pub fn build() -> World {
     b.a.floor = -6.0;
     b.a.triggers.push(Trigger { id: "laboratory", center: v3(0.0, 1.5, -1.6), half: v3(2.0, 2.0, 1.4), text: "It smells of hot brick and vinegar. The stove is going, and nobody is minding it.", checkpoint: true });
     w.echoes.push(Echo { id: "fenn", area: 0, pos: PLATE + v3(0.0, 1.4, 0.0), lines: &[
-        "\"Stand on it, Fenn. Only to see.\"",
+        "\"Stand on it, Tibb. Only to see.\"",
         "\"Look at that. Up like a curtain.\"",
         "\"He'd like you to stay on it a while. He says he's timing something.\"",
         "\"No, he didn't say what.\"",

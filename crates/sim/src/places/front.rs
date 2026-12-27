@@ -374,7 +374,7 @@ pub fn threshold() -> (AreaBuilder, Vec<WickDef>) {
     }));
     b.a.interacts.push(Interact {
         id: "clock",
-        verb: Verb::Listen(&["Twelve minutes past seven. The pendulum is warm, as if somebody had just let go of it."]),
+        verb: Verb::Listen(&["Twelve minutes past seven. The pendulum hangs straight, and it is warm."]),
         prompt: "Look at the clock",
         pos: v3(hx - 0.22, 3.2, -11.0),
         size: 0.7,
