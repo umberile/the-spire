@@ -78,6 +78,12 @@ fn shell(b: &mut AreaBuilder) {
         g.split = 4.0;
         g.mat(Mat::Slate, [0.26, 0.255, 0.26]);
         g.boxy(v3(-13.6, -0.6, -25.6), v3(13.6, -0.010, 0.0));
+        // The threshold, level with the sill and cut to fit round the paving.
+        g.mat(Mat::Carved, shade(STONE, 0.62));
+        let (w, r) = (GREAT_DOOR.w * 0.5, 11.45);
+        let mut edge: Vec<Vec2> = (0..=12).map(|i| { let x = w * (1.0 - i as f32 / 6.0); v2(x, -C.z - (r * r - x * x).sqrt()) }).collect();
+        edge.extend([v2(-w, 0.0), v2(w, 0.0)]);
+        g.prism(&edge, -0.6, 0.0);
         g.mat(Mat::Ashlar, STONE);
         for k in 0..SIDES {
             let s = side(k);
@@ -669,7 +675,8 @@ fn cars(w: &mut World) {
             toggles: true,
             when: "engine",
             deaf: "The horn gives you your own note back, politely. Nothing behind it is awake.",
-            within: 3.4,
+            // Anywhere in front of its own gate, shut or not.
+            within: 4.2,
         });
     }
 }
@@ -831,7 +838,8 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             let at = Iso::new(at.point(v3(x, 0.0, 0.0)), at.q);
             g.place(at.p, at.q, |g| lit.push(at.point(stacks::sconce(g))));
         }
-    });
+    })
+    .shadowless = true;
     for (k, p) in lit.into_iter().enumerate() {
         w.wicks.push(WickDef { part: None, id: format!("chamber-sconce-{k}"), area: 0, pos: p, body: None, fuel: Fuel::Candle, lit: true, shadow: k == 0, mesh: None });
     }
