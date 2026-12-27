@@ -147,6 +147,10 @@ fn put_down_on_a_sill() {
             for back in [1.1f32, 1.5, 1.9] {
                 let mut b = at(w, area, p.pose.point(v3(0.0, 0.02, back)));
                 b.sim.open_all();
+                // Until its cage is out of the way nobody can lift it.
+                b.sim.flags.insert("cage-up".into());
+                b.wait(6.0);
+                assert!(b.flag("cage-clear"));
                 let i = b.body(id);
                 let h = b.sim.world.bodies[i].half;
                 let c = &mut b.sim.bodies[i];

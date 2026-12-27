@@ -42,7 +42,9 @@ fn everything_moves_evenly_on_a_fast_screen() {
             s.tick(&Input::default());
         }
         let f = frame(&s, left);
-        let auditor = f.things.iter().find(|t| t.mesh == w.auditors[0].body).unwrap().iso.p.with_y(0.0);
+        // Far off he is drawn more plainly.
+        let his = |m: usize| m == w.auditors[0].body || w.plainer.iter().any(|p| (p.mesh, p.far) == (w.auditors[0].body, m));
+        let auditor = f.things.iter().find(|t| his(t.mesh)).unwrap().iso.p.with_y(0.0);
         let bell = f.things.iter().find(|t| t.mesh == w.nodes[0].mesh).unwrap().iso.point(Vec3::NEG_Y);
         let ember = f.fx.iter().find(|x| matches!(x.2, Fx::Ember { .. })).unwrap().1;
         let now = [auditor, bell, ember];

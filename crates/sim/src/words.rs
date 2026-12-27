@@ -878,7 +878,7 @@ pub const CLERK_THREE: &[&str] = &[
 pub const CLERK_OURS_FIRST: &[&str] = &[
     "She has both hands flat on the counter. She writes: \"That was OURS. Under my own window. Don't tell me it wasn't.\"",
     "She writes: \"Two more. The market's has a net on it, right side, under the big roof. They keep the net wet. You'd only do that if you were afraid of somebody with a match.\"",
-    "She writes: \"The other's in the Custom House, his face over the door. They sit and count. In forty years I never saw one of them look at a ceiling.\"",
+    "She writes: \"The other's in the Custom House, his face over the door. They sit and count. I have never once seen one of them look at a ceiling.\"",
 ];
 pub const CLERK_CUSTOM_FIRST: &[&str] = &[
     "She writes: \"That was the Custom House.\" She looks at it, and adds: \"You were meant to leave that one till last. It's the hard one.\"",

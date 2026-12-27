@@ -10,7 +10,8 @@ use spire_sim::sim::{Event, Sim};
 use spire_sim::watch::VOICE;
 use spire_sim::world::World;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 #[allow(dead_code)]
 mod scripts;
@@ -96,7 +97,7 @@ fn the_slate_says_one_thing() {
             let said = lines.join(" ");
             let nets = said.contains("net on it");
             let store = said.contains("loading door") || said.contains("locked in his store");
-            let custom = said.contains("forty years I never") || said.contains("The third is in the Custom House");
+            let custom = said.contains("seen one of them look at a ceiling") || said.contains("The third is in the Custom House");
             let waiting = hung && !on(1);
             let left = !voice && rung < 3 && !waiting;
             assert_eq!(nets, left && !on(0), "rung {:03b}: {said}", k & 7);
@@ -188,30 +189,36 @@ fn a_bell_can_be_rung_before_good_morning() {
     ok(&b, r);
 }
 
-/// Every place that can be got to from the quay by running and jumping, with
-/// nothing putting anybody back.
-fn on_foot() -> Vec<Vec3> {
+/// Every place that can be got to by running and jumping, from the quay and
+/// from the wreck's rigging, with nothing putting anybody back; and from which
+/// of the others. Crates are where they were left, not heaped up into steps:
+/// for whoever does that there is `beyond`. A step at a time, all of them together, so that it comes out
+/// the same however the work is shared.
+fn on_foot() -> Vec<(Vec3, usize)> {
     let mut w = places::by_name("porch").unwrap();
     let beyond = std::mem::take(&mut w.areas[0].beyond);
     assert!(!beyond.is_empty());
     let w = Arc::new(w);
-    let key = |p: Vec3| (p / v3(1.8, 1.2, 1.8)).round().as_ivec3();
-    let met = Mutex::new((BTreeSet::new(), vec![v3(0.0, -0.1, 6.0), v3(0.0, -3.3, 60.0)], vec![], 0usize));
-    let k = |p: Vec3| { let q = key(p); (q.x, q.y, q.z) };
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                let mut sim = Sim::new(w.clone());
-                sim.flags.insert(VOICE.into());
+    let key = |p: Vec3| (p / v3(1.8, 1.2, 1.8)).round().as_ivec3().to_array();
+    let mut met = BTreeSet::new();
+    let mut been: Vec<(Vec3, usize)> = [v3(0.0, -0.1, 6.0), v3(0.0, -3.3, 60.0), v3(-1.9, 2.3, 41.7), v3(0.4, 5.0, 42.7)].map(|p| (p, usize::MAX)).to_vec();
+    // The same evening for every one of them: the shutters open, nobody about.
+    let mut evening = Sim::new(w.clone());
+    evening.flags.insert(VOICE.into());
+    for _ in 0..1800 {
+        evening.tick(&Default::default());
+    }
+    let evening = evening.save();
+    let mut from = 0;
+    while from < been.len() && been.len() < 6000 {
+        let (next, all) = (AtomicUsize::new(from), &been);
+        let mut found: Vec<(usize, usize, Vec3)> = std::thread::scope(|s| {
+            let hands: Vec<_> = (0..4).map(|_| s.spawn(|| {
+                let mut found = vec![];
                 loop {
-                    let p = {
-                        let mut m = met.lock().unwrap();
-                        match m.1.pop() {
-                            Some(p) => { m.3 += 1; m.2.push(p); p }
-                            None if m.3 == 0 || m.2.len() > 6000 => return,
-                            None => { drop(m); std::thread::yield_now(); continue }
-                        }
-                    };
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(p, _)) = all.get(i) else { return found };
+                    let mut sim = Sim::load(w.clone(), &evening).unwrap();
                     for way in 0..8 {
                         // Run, and jump at whatever there is.
                         sim.player = Player::new(0, Iso::yaw(p + Vec3::Y * 0.02, way as f32 * std::f32::consts::FRAC_PI_4));
@@ -226,18 +233,18 @@ fn on_foot() -> Vec<Vec3> {
                         sim.events.clear();
                         let q = sim.player;
                         if q.area == 0 && q.grounded && q.up().y > 0.999 {
-                            let mut m = met.lock().unwrap();
-                            if m.0.insert(k(q.pos)) {
-                                m.1.push(q.pos);
-                            }
+                            found.push((i, way, q.pos));
                         }
                     }
-                    met.lock().unwrap().3 -= 1;
                 }
-            });
-        }
-    });
-    met.into_inner().unwrap().2
+            })).collect();
+            hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        found.sort_by_key(|f| (f.0, f.1));
+        from = been.len();
+        been.extend(found.into_iter().filter(|f| met.insert(key(f.2))).map(|f| (f.2, f.0)));
+    }
+    been
 }
 
 /// Walls, not only rules: on foot, nobody gets behind the houses or the market,
@@ -246,12 +253,15 @@ fn on_foot() -> Vec<Vec3> {
 fn the_street_is_shut() {
     let been = on_foot();
     let w = city();
-    let (lo, hi) = been.iter().fold((Vec3::MAX, Vec3::MIN), |m, p| (m.0.min(*p), m.1.max(*p)));
+    let (lo, hi) = been.iter().fold((Vec3::MAX, Vec3::MIN), |m, (p, _)| (m.0.min(*p), m.1.max(*p)));
     println!("{} places, from {lo:.1} to {hi:.1}", been.len());
     assert!(been.len() > 600, "only {} places were reached", been.len());
     assert!(hi.z > 130.0 && lo.z < 4.0 && hi.x > 20.0, "it did not get about: {lo:.1} to {hi:.1}");
-    let out: Vec<_> = been.iter().filter(|p| w.areas[0].beyond.iter().any(|b| p.cmpge(b.0).all() && p.cmple(b.1).all())).map(|p| format!("{p:.1}")).collect();
-    assert!(out.is_empty(), "{} places behind the scenery: {:?}", out.len(), &out[..out.len().min(30)]);
+    let out = |p: Vec3| w.areas[0].beyond.iter().any(|b| p.cmpge(b.0).all() && p.cmple(b.1).all());
+    let first = been.iter().position(|b| out(b.0));
+    // How they got there, last step first.
+    let way: Vec<_> = std::iter::successors(first, |i| Some(been[*i].1).filter(|k| *k != usize::MAX)).map(|i| format!("{:.2}", been[i].0)).take(12).collect();
+    assert!(first.is_none(), "{} places behind the scenery, the first by way of {way:?}", been.iter().filter(|b| out(b.0)).count());
 }
 
 /// Up the front of the store from the loading plate, over the top and on to

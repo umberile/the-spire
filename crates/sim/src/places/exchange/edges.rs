@@ -33,8 +33,12 @@ pub fn build(b: &mut AreaBuilder) {
     let far = 400.0;
     b.a.turned = "Nothing that way but the backs of things. You are where you last stood.";
     b.a.beyond.extend([
-        // The roofs, and the top of the harbour wall.
-        (v3(-far, 2.2, 3.7), v3(far, far, far)),
+        // The roofs, and the top of the harbour wall. Not the air over the
+        // wreck: whoever finds a way up her rigging is welcome to it.
+        (v3(-far, 2.2, 3.7), v3(far, far, 27.0)),
+        (v3(-far, 2.2, 27.0), v3(-6.6, far, 53.5)),
+        (v3(8.0, 2.2, 27.0), v3(far, far, 53.5)),
+        (v3(-far, 2.2, 53.5), v3(far, far, far)),
         (v3(-far, 4.0, -far), v3(far, far, 3.7)),
         (v3(8.0, 1.3, 57.0), v3(22.0, far, 77.0)),
         // Behind the west side, the east side, the market, and the Exchange.
