@@ -26,11 +26,14 @@ pub fn instance(backends: Backends) -> Instance {
 pub struct Clock {
     set: QuerySet,
     gather: Buffer,
-    slots: Vec<(Buffer, std::sync::Arc<std::sync::atomic::AtomicU8>)>,
+    /// Each with the number of the picture it was last used for.
+    slots: Vec<(Buffer, std::sync::Arc<std::sync::atomic::AtomicU8>, u64)>,
     using: Option<usize>,
     period: f32,
 }
 const MARKS: u32 = 4;
+/// Answers that may be waited for at one time.
+pub const ANSWERS: usize = 4;
 
 impl Clock {
     pub fn new(g: &Gpu) -> Option<Clock> {
@@ -42,27 +45,31 @@ impl Clock {
         Some(Clock {
             set: g.device.create_query_set(&QuerySetDescriptor { label: Some("clock"), ty: QueryType::Timestamp, count: MARKS }),
             gather: buf(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-            slots: (0..4).map(|_| (buf(BufferUsages::MAP_READ | BufferUsages::COPY_DST), Default::default())).collect(),
+            slots: (0..ANSWERS).map(|_| (buf(BufferUsages::MAP_READ | BufferUsages::COPY_DST), Default::default(), 0)).collect(),
             using: None,
             period: g.queue.get_timestamp_period(),
         })
     }
-    /// Start a frame if a slot is free. Returns the newest answer there is.
-    pub fn begin(&mut self, enc: &mut CommandEncoder) -> Option<[f32; 3]> {
+    /// Start a frame, of this number, if a slot is free. Returns every answer that has
+    /// come, with the number of the frame it is about.
+    pub fn begin(&mut self, enc: &mut CommandEncoder, frame: u64) -> [Option<(u64, [f32; 3])>; ANSWERS] {
         use std::sync::atomic::Ordering::*;
-        let mut out = None;
-        for (b, st) in &self.slots {
+        let mut out = [None; ANSWERS];
+        for ((b, st, about), out) in self.slots.iter().zip(&mut out) {
             if st.load(Acquire) == 2 {
                 if let Ok(m) = b.get_mapped_range(..) {
                     let t: Vec<u64> = m.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
                     let ms = |i: usize| t[i + 1].saturating_sub(t[i]) as f32 * self.period * 1e-6;
-                    out = Some([ms(0), ms(1), ms(2)]);
+                    *out = Some((*about, [ms(0), ms(1), ms(2)]));
                 }
                 b.unmap();
                 st.store(0, Release);
             }
         }
         self.using = self.slots.iter().position(|s| s.1.load(Acquire) == 0);
+        if let Some(i) = self.using {
+            self.slots[i].2 = frame;
+        }
         self.mark(enc, 0);
         out
     }

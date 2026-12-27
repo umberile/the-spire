@@ -68,8 +68,12 @@ pub struct Stats {
     pub lights: u32,
     pub views: u32,
     pub vram_mb: f32,
-    /// Shadows, world, finish: milliseconds on the card, if it can say.
+    /// Shadows, world, finish: milliseconds on the card, if it can say. The last it said.
     pub gpu_ms: Option<[f32; 3]>,
+    /// The number of this picture, and what the card has said since the one before:
+    /// each answer once, with the number of the picture it is about.
+    pub frame: u64,
+    pub answers: [Option<(u64, [f32; 3])>; ANSWERS],
 }
 
 #[repr(C)]
@@ -1206,9 +1210,10 @@ impl Renderer {
     /// Draw a frame, and the interface over it, into `out`.
     pub fn render(&mut self, out: &TextureView, w: u32, h: u32, frame: Option<&Frame>) {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        self.stats = Stats { gpu_ms: self.stats.gpu_ms, ..Default::default() };
+        self.stats = Stats { gpu_ms: self.stats.gpu_ms, frame: self.stats.frame + 1, ..Default::default() };
         if let Some(c) = &mut self.clock {
-            self.stats.gpu_ms = c.begin(&mut enc).or(self.stats.gpu_ms);
+            self.stats.answers = c.begin(&mut enc, self.stats.frame);
+            self.stats.gpu_ms = self.stats.answers.iter().flatten().max_by_key(|a| a.0).map(|a| a.1).or(self.stats.gpu_ms);
         }
         let has = frame.is_some() && self.world.is_some();
         if let (true, Some(f)) = (has, frame) {

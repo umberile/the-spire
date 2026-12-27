@@ -23,7 +23,9 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Auditors** (`crates/sim/src/watch.rs`). An `Auditor` in a world has a round to walk, a `leash` it does not leave and a distance at which it can make somebody out. A `Watcher` is one of them now: how sure it is that there is somebody there (`sure`, 0 to 1), and what it is doing about it (`Mood`). It turns its head first, then all of itself, and only then comes. Being sure takes seconds, falls again out of sight, and nothing overhead counts, nor the first two seconds after somebody comes in at a door. It goes round what is in its way, takes no step higher than a hand, and gives up on a place it cannot get to. A sung note sends any that hear it back to their ledgers for a while (`LOOKING_UP`). When one takes the traveller's arm, `World::harbour` is where they end up, with everything they had done still done. When the city has its voice back (`VOICE`) they stand where they are for good.
 
-**Silence.** `Zone::hush` says how completely nothing in a place is heard, until `VOICE` is set. The simulation still reports every sound; the mixer keeps it back.
+**Silence.** `Zone::hush` says how completely nothing in a place is heard, until `VOICE` is set. The simulation still reports every sound; the mixer keeps it back. `Msg::Scene` has to reach the mixer before the sounds of the same tick, or whatever ends a silence is refused by it. The menus send `Msg::Menu`, which neither a silence nor a pause touches.
+
+**A city with its voice back** (`crates/sim/src/harbour.rs`). `World::haunts` are the windows, ships and far-off bells that may be heard. Everybody talks at once for a while after the great bell begins, and then something stirs every nine seconds or so. What and when follows from the hour alone, so there is nothing to save and the same game always sounds the same. `Env::water` is the sea at the foot of a place.
 
 **Bells.** A `Node` is something that swings and rings. A `Cradle` takes a loose thing on to its hook when it is held near enough, and its `keep` says where that thing may be left lying: anywhere else is out of reach, and it goes home. `World::great` are the ones that ring by themselves at the end.
 
@@ -47,7 +49,7 @@ The brief is `docs/BRIEF.md`. This file says how things are built, where they st
 
 **Shapes.** `gothic.rs` holds what the interiors are made of: mouldings run along paths, piers, vaults, tracery, capitals, stairs, rails. In a place, `solid` is seen and stood on. `ghost` is only seen. `rough` gives something intricate a plain shape to bump into. `shadowless` leaves out small things already in shade.
 
-**Sound.** Every sound is synthesised at start-up. Wind, fire and echoes are made live.
+**Sound.** Every sound is synthesised at start-up, on a thread of its own, and once for each sample rate, so that changing headphones does not stop the picture. Wind, fire and echoes are made live.
 
 **Saves** are written to a new file and swapped in, and the one before is kept. A damaged save is moved aside, reported, and never overwritten. The last firm footing is saved beside the traveller, with its area by name, so a game left in mid-fall is put back like any other; `Sim::load` moves nobody.
 

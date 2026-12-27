@@ -26,8 +26,8 @@ pub struct Settings {
     pub display: Display,
     /// What F11 goes back to from a window: the kind of full screen last chosen.
     pub full: Display,
-    /// Which screen, counted from 0.
-    pub monitor: usize,
+    /// Which screen, counted from 0. Until one is chosen, the main one.
+    pub monitor: Option<usize>,
     /// 1 is the middle.
     pub mouse: f32,
     pub invert: bool,
@@ -44,7 +44,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { display: Display::Borderless, full: Display::Borderless, monitor: 0, mouse: 1.0, invert: false, fov: 90.0, bob: 0.4, volume: 0.8, quality: 2, text: 1.0, plates: 0.75, vsync: true }
+        Settings { display: Display::Borderless, full: Display::Borderless, monitor: None, mouse: 1.0, invert: false, fov: 90.0, bob: 0.4, volume: 0.8, quality: 2, text: 1.0, plates: 0.75, vsync: true }
     }
 }
 
