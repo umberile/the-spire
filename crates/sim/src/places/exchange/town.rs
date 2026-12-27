@@ -108,7 +108,7 @@ pub fn barnacles(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y: f32, n: usize, f
         g.mat(Mat::Rock, shade([0.72, 0.70, 0.62], r.range(0.75, 1.1)));
         for _ in 0..r.int(4) + 3 {
             let s = r.range(0.014, 0.036);
-            g.place(p + v3(r.s() * 0.09, r.s() * 0.09, -0.004), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(s, 0.0), v2(s * 0.62, s * 0.9), v2(s * 0.36, s * 0.9), v2(s * 0.25, s * 0.5), v2(0.0, s * 0.5)], 6));
+            g.place(p + v3(r.s() * 0.09, r.s() * 0.09, -0.004), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(s, 0.0), v2(s * 0.62, s * 0.9), v2(s * 0.34, s * 0.88), v2(0.0, s * 0.45)], 6));
         }
     }
 }
@@ -660,7 +660,7 @@ pub fn blind_side(g: &mut Geo, r: &mut Rng, k: &House, s: f32) {
 /// `close` is for what somebody may walk up to; the rest only has to stand
 /// there.
 pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32, close: bool) {
-    let n = (h / if close { 0.27 } else { 0.58 }) as usize;
+    let n = (h / if close { 0.27 } else { 0.72 }) as usize;
     let lean = v3(r.s() * 0.16, 0.0, r.s() * 0.16);
     let a0 = r.f() * TAU;
     let at = |t: f32| v3(lean.x * h * t * t + 0.10 * (t * h * 1.3 + a0).sin(), h * t, lean.z * h * t * t + 0.10 * (t * h * 1.1 + a0).cos());
@@ -696,7 +696,7 @@ pub fn kelp(g: &mut Geo, r: &mut Rng, h: f32, close: bool) {
         let dye = shade([0.085, 0.105, 0.038], r.range(0.7, 1.35));
         if !close {
             g.mat(Mat::Leather, dye);
-            blade(g, at(t), a, l * 1.35, 0.105, (1, 5));
+            blade(g, at(t), a, l * 1.45, 0.115, (1, 4));
             continue;
         }
         // Each blade has a float where it joins, which is what held it up.

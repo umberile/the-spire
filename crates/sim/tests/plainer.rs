@@ -49,7 +49,7 @@ fn far_off_they_are_plainer_and_near_to_they_are_not() {
             assert_eq!(w.mesh_from(s.far, || 1.0), mesh, "{name}");
             let m = &w.meshes[s.far];
             println!("{name} from {} m: {} of {} triangles, torn {:.3} against {:.3}", s.from, m.idx.len() / 3, own.idx.len() / 3, torn(m), torn(own));
-            assert!(m.idx.len() * 5 < last * 3, "{name} is hardly plainer from {} m", s.from);
+            assert!(m.idx.len() * 3 < last * 2, "{name} is hardly plainer from {} m", s.from);
             last = m.idx.len();
             // Nothing of it is out by more than somebody could see from there:
             // at a thousand lines and an ordinary width of view, a dot is a

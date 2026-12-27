@@ -1310,7 +1310,7 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     w.meshes.extend([super::people::auditor_body(), super::people::auditor_head(true), super::people::auditor_head(false)]);
     for m in [body, head, dark] {
         w.plain(m, 0.027, 18.0);
-        w.plain(m, 0.055, 40.0);
+        w.plain(m, 0.042, 46.0);
     }
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [

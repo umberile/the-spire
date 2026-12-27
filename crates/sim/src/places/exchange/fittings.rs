@@ -114,10 +114,10 @@ pub fn sack(g: &mut Geo, cloth: Tint, seed: f32) {
         p.with_y(if p.y < low { low - (low - p.y) * 0.10 } else { p.y } - low + r.x * 0.036)
     };
     g.mat(Mat::Cloth, cloth);
-    skin(g, 30, 20, |i, j| at(TAU * i as f32 / 30.0, j as f32 / 20.0));
+    skin(g, 26, 14, |i, j| at(TAU * i as f32 / 26.0, j as f32 / 14.0));
     let sewn = at(0.0, 0.0).lerp(at(PI, 0.0), 0.5);
-    for i in 0..30 {
-        let q = |i: usize| at(TAU * (i % 30) as f32 / 30.0, 0.0);
+    for i in 0..26 {
+        let q = |i: usize| at(TAU * (i % 26) as f32 / 26.0, 0.0);
         g.tri(sewn - Vec3::X * 0.004, q(i), q(i + 1));
     }
     // What sticks out past the string.
@@ -182,7 +182,7 @@ pub fn bale(g: &mut Geo, s: Vec3, cloth: Tint, seed: f32) {
         // What it stands on has pressed it flat.
         v3(p.x, p.y.max(-h.y * 0.955) + h.y * 0.955, p.z)
     };
-    const N: usize = 40;
+    const N: usize = 32;
     let xs: Vec<f32> = vec![-1.0, -0.985, -0.94, -0.86, -0.62, -0.42, -0.35, -0.30, -0.25, -0.18, 0.0, 0.18, 0.25, 0.30, 0.35, 0.42, 0.62, 0.86, 0.94, 0.985, 1.0];
     g.mat(Mat::Cloth, cloth);
     skin(g, N, xs.len() - 1, |i, j| at(TAU * i as f32 / N as f32, xs[j]));
