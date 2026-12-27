@@ -121,6 +121,29 @@ fn overhead(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
     return c;
 }
 
+/// Which way one size of wave leans.
+fn chop(p: vec2f, f: f32, pace: f32, dist: f32) -> vec2f {
+    let q = p * f + vec2f(0.0042, -0.0031) * V.cam.w * pace;
+    let e = 0.012;
+    let lod = clamp(log2(max(dist * f, 0.25)) - 1.0, 0.0, 6.0);
+    let h = textureSampleLevel(tex_noise, samp, q, lod).b;
+    return vec2f(textureSampleLevel(tex_noise, samp, q + vec2f(e, 0.0), lod).b - h, textureSampleLevel(tex_noise, samp, q + vec2f(0.0, e), lod).b - h);
+}
+
+/// The top of the same sea, from above it, on a fine afternoon.
+fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
+    let near = smoothstep(90.0, 8.0, dist);
+    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near) * 1.5;
+    let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
+    let c = saturate(-dot(dir, n));
+    let f = 0.03 + 0.97 * pow(1.0 - c, 5.0);
+    var r = reflect(dir, n);
+    r.y = abs(r.y) + 0.02;
+    let s = max(dot(normalize(r), V.sun_dir.xyz), 0.0);
+    let deep = mix(vec3f(0.012, 0.055, 0.058), vec3f(0.03, 0.115, 0.105), pow(c, 1.5));
+    return mix(deep, sky_soft(normalize(r)), f) + V.sun_col.rgb * (pow(s, 420.0) * 1.6 + pow(s, 40.0) * 0.035);
+}
+
 /// How much more or less of the sun gets down to a point on the bottom.
 fn dappled(p: vec3f) -> f32 {
     if (V.deep.y < 0.5) { return 1.0; }

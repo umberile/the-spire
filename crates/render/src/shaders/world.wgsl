@@ -306,6 +306,10 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (!front && m != GRASS) { n = -n; }
 
     if (m == GLOW && (i.mat & 0x800u) != 0u) {
+        if (dir.y < 0.0) {
+            let g = air(i.pos, dir, dist, sky_soft(dir));
+            return vec4f(open_water(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
+        }
         let g = air(i.pos, dir, dist * 0.55, sky_soft(dir));
         return vec4f(overhead(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
     }

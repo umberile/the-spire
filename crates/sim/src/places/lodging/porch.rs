@@ -130,6 +130,11 @@ pub fn build() -> World {
     let faces = (one.body, one.head, one.dark);
     let custom = exchange::custom::build(&mut w, faces);
     w.areas.push(custom.finish());
+    let hall = exchange::hall::build(&mut w, faces);
+    w.areas.push(hall.finish());
+    w.areas.push(exchange::above::build().finish());
+    w.link((0, "exchange hall"), (3, "street"));
+    w.link((3, "belfry door"), (4, "belfry"));
     w.link((0, "custom"), (2, "street"));
     w.link((0, "store"), (1, "street"));
     w.link((0, "loading door"), (1, "loading door"));

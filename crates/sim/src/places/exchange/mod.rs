@@ -1,8 +1,10 @@
 //! The Drowned Exchange: a merchant port on a dry seabed, with the sea still
 //! overhead.
 
+pub mod above;
 pub mod bell;
 pub mod custom;
+pub mod hall;
 pub mod people;
 pub mod store;
 pub mod street;

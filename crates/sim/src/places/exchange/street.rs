@@ -816,7 +816,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
         let open = Iso::new(pose.p, pose.q * Quat::from_rotation_z(-1.35));
         part(w, if s > 0.0 { "louvre" } else { "louvre-2" }, 0, open, g.mesh, Motion::Turn { axis: Vec3::Z, angle: 1.35 }, Drive::Flag("louvre-shut"), 1.4, Noise::Iron);
     }
-    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: true, when: "", deaf: "", within: 15.0 });
+    w.tuned.push(Tuned { id: "louvre", area: 0, pos: v3(MARKET.x, throat - 0.1, MARKET.z), note: 523.25, flag: "louvre-shut", toggles: false, when: "", deaf: "", within: 15.0 });
     w.rules.push(Rule { flag: "net-dry", when: vec![When::Since("louvre-shut", 3.5), When::Flag("louvre-shut")], text: "Up in the lantern a flap has shut on the water. The net stops dripping, and begins to look like string.", keeps: false });
     w.damp.push(Damp { part: "net", dry: "net-dry", text: "It hisses, or would. The net is soaked through, and more is coming down on it all the time." });
     // The bell, under its net.
@@ -896,7 +896,7 @@ fn market(w: &mut World, b: &mut AreaBuilder) {
     }));
     b.a.signs.push(Sign { text: "TODAY\n\nCOD .... 4\nHERRING .... 1\nSILENCE .... all\n\nNo credit", pose: board.then_z(0.0052), w: 0.74, h: 0.74, size: 0.070, ink: [4.2, 4.2, 4.0], ..Default::default() });
     let note = Iso::yaw(v3(13.0, floor + 1.55, 70.0), -FRAC_PI_2).then_z(0.27);
-    sign(b, "louvre notice", note, 0.52, 0.40, 0.044, "PORTERS\nThe roof flap is\nworked by calling\nup to it. Any note.\nCall again to open.");
+    sign(b, "louvre notice", note, 0.52, 0.40, 0.044, "PORTERS\nThe roof flap is\nworked by calling\nup to it. Any note.\nIt sticks.");
     let slab = v3(11.0, floor + 0.841, 75.30);
     b.solid("porter's book", Support::Rests, |g| g.place(slab, Quat::from_rotation_y(PI + 0.1), |g| props::open_book(g, 0.38, [0.12, 0.10, 0.07], 13)));
     b.interact(Interact::new("market-book", "Read the porter's book", Verb::Read("market-book"), slab + Vec3::Y * 0.04, 0.22, 2.3));
@@ -1261,9 +1261,9 @@ fn living(w: &mut World, b: &mut AreaBuilder) {
     w.meshes.extend([super::people::auditor_body(), super::people::auditor_head(true), super::people::auditor_head(false)]);
     let on = |x: f32, z: f32, rest: f32| (v3(x, if x > 8.2 && (57.0..77.0).contains(&z) { BED + 0.10 } else { ground(x, z) }, z), rest);
     for (id, round, ring, leash, keen) in [
-        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 50.0, 1.0), on(5.6, 50.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 55.0)), 15.0),
-        ("market", vec![on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0), on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 13.0),
-        ("street", vec![on(-2.6, 79.0, 3.0), on(1.4, 97.0, 1.5), on(-2.0, 118.0, 3.5)], false, (v3(-9.4, 0.0, 58.0), v3(7.6, 0.0, 126.0)), 16.0),
+        ("ship", vec![on(-8.4, 27.0, 2.0), on(-8.6, 47.0, 1.0), on(5.6, 47.5, 2.5), on(5.8, 26.0, 1.0)], true, (v3(-9.8, 0.0, 19.5), v3(9.0, 0.0, 51.0)), 13.0),
+        ("market", vec![on(11.0, 61.0, 1.5), on(18.2, 61.0, 1.0), on(18.2, 73.0, 1.5), on(11.0, 73.0, 1.0)], true, (v3(8.9, 0.0, 57.6), v3(19.0, 0.0, 76.4)), 11.0),
+        ("street", vec![on(-2.6, 85.0, 3.0), on(1.4, 100.0, 1.5), on(-2.0, 118.0, 3.5)], false, (v3(-9.4, 0.0, 78.0), v3(7.6, 0.0, 126.0)), 14.0),
     ] {
         w.auditors.push(Auditor { id, area: 0, round, ring, face: Vec3::NEG_Z, leash, keen, done: v3(0.0, 0.0, 139.5), body, head, dark });
     }

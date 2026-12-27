@@ -38,7 +38,7 @@ pub struct World {
     pub courtesies: &'static [&'static str],
     pub slip: Option<&'static str>,
     /// The bell that rings itself once a city has its voice back.
-    pub great: Option<usize>,
+    pub great: Vec<usize>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -165,7 +165,7 @@ impl World {
         o.people.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
-        self.great = self.great.or(o.great.map(|n| n + n0));
+        self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
             (self.harbour, self.courtesies, self.slip) = (Some((a + a0, at)), o.courtesies, o.slip);
         }

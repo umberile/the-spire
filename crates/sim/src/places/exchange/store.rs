@@ -253,7 +253,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let body = w.bodies.len();
     w.bodies.push(BodyDef { id: "tide-bell", name: "tide bell", area, pose: Iso::yaw(CAGE + Vec3::Y * (0.112 + 0.311), 0.5), half: v3(0.31, 0.309, 0.31), mass: 38.0, mesh, sound: Mat::Gilt });
     let node = w.nodes.iter().position(|n| n.name == "tide bell").unwrap();
-    w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.5, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it." });
+    w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.4, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it." });
     b.solid("cage tag stand", Support::Rests, |g| {
         let p = v3(CAGE.x + 1.05, 0.0, CAGE.z + 0.75);
         g.mat(Mat::Iron, IRON);

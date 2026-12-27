@@ -526,7 +526,14 @@ pub fn build() -> World {
         let q = Quat::from_rotation_y(a + PI);
         // The last chair has been drawn out.
         let r = if k == 6 { 2.02 } else { 1.52 };
-        b.solid("dining chair", Support::Rests, |g| g.place(v3(a.sin() * r, table, a.cos() * r), q, ascent::chair));
+        if k == 0 {
+            // Somebody gets up from this one, when his city is heard again.
+            let mut g = Geo::default();
+            ascent::chair(&mut g);
+            crate::places::vestibule::part(&mut w, "quay-chair", 0, Iso::new(v3(a.sin() * r, table, a.cos() * r), q), g.mesh, Motion::Slide(q * v3(0.0, 0.0, -0.55)), Drive::Flag(crate::watch::VOICE), 0.8, Noise::Wood);
+        } else {
+            b.solid("dining chair", Support::Rests, |g| g.place(v3(a.sin() * r, table, a.cos() * r), q, ascent::chair));
+        }
         b.a.steam.push(Steam { pos: v3(a.sin() * 1.02, top + 0.07, a.cos() * 1.02), size: 0.08, when: "", until: "" });
     }
     b.solid("candles on the table", Support::Rests, |g| g.at(Vec3::Y * top, |g| {
@@ -550,6 +557,7 @@ pub fn build() -> World {
         "The chair has been drawn out. The soup is hot, and there is a spoon on the wrong side, for somebody left-handed.",
     ]), empty * 1.0 + Vec3::Y * (top + 0.06), 0.30, 2.6));
     b.interact(Interact::new("place-cards", "Read the place cards", Verb::Read("dinner"), v3(seat(3).sin(), 0.0, seat(3).cos()) * 0.80 + Vec3::Y * (top + 0.05), 0.40, 2.6));
+    b.interact(Interact::new("quay-card", "Turn the card over", Verb::Read("quay-card"), v3(seat(0).sin(), 0.0, seat(0).cos()) * 0.78 + Vec3::Y * (top + 0.05), 0.22, 2.6).after(crate::watch::VOICE));
     w.echoes.push(Echo { id: "dinner", area: 0, pos: v3(0.0, 1.3, 0.0), lines: &[
         "\"He said seven o'clock.\"",
         "\"It is seven o'clock. It has been seven o'clock since the fish.\"",

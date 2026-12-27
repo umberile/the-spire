@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 pub mod approach;
 pub mod ascent;
+pub mod exchange;
 pub mod lodging;
 pub mod vestibule;
 pub mod wing;
@@ -10,7 +11,7 @@ pub mod wing;
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 
-/// From the pass, with nothing in your hands, to the gate of the first city.
+/// From the pass, with nothing in your hands, to the top of the first city.
 pub fn whole(b: &mut Bot) -> Result<(), String> {
     approach::play(b)?;
     // The chapel's candle has come all this way in the hand. Leave it here.
@@ -26,5 +27,6 @@ pub fn whole(b: &mut Bot) -> Result<(), String> {
     ascent::into_the_car(b)?;
     ascent::ride(b, true)?;
     ascent::arrive(b)?;
-    lodging::play(b)
+    lodging::play(b)?;
+    exchange::play(b)
 }

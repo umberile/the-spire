@@ -383,7 +383,7 @@ impl Sim {
             if !self.flags.contains(c.flag) {
                 let b = &self.bodies[c.body];
                 let mine = self.held.is_some_and(|h| h.0 == c.body);
-                if b.area != n.area || b.pos.distance(at.point(c.at)) > c.near || (mine && self.mind.is_none()) {
+                if b.area != n.area || b.pos.distance(at.point(c.at)) > c.near {
                     continue;
                 }
                 if mine {
@@ -410,8 +410,7 @@ impl Sim {
 
     /// The great bell, which nobody is ringing.
     pub(crate) fn peal(&mut self) {
-        let Some(node) = self.world.great else { return };
-        if !self.flags.contains(VOICE) {
+        if self.world.great.is_empty() || !self.flags.contains(VOICE) {
             return;
         }
         let was = self.pealing.unwrap_or(-DT);
@@ -422,13 +421,14 @@ impl Sim {
             return;
         }
         let w = self.world.clone();
-        let n = &w.nodes[node];
-        let s = &mut self.swings[node];
-        // Pushed the way it is going already.
-        s.vel += if s.vel < 0.0 { -1.5 } else { 1.5 };
-        let near = n.area == self.player.area;
-        let pos = if near { n.pose.p } else { self.player.eye() + Vec3::Y * 24.0 };
-        self.events.push(Event::Bell { area: self.player.area, pos, note: n.note });
+        for &k in &w.great {
+            // Pushed the way it is going already.
+            let s = &mut self.swings[k];
+            s.vel += if s.vel < 0.0 { -1.5 } else { 1.5 };
+        }
+        let near = w.great.iter().map(|&k| &w.nodes[k]).find(|n| n.area == self.player.area);
+        let pos = near.map_or(self.player.eye() + Vec3::Y * 24.0, |n| n.pose.p);
+        self.events.push(Event::Bell { area: self.player.area, pos, note: w.nodes[w.great[0]].note });
         if let Some(t) = w.tolls.iter().find(|t| t.flag == VOICE) {
             self.tolled = Some((t.over, 0.0));
         }
