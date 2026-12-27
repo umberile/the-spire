@@ -26,6 +26,7 @@ A scripted player must finish each area with the real controls. Setting flags pr
 - **More to read.** Books to take down and open with a page or two worth reading, loose letters, notes in margins. The user named a private study as the place for it, and the brief puts his in the Provost's House. Until then every new floor gets a few. Same writing as before: short, specific, dry, in somebody's own voice, and never an answer to what the brief leaves open.
 - **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met. The first is the tide clerk of the Exchange. The user turned down a first model of them as low quality: anybody living is seen at arm's length, so look at face, hands and clothes from there before showing them.
 - **A liminal floor is wanted,** and approved: the Baths, in `docs/FLOOR_IDEAS.md`.
+- **An outdoor floor is wanted,** eventually, that makes a player wonder whether they are in the tower at all. Approved: the Allotments, in the same file.
 
 ## Commands
 - Test everything: `tools/check.sh` (about five minutes; needs a Vulkan driver, software is fine).
