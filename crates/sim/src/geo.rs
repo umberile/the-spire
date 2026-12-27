@@ -528,6 +528,9 @@ impl Geo {
         // Wood is turned with the grain along it. A pole is one stick: the same
         // board goes half way round it and back, so that nothing meets anywhere.
         // Only something as thick as a barrel shows joints, and those are staves.
+        // A hoop, far wider than it is high, is bent and has its grain round it.
+        let (low, high) = profile.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        let hoop = high - low < profile.iter().map(|p| p.x).fold(0.0, f32::max) * (a1 - a0).abs() * 0.15;
         let grain = self.board().map(|board| {
             let round = profile.iter().map(|p| p.x).fold(0.0, f32::max) * (a1 - a0).abs();
             let cut = self.cut(board, Vec3::ZERO);
@@ -553,6 +556,7 @@ impl Geo {
                 let (s, c) = a.sin_cos();
                 let u = a * r;
                 let (up, uq) = match &grain {
+                    Some((_, cut)) if hoop && d.y.abs() > d.x.abs() => (v2(u, (low + high) * 0.5 - p.y) + *cut, v2(u, (low + high) * 0.5 - q.y) + *cut),
                     Some((round, cut)) if d.y.abs() > d.x.abs() => (v2(-len, round(t)) + *cut, v2(-len - d.length(), round(t)) + *cut),
                     // A lid, or the end of a pole: sawn straight across.
                     Some((_, cut)) => (v2(c, s) * p.x + *cut, v2(c, s) * q.x + *cut),

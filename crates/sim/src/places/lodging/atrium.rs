@@ -505,7 +505,9 @@ pub fn build() -> World {
             // The last is for somebody left-handed.
             let hand = if k == 6 { -1.0 } else { 1.0 };
             for (x, i) in [(0.17f32, 0usize), (0.20, 2), (-0.17, 1), (-0.20, 1)] {
-                g.at(v3(x * hand, 0.0, 0.03), |g| cutlery(g, i));
+                if (k, i) != (0, 0) {
+                    g.at(v3(x * hand, 0.0, 0.03), |g| cutlery(g, i));
+                }
             }
             g.at(v3(0.15, 0.0, -0.20), |g| glass(g, true));
             g.at(v3(-0.17, 0.0, -0.18), napkin);
@@ -523,6 +525,7 @@ pub fn build() -> World {
     let place = Iso::new(q * v3(0.0, top, 1.02), q);
     let mut g = Geo::default();
     soup(&mut g, true);
+    g.at(v3(0.17, 0.0, 0.03), |g| cutlery(g, 0));
     part(&mut w, "quay-soup", 0, place, g.mesh, Motion::Here, Drive::While("", crate::watch::VOICE), 1.0, Noise::None);
     let mut g = Geo::default();
     soup(&mut g, false);
