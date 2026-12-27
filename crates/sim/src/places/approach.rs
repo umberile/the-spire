@@ -1538,7 +1538,7 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
         }
     }
     for (i, inst) in all.into_iter().enumerate() {
-        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)) });
+        w.areas[0].scatter.push(Scatter { name: ["short grass", "grass", "tall grass"][i], mesh: first + i, inst, range: [46.0, 58.0, 80.0][i], far: Some((first + 3 + i, 17.0)), dense: false });
     }
 
     let mut m = figures::pebble();
@@ -1561,5 +1561,5 @@ fn grow_grass(w: &mut World, land: &Land, taken: &[(f32, f32, f32)]) {
         let k = 0.05 + if i < 3200 { 0.16 } else { 0.42 } * r.f().powi(3);
         inst.push([v3(x, land.at(x, z) + k * 0.12, z).extend(r.f() * TAU), glam::Vec4::new(k, r.s() * 0.5, r.s() * 0.5, r.range(0.6, 1.0))]);
     }
-    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None });
+    w.areas[0].scatter.push(Scatter { name: "pebbles", mesh: peb, inst, range: 34.0, far: None, dense: false });
 }

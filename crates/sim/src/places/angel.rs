@@ -443,6 +443,10 @@ pub fn angel(cell: f32) -> Mesh {
     for v in &mut g.mesh.verts[first..] {
         v.mat |= FROM_SIDES;
     }
+    // With a polish on it the robe looks like melting wax by candlelight.
+    for v in &mut g.mesh.verts {
+        v.mat |= DULL;
+    }
     g.mesh
 }
 

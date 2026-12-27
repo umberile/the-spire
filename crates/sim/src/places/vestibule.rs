@@ -637,15 +637,15 @@ fn corona(b: &mut AreaBuilder) {
             });
         }
         // Four chains to a ring, and one up to the vault.
+        g.mat(Mat::Iron, iron);
         for i in 0..4 {
             let a = TAU * (i as f32 + 0.5) / 4.0;
             gothic::chain(g, v3(a.sin() * R, 0.09, a.cos() * R), v3(a.sin() * 0.07, 1.62, a.cos() * 0.07), 0.0, 0.13);
         }
-        g.mat(Mat::Iron, iron);
         g.at(Vec3::Y * 1.60, |g| g.lathe(&[v2(0.0, 0.0), v2(0.10, 0.02), v2(0.12, 0.06), v2(0.05, 0.12), v2(0.0, 0.14)], 14));
         gothic::chain(g, v3(0.0, 1.70, 0.0), v3(0.0, HIGH + 6.05 - at.y, 0.0), 0.0, 0.19);
     }));
-    b.a.lights.push(Light { pos: at - Vec3::Y * 0.55, color: v3(1.0, 0.70, 0.38) * 6.0, radius: 22.0, shadow: false, flicker: 0.10 });
+    b.a.lights.push(Light { pos: at - Vec3::Y * 1.2, color: v3(1.0, 0.70, 0.38) * 6.0, radius: 22.0, shadow: false, flicker: 0.10 });
 }
 
 /// The high window that would otherwise shine on the angel's face, shuttered

@@ -630,6 +630,9 @@ pub struct Scatter {
     pub range: f32,
     /// A plainer mesh to use beyond a distance.
     pub far: Option<(usize, f32)>,
+    /// Whether it hides so much of itself that it is quicker to draw twice:
+    /// broad leaves are, blades of grass are not.
+    pub dense: bool,
 }
 
 /// Thin sheets of cloud that drift across the tower. Each lies along `yaw` and

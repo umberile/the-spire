@@ -10,7 +10,7 @@ struct VIn {
     @location(8) extra: vec4f, // tint, reach at which it shrinks away (0: never)
 }
 struct VOut {
-    @builtin(position) clip: vec4f,
+    @builtin(position) @invariant clip: vec4f,
     @location(0) @interpolate(perspective, centroid) pos: vec3f,
     @location(1) @interpolate(perspective, centroid) normal: vec3f,
     @location(2) @interpolate(perspective, centroid) uv: vec2f,
@@ -48,6 +48,24 @@ fn place(v: VIn) -> vec3f {
     o.color = vec4f(v.color.rgb * select(v.extra.rgb, vec3f(1.0), v.extra.w < 0.0), v.color.a);
     o.mat = v.mat;
     return o;
+}
+
+// Depth alone, laid down first so that only what is seen gets lit. The place on
+// the screen has to come out the same to the last bit as it does above.
+struct Deep {
+    @builtin(position) @invariant clip: vec4f,
+    @location(0) @interpolate(perspective, centroid) pos: vec3f,
+}
+@vertex fn vs_deep(v: VIn) -> Deep {
+    var o: Deep;
+    o.pos = place(v);
+    o.clip = V.vp * vec4f(o.pos - V.cam.xyz, 1.0);
+    return o;
+}
+@fragment fn fs_deep() {}
+/// Through a doorway, nothing on this side of it belongs to the view.
+@fragment fn fs_deep_clip(i: Deep) {
+    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
 }
 
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
@@ -360,7 +378,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var base = al.rgb * tint;
     // A blade of grass is its own colour; the litter texture is for the ground.
     if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
-    var rough = su.z;
+    var rough = select(su.z, 0.60 + 0.30 * su.z, (i.mat & 0x200u) != 0u);
     let stone = STONE[m];
     let weather = V.horizon.w;
     // Large slow variation, so nothing repeats at a distance.
@@ -481,16 +499,17 @@ fn shade(i: VOut, front: bool) -> vec4f {
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     return shade(i, front);
 }
+/// For what has holes: grass and leaves through a doorway, and cloth on fire.
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    var c = shade(i, front);
+    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
+    var e = 1e9;
     if (i.burn.w > 0.0) {
         // Cloth burns away from where it caught, black and then gone.
         let q = vec2f(i.pos.x + i.pos.z, i.pos.y);
         let ragged = (textureSampleLevel(tex_noise, samp, q * 0.13, 0.0).b - 0.5) * 0.9 + (textureSampleLevel(tex_noise, samp, q * 0.61, 0.0).a - 0.5) * 0.28;
-        let e = distance(i.pos, i.burn.xyz) + ragged * min(i.burn.w, 1.0) - i.burn.w;
+        e = distance(i.pos, i.burn.xyz) + ragged * min(i.burn.w, 1.0) - i.burn.w;
         if (e < 0.0) { discard; }
-        c = vec4f(c.rgb * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
     }
-    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
-    return c;
+    let c = shade(i, front);
+    return vec4f(c.rgb * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
 }

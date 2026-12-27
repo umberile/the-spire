@@ -797,7 +797,7 @@ pub fn forest(w: &mut World) -> AreaBuilder {
         let s = r.range(0.55, 1.35) * if near_path { 0.6 } else { 1.0 };
         inst.push([v3(x, lie(x, z) - 0.03, z).extend(r.f() * TAU), Vec4::new(s, r.s() * 0.12, r.s() * 0.12, r.range(0.75, 1.15))]);
     }
-    b.a.scatter.push(Scatter { name: "ferns", mesh: m, inst, range: 60.0, far: Some((m + 1, 15.0)) });
+    b.a.scatter.push(Scatter { name: "ferns", mesh: m, inst, range: 60.0, far: Some((m + 1, 15.0)), dense: true });
     let o = Hole { x: 0.0, w: 2.0 * SH, sill: 0.0, spring: WOOD.1 - WOOD.0, rise: 0.0 };
     for (k, name) in ["ahead", "aside"].into_iter().enumerate() {
         let p = wall(k);
