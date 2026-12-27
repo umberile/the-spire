@@ -156,7 +156,7 @@ fn plain(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
     return Look(textureSampleGrad(tex_albedo, samp, uv, m, dx, dy), textureSampleGrad(tex_surface, samp, uv, m, dx, dy));
 }
 fn pick(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
-    if (m == ROCK) { return loose(uv, m, dx, dy); }
+    if (m == ROCK || m == PLASTER || m == RUBBLE) { return loose(uv, m, dx, dy); }
     return plain(uv, m, dx, dy);
 }
 
@@ -181,7 +181,29 @@ fn stained(p: vec3f) -> vec3f {
     return vec3f(1.0);
 }
 
+/// How clear a spot of the last picture is of anything nearer that hides what
+/// lies beside it: 0 at such an edge, 1 well away from one.
+fn clear_of(at: vec2f, size: vec2f, far: f32, j: f32) -> f32 {
+    let ways = array<vec2f, 4>(vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0));
+    let top = vec2i(size) - 1;
+    var least = 1.0;
+    for (var w = 0; w < 4; w++) {
+        var from0 = far;
+        var fell = 0.0;
+        for (var k = 0; k < 5; k++) {
+            let r = (f32(k) + 0.4 + 0.6 * j) / 5.0;
+            let q = clamp(vec2i(at * size + ways[w] * r * size.y * 0.045), vec2i(0), top);
+            let z = textureLoad(last_depth, q, 0).r;
+            // A floor comes nearer too, but by even steps.
+            if (from0 - z > 0.05 + from0 * 0.10 + fell * 2.0) { least = min(least, r); break; }
+            fell = max(from0 - z, 0.0);
+            from0 = z;
+        }
+    }
+    return smoothstep(0.05, 0.95, least);
+}
 /// What a smooth surface shows of the room, taken from the last picture drawn.
+/// Already multiplied by how sure it is.
 fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
     if (V.prev_t.z < 0.5 || rough > 0.52) { return vec4f(0.0); }
     let d = pos - V.cam.xyz;
@@ -207,10 +229,19 @@ fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
                 at = y.xy / (-y.z * V.prev_t.xy) * vec2f(0.5, -0.5) + 0.5;
                 if (-y.z > textureLoad(last_depth, vec2i(at * size), 0).r) { hi = m; } else { lo = m; }
             }
+            // Where it really meets something the gap has closed. Where it only
+            // went behind an edge it has not, and it may come out further on.
+            let z = -(p.z + q.z * hi);
+            if (abs(z - textureLoad(last_depth, vec2i(at * size), 0).r) > 0.04 + z * 0.03) {
+                before = t;
+                step *= 1.21;
+                t += step;
+                continue;
+            }
             let e = min(at, 1.0 - at);
-            let sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z);
+            let sure = smoothstep(0.0, 0.10, min(e.x, e.y)) * smoothstep(0.52, 0.36, rough) * smoothstep(0.9, 0.5, q.z) * clear_of(at, size, z, j);
             let lod = clamp(log2(1.0 + rough * rough * hi / max(-p.z, 0.3) * size.y * 0.9), 0.0, 4.0);
-            return vec4f(min(textureSampleLevel(last_color, samp_clamp, at, lod).rgb, vec3f(12.0)), sure);
+            return vec4f(min(textureSampleLevel(last_color, samp_clamp, at, lod).rgb, vec3f(12.0)) * sure, sure);
         }
         before = t;
         step *= 1.21;
@@ -294,6 +325,36 @@ fn relief_shade(at: vec3f, m: u32, l: vec3f, depth: f32, dx: vec2f, dy: vec2f) -
     return clamp(1.0 - s * 5.0, 0.0, 1.0);
 }
 
+/// How a surface lies on the screen: its own two directions, the way to the
+/// eye and to the sun among them, and how far off it is.
+struct Lie { dx: vec2f, dy: vec2f, eye: vec3f, sun: vec3f, dist: f32, known: bool }
+struct Laid { t: Look, sunk: f32 }
+/// Up close, stone has depth.
+fn lay(uv: vec2f, m: u32, l: Lie) -> Laid {
+    let near = smoothstep(20.0, 9.0, l.dist);
+    if (RELIEF[m] <= 0.004 || near <= 0.0 || !l.known || V.prev_t.w < 0.5) { return Laid(plain(uv, m, l.dx, l.dy), 1.0); }
+    let depth = RELIEF[m] / SCALE[m] * near;
+    let at = delve(uv, m, l.eye, depth, l.dx, l.dy);
+    var sunk = 1.0;
+    if (V.sun_col.w >= 0.0 && l.dist < 12.0) { sunk = relief_shade(at, m, l.sun, depth, l.dx, l.dy); }
+    return Laid(plain(at.xy, m, l.dx, l.dy), sunk);
+}
+/// The same with no two stretches of wall alike, by the means `loose` has.
+fn lay_loose(uv: vec2f, m: u32, l: Lie) -> Laid {
+    let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
+    let k = floor(u);
+    let f = u - k;
+    var o: Laid;
+    if (f < 0.68) {
+        o = lay(uv + sin(vec2f(3.1, 7.7) * k) * 3.0, m, l);
+        if (f < 0.32) { return o; }
+    }
+    let q = lay(uv + sin(vec2f(3.1, 7.7) * (k + 1.0)) * 3.0, m, l);
+    if (f >= 0.68) { return q; }
+    let w = smoothstep(0.40, 0.60, f + (q.t.al.a - o.t.al.a) * 0.22);
+    return Laid(Look(mix(o.t.al, q.t.al, w), mix(o.t.su, q.t.su, w)), mix(o.sunk, q.sunk, w));
+}
+
 fn shade(i: VOut, front: bool) -> vec4f {
     let to = i.pos - V.cam.xyz;
     let dist = length(to);
@@ -302,6 +363,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let m = i.mat & 0xffu;
     let sides = (i.mat & 0x100u) != 0u;
     var n = normalize(i.normal);
+    let dnx = dpdx(n); let dny = dpdy(n);
     // Blades of grass are lit alike from either side.
     if (!front && m != GRASS) { n = -n; }
 
@@ -368,24 +430,22 @@ fn shade(i: VOut, front: bool) -> vec4f {
         su = vec4f(0.5, 0.5, t.su.zw);
         bend = t.bend;
     } else {
-        // Up close, stone has depth.
-        let near = smoothstep(20.0, 9.0, dist);
-        if (RELIEF[m] > 0.004 && near > 0.0 && im > 0.0 && V.screen.z > 0.0) {
-            let depth = RELIEF[m] / SCALE[m] * near;
-            let at = delve(uv, m, vt, depth, dx, dy);
-            uv = at.xy;
-            let l = V.sun_dir.xyz;
-            if (V.sun_col.w >= 0.0 && dist < 12.0) {
-                sunk = relief_shade(at, m, vec3f(dot(l, tt) * im, dot(l, bb) * im, dot(l, n)), depth, dx, dy);
-            }
-        }
-        let t = plain(uv, m, dx, dy);
-        al = t.al;
-        su = t.su;
+        let l = V.sun_dir.xyz;
+        let lie = Lie(dx, dy, vt, vec3f(dot(l, tt) * im, dot(l, bb) * im, dot(l, n)), dist, im > 0.0);
+        var t: Laid;
+        if (m == PLASTER || m == RUBBLE) { t = lay_loose(uv, m, lie); } else { t = lay(uv, m, lie); }
+        al = t.t.al;
+        su = t.t.su;
+        sunk = t.sunk;
     }
     let sm = su.xy * 2.0 - 1.0;
+    // Where the shape itself turns within a dot, as thin rails do, a sharp
+    // glint would find it in one picture and miss it in the next.
+    let turns = min(0.5 * (dot(dnx, dnx) + dot(dny, dny)), 0.3);
     let geo_n = n;
     n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y + bend);
+    // The litter's bumps on a blade would bend it in and out of a low sun.
+    if (m == GRASS) { n = geo_n; }
     // A last grain, for when a surface is right under the nose.
     let close = smoothstep(3.6, 0.8, dist);
     if (close > 0.0 && METAL[m] < 0.5) {
@@ -436,7 +496,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     s.base = base;
     s.n = n;
     s.v = -dir;
-    s.rough = clamp(rough, 0.08, 1.0);
+    s.rough = sqrt(sqrt(min(sq(sq(clamp(rough, 0.08, 1.0))) + turns, 1.0)));
     s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
 
     let z = zones_at(i.pos);
@@ -450,8 +510,18 @@ fn shade(i: VOut, front: bool) -> vec4f {
         hemi = towards(s, n, 0.667) * mix(1.0, open, 0.6) + z.fill;
         shine = towards(s, r, 0.9) * open;
     }
-    let seen = mirrored(i.pos, r, s.rough, i.clip.xy);
-    shine = mix(shine, seen.rgb, seen.a);
+    // Out of doors most of what a curved piece of metal would show is off the
+    // screen, and what is on it ends in hard steps. The sky does better there.
+    var seen = vec4f(0.0);
+    if (V.probe_o.w > 0.5 || s.metal < 0.5) { seen = mirrored(i.pos, r, s.rough, i.clip.xy); }
+    // What stands round about is darker than the sky.
+    else { shine *= mix(0.30, 1.0, smoothstep(-0.10, 0.55, r.y)); }
+    // Four dots look for it, each from a little further on, and share what they find.
+    let odd = floor(i.clip.xy) - floor(i.clip.xy * 0.5) * 2.0;
+    seen += dpdxFine(seen) * (0.5 - odd.x);
+    seen += dpdyFine(seen) * (0.5 - odd.y);
+    seen = max(seen, vec4f(0.0));
+    shine = shine * max(1.0 - seen.a, 0.0) + seen.rgb;
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
     let f0 = mix(vec3f(0.035), s.base, s.metal);
@@ -463,18 +533,19 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
-    if (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 && V.sun_col.r > 0.0) {
+    if ((ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || m == GRASS) && V.sun_col.r > 0.0) {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
         var tone = V.sun_col.rgb * sh;
         if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
         direct += brdf(s, V.sun_dir.xyz, tone);
         // Light comes through a dry blade as well as off it.
-        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
+        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.24 * max(-ndl, 0.0) + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {
         let ga = V.gates[g];
-        if (ga.sun_col.w > 0.0 && dot(n, ga.sun_dir.xyz) > 0.0) {
+        // No further down than it really falls: what is under the floor is dark.
+        if (ga.sun_col.w > 0.0 && dot(n, ga.sun_dir.xyz) > 0.0 && dot(i.pos - ga.o.xyz, ga.u.xyz) > -ga.sun_col.w) {
             direct += brdf(s, ga.sun_dir.xyz, ga.sun_col.rgb * gate_hit(ga, i.pos, ga.sun_dir.xyz, 0.03));
         }
     }
@@ -525,12 +596,16 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
     let a = air(i.pos, dir, dist, near_sky);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
-    lit = lit * a.through + a.add + beams(dir, dist, i.clip.xy, V.screen.z);
+    lit = lit * a.through + a.add + beams_calm(dir, dist, i.clip.xy, V.screen.z);
     return vec4f(lit, clamp(share, 0.0, 1.0) * f32(dist < 120.0));
 }
 
+/// Nothing is brighter than this, and what is not a number at all is black:
+/// the bloom would make a white ball of one bad dot.
+fn sane(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(64.0)); }
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    return shade(i, front);
+    let c = shade(i, front);
+    return vec4f(sane(c.rgb), c.a);
 }
 /// For what has holes: grass and leaves through a doorway, and cloth on fire.
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -544,5 +619,5 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (e < 0.0) { discard; }
     }
     let c = shade(i, front);
-    return vec4f(c.rgb * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
+    return vec4f(sane(c.rgb) * mix(0.03, 1.0, smoothstep(0.05, 0.55, e)) + vec3f(1.0, 0.30, 0.05) * (7.0 * exp(-e * 34.0) + 0.5 * exp(-e * 9.0)), c.a);
 }

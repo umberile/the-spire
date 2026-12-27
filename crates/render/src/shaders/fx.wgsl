@@ -128,6 +128,8 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
         var a = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
         // It thins out towards the floor, which would otherwise cut it in a line.
         if (i.kind.z > 0.5) { a *= smoothstep(0.0, 0.9, i.pos.y - i.kind.y); }
+        // An eye inside the halo would have it over the whole view like milk.
+        a *= smoothstep(0.25, 1.0, distance(i.at.xyz, V.cam.xyz) / i.at.w);
         let g = air(i.pos, dir, dist, vec3f(0.0));
         return vec4f(i.color.rgb * a * g.through * clipped, 0.0);
     }
@@ -139,9 +141,10 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
     if (i.kind.x > 4.5) {
         let r = abs(i.uv.y);
         let dust = textureSampleLevel(tex_noise, samp, vec2f(i.uv.x * 0.11 - t * 0.010, i.uv.y * 0.07 + seed), 0.0).b;
-        let motes = textureSampleLevel(tex_noise, samp, vec2f(i.uv.x * 0.9 + t * 0.03, i.uv.y * 0.16 - t * 0.012), 0.0).a;
+        // Specks, not flakes; too close to be sharp they are left out.
+        let motes = textureSampleLevel(tex_noise, samp, vec2f(i.uv.x * 7.0 + t * 0.03, i.uv.y * 1.1 - t * 0.012), 0.0).a * smoothstep(1.0, 3.0, dist);
         let core = smoothstep(1.0, 0.0, r);
-        let near = smoothstep(0.1, 0.9, dist);
+        let near = smoothstep(0.1, 1.5, dist);
         return vec4f(i.color.rgb * (core * core * (0.45 + 0.9 * dust) + 0.7 * core * smoothstep(0.62, 0.85, motes)) * near * clipped, 0.0);
     }
     // Veil of cloud across the tower.
