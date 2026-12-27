@@ -60,6 +60,17 @@ fn a_game_saved_at_the_gate_goes_on() {
     assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the boat did not finish it");
 }
 
+/// The save the next floor will start from.
+#[test]
+fn a_game_saved_at_the_boat_still_opens() {
+    let old = serde_json::from_str(include_str!("saves/exchange-boat.json")).unwrap();
+    let mut b = Bot::new(Sim::load(tower(), &old).unwrap());
+    b.wait(1.0);
+    assert_eq!(b.sim.world.areas[b.sim.player.area].name, "above-the-exchange");
+    assert!(b.sim.flags.contains(spire_sim::watch::VOICE), "the city has lost its voice again");
+    assert!(b.sim.journal.iter().any(|j| j == "charter"), "the Charter is not in the journal: {:?}", b.sim.journal);
+}
+
 fn again(b: &Bot) -> Bot {
     let json = serde_json::to_string(&b.sim.save()).unwrap();
     let back = Sim::load(b.sim.world.clone(), &serde_json::from_str(&json).unwrap()).unwrap();

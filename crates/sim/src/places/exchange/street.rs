@@ -2,7 +2,8 @@
 //! doors, and the fishmarket, which very nearly is.
 
 use super::bell::{self, bell, net, stock};
-use super::people::{clerk_body, clerk_head, hanger, onlooker};
+use super::clerk;
+use super::people::{hanger, onlooker};
 use super::town::*;
 use crate::geo::*;
 use crate::level::*;
@@ -462,10 +463,10 @@ fn office(w: &mut World, b: &mut AreaBuilder) {
             g.boxy(v3(6.44, counter.y + 0.97 + 0.095 * k as f32, z1 - 0.052), v3(6.44 + if k % 3 == 0 { 0.13 } else { 0.07 }, counter.y + 0.976 + 0.095 * k as f32, z1 - 0.044));
         }
     });
-    let (m0, m1) = (clerk_body(), clerk_head());
+    let (m0, m1) = (clerk::body(), clerk::head());
     w.meshes.extend([m0, m1]);
     let n = w.meshes.len();
-    w.people.push(Person { area: 0, pose: Iso::yaw(CLERK + Vec3::Y * 0.033, -FRAC_PI_2), body: n - 2, head: n - 1, neck: v3(0.0, 1.375, 0.03), near: 6.0 });
+    w.people.push(Person { area: 0, pose: Iso::yaw(CLERK + Vec3::Y * 0.033, -FRAC_PI_2), body: n - 2, head: n - 1, neck: clerk::NECK, near: 6.0 });
     b.rough("clerk", Support::Rests, |g| g.at(v3(CLERK.x, counter.y, CLERK.z), |g| g.cylinder(Vec3::ZERO, 0.24, 1.5, 8)));
     // The slate she talks with.
     let slate = Iso::new(v3(counter.x + 0.13, top_y + 0.175, 6.62), Quat::from_rotation_y(-FRAC_PI_2) * Quat::from_rotation_x(-0.20));
