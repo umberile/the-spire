@@ -37,7 +37,7 @@ fn hollow(f: &dyn Fn(Vec3) -> f32, p: Vec3, n: Vec3) -> f32 {
 /// Everything up to the neck of something three metres and a quarter tall: a
 /// robe that reaches the ground, a chain of office, a ledger and a pen.
 pub fn auditor_body() -> Mesh {
-    let (book, pen) = (v3(-0.10, 1.63, 0.50), v3(0.20, 1.76, 0.44));
+    let (book, pen) = (v3(-0.10, 1.63, 0.50), v3(0.115, 1.775, 0.580));
     let arms = move |p: Vec3| {
         let mut d = f32::MAX;
         for (s, el, ha) in [(-1.0f32, v3(-0.44, 1.60, 0.08), v3(-0.24, 1.52, 0.46)), (1.0, v3(0.45, 1.62, 0.08), v3(0.27, 1.70, 0.40))] {
@@ -152,7 +152,7 @@ pub fn auditor_body() -> Mesh {
     let q = Quat::from_rotation_y(0.55) * Quat::from_rotation_z(PI);
     g.place(v3(-0.20, 1.565, 0.50), q, |g| sculpt_into(g, v3(-0.09, -0.09, -0.09), v3(0.09, 0.07, 0.19), 0.011, &|p| hand(p, 1.0, 0.1)));
     let q = Quat::from_rotation_y(-0.75) * Quat::from_rotation_x(0.55);
-    g.place(v3(0.255, 1.745, 0.43), q, |g| sculpt_into(g, v3(-0.09, -0.09, -0.09), v3(0.09, 0.07, 0.19), 0.011, &|p| hand(p, -1.0, 1.0)));
+    g.place(v3(0.172, 1.742, 0.525), q, |g| sculpt_into(g, v3(-0.09, -0.09, -0.09), v3(0.09, 0.07, 0.19), 0.011, &|p| hand(p, -1.0, 1.0)));
     // The ledger, open and always being written up; the pen is a feather.
     g.place(book, Quat::from_rotation_y(0.10) * Quat::from_rotation_x(0.42), |g| props::open_book(g, 0.46, [0.10, 0.045, 0.030], 13));
     g.place(pen, Quat::from_rotation_z(-0.42) * Quat::from_rotation_x(0.50), |g| {

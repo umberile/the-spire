@@ -7,6 +7,7 @@ pub mod bvh;
 pub mod geo;
 pub mod level;
 pub mod places;
+pub mod plainer;
 pub mod player;
 pub mod rng;
 pub mod sdf;

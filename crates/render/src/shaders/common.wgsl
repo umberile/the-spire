@@ -133,7 +133,7 @@ fn chop(p: vec2f, f: f32, pace: f32, dist: f32) -> vec2f {
 /// The top of the same sea, from above it, on a fine afternoon.
 fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
     let near = smoothstep(90.0, 8.0, dist);
-    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near) * 1.5;
+    let tilt = (chop(p.xz, 0.013, 1.0, dist) * 0.55 + chop(p.xz, 0.047, 2.2, dist) * 0.30 + chop(p.xz, 0.16, 4.5, dist) * 0.16 * near + chop(p.xz, 0.62, 7.0, dist) * 0.17 * smoothstep(14.0, 3.0, dist)) * 1.5;
     let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
     let c = saturate(-dot(dir, n));
     let f = 0.03 + 0.97 * pow(1.0 - c, 5.0);

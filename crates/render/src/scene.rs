@@ -166,6 +166,14 @@ impl<'a> Frame<'a> {
         f
     }
 
+    /// Look from here, and draw whoever is far enough off more plainly.
+    pub fn seen_from(&mut self, cam: Camera) {
+        self.cam = cam;
+        for t in &mut self.things {
+            t.mesh = self.world.mesh_from(t.mesh, || self.world.apart((cam.area, cam.pose.p), (t.area, t.iso.p)));
+        }
+    }
+
     /// The Auditors, and the light behind their eyes; and whoever else is about.
     fn watchmen(&mut self, sim: &Sim, time: f32) {
         let done = sim.flags.contains(spire_sim::watch::VOICE);
@@ -304,6 +312,7 @@ impl<'a> Frame<'a> {
         let mut f = Frame::empty(world, cam, time);
         f.fade = shut.max(sim.led_away());
         f.watchmen(sim, time);
+        f.seen_from(cam);
         for t in world.tolls.iter().filter(|t| sim.flags.contains(t.flag)) {
             // It goes on feeling them, more faintly.
             f.rings.push((t.over, time.rem_euclid(9.0), 0.45));

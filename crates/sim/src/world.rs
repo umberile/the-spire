@@ -33,6 +33,8 @@ pub struct World {
     pub penned: Vec<Penned>,
     pub shoals: Vec<Shoal>,
     pub people: Vec<Person>,
+    /// What some of the meshes look like from far enough away.
+    pub plainer: Vec<crate::plainer::Plainer>,
     /// Where trespassers are shown back to, what is said, and what is left in
     /// their hand.
     pub harbour: Option<(usize, Iso)>,
@@ -166,6 +168,7 @@ impl World {
         o.people.iter_mut().for_each(|x| (x.area, x.body, x.head) = (x.area + a0, x.body + m0, x.head + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.penned.iter_mut().for_each(|x| x.body += b0);
+        o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
         self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
@@ -174,6 +177,7 @@ impl World {
         self.areas.append(&mut o.areas);
         self.auditors.append(&mut o.auditors);
         self.people.append(&mut o.people);
+        self.plainer.append(&mut o.plainer);
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
         self.damp.append(&mut o.damp);

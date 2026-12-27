@@ -10,7 +10,7 @@ use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
 use crate::places::props::{self, BRASS};
-use crate::rng::{noise3, Rng};
+use crate::rng::{mix, noise3, smooth, Rng};
 use glam::{Affine3A, Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -161,14 +161,31 @@ pub fn build() -> AreaBuilder {
         for x in [-1.05f32, 1.05] {
             for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
                 g.bar(v3(x, FOOT - 0.3, z), v3(x, stage + if z > z1 + 1.0 { 0.75 } else { -0.02 }, z), 0.085, 0.080, 9);
+                // Weed as far up as it is always wet, and a dark line above.
+                g.mat(Mat::Wood, [0.075, 0.095, 0.055]);
+                g.bar(v3(x, WATER - 0.40, z), v3(x, WATER + 0.045, z), 0.093, 0.089, 9);
+                g.mat(Mat::Wood, shade(TIMBER, 0.45));
+                g.bar(v3(x, WATER + 0.03, z), v3(x, WATER + 0.105, z), 0.087, 0.0845, 9);
+                g.mat(Mat::Wood, TIMBER);
             }
             g.bevel(v3(x - 0.06, stage - 0.20, z1), v3(x + 0.06, stage - 0.055, z1 + 2.82), 0.01);
+        }
+        // The same on the stone, where the sea stands against it.
+        for (up, out, dye) in [(0.050f32, 0.012f32, [0.085f32, 0.110, 0.060]), (0.120, 0.006, shade(STONE, 0.42))] {
+            g.mat(Mat::Carved, dye);
+            g.boxy(v3(-0.80 - out, WATER - 0.35, HALF - 0.02), v3(0.80 + out, WATER + up, z1 + out));
+            // And round the tower.
+            let (h, y0, y1) = (HALF + out, WATER - 0.35, WATER + up);
+            for (x0, x1, z0, z1) in [(-h, h, HALF - 0.02, h), (-h, h, -h, 0.02 - HALF), (-h, 0.02 - HALF, 0.02 - HALF, HALF - 0.02), (HALF - 0.02, h, 0.02 - HALF, HALF - 0.02)] {
+                g.boxy(v3(x0, y0, z0), v3(x1, y1, z1));
+            }
         }
     });
     let z1 = z0 + 0.29 * 11.0;
     let at = v3(2.12, WATER - 0.14, z1 + 1.55);
     b.solid("the boat", Support::Floats, |g| g.place(at, Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03), |g| {
         boat(g, 4.4, [0.20, 0.36, 0.18]);
+        wetted(g);
         // Bottom boards, a hand above the water.
         g.mat(Mat::Wood, [0.50, 0.44, 0.33]);
         for k in 0..7 {
@@ -243,6 +260,17 @@ pub fn build() -> AreaBuilder {
     b.a.beyond = vec![(v3(-far, -far, out), v3(far, top, far)), (v3(-far, -far, -far), v3(far, top, -out)), (v3(-far, -far, -far), v3(-out, top, far)), (v3(out, -far, -far), v3(far, top, far))];
     b.a.turned = "It bears you for a moment, out of manners. You are where you last stood.";
     b
+}
+
+/// Wood is dark where the water has just been, and green where it always is.
+/// Only what is in the builder so far is wetted.
+fn wetted(g: &mut Geo) {
+    for v in &mut g.mesh.verts {
+        let wet = smooth(WATER + 0.105, WATER + 0.045, v.pos[1]);
+        for (c, k) in v.color.iter_mut().zip([0.30f32, 0.40, 0.34]) {
+            *c = (*c as f32 * mix(1.0, k, wet)) as u8;
+        }
+    }
 }
 
 /// The shore opposite, where it is always this time of day.
