@@ -299,7 +299,7 @@ fn bell_cage(w: &mut World, b: &mut AreaBuilder, area: usize) {
         "There is no door in it anywhere. It is a cage that goes up, and there is a rod from the top of it to something on the floor above.",
     ]), CAGE + v3(0.5, 0.66, 0.5), 0.9, 2.5).until("cage-up"));
     let node = w.nodes.iter().position(|n| n.name == "tide bell").unwrap();
-    w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.4, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it.", keep: super::street::in_reach });
+    w.cradles.push(Cradle { body, node, at: Vec3::NEG_Y * BELL_HANG, near: 1.4, flag: "tide-hung", text: "It goes up on to its hook as if you had only been holding the door for it.", keep: super::street::in_reach, among: &["bonded-store", "custom-house", "exchange-hall", "above-the-exchange"] });
     b.solid("cage tag stand", Support::Rests, |g| {
         let p = v3(CAGE.x + 1.05, 0.0, CAGE.z + 0.75);
         g.mat(Mat::Iron, IRON);

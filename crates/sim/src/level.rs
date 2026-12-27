@@ -778,6 +778,8 @@ pub struct Cradle {
     /// Whether it can be fetched from here, in the node's own place. Left lying
     /// anywhere else, it goes back to where it was.
     pub keep: fn(Vec3) -> bool,
+    /// The other places it may be left lying in.
+    pub among: &'static [&'static str],
 }
 
 /// A bell that the sea overhead can feel, and the place it feels it.

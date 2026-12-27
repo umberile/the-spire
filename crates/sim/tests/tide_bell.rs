@@ -204,3 +204,35 @@ fn can_be_had(b: &mut Bot, i: usize) -> bool {
     b.sim.player = keep;
     found
 }
+
+/// Put down in the porch, it is at somebody's feet and stays there.
+#[test]
+fn it_can_be_put_down_in_the_porch() {
+    for p in [v3(0.0, 0.0, 2.6), v3(0.8, 0.0, 1.6), v3(-0.6, 0.0, 3.9)] {
+        let (mut b, i) = out_with_it(v3(0.0, -0.1, 8.0), 0.0);
+        put(&mut b, i, p + Vec3::Y * 0.5);
+        b.wait(12.0);
+        let at = b.sim.bodies[i].pos;
+        assert!(b.sim.bodies[i].area == 0 && at.with_y(0.0).distance(p) < 1.0, "put down at {p}, now at {at}");
+        assert!(can_be_had(&mut b, i), "but not to be had at {at}");
+    }
+}
+
+/// The door back to the Lodging comes out on its roof. What is dropped from
+/// there is as good as lost, and comes home like anything else.
+#[test]
+fn it_comes_home_from_the_lodging() {
+    let w = Arc::new(places::by_name("approach").unwrap());
+    let (street, atrium) = (w.area_named("exchange-porch").unwrap(), w.area_named("atrium").unwrap());
+    for p in [v3(3.27, 18.4, 9.86), v3(-6.88, 0.4, -9.66)] {
+        let mut b = Bot::new(Sim::new(w.clone()));
+        b.sim.player = Player::new(street, Iso::yaw(v3(0.0, -0.1, 8.0), 0.0));
+        b.sim.prev = b.sim.player;
+        let i = b.body("tide-bell");
+        let c = &mut b.sim.bodies[i];
+        (c.area, c.pos, c.vel, c.spin, c.still) = (atrium, p, Vec3::ZERO, Vec3::ZERO, 0.0);
+        b.sim.prev_bodies = b.sim.bodies.clone();
+        b.wait(12.0);
+        assert!(home(&b, i), "still at {} in {}", b.sim.bodies[i].pos, w.areas[b.sim.bodies[i].area].name);
+    }
+}

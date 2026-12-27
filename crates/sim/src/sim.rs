@@ -813,7 +813,8 @@ impl Sim {
             let mut gone = b.pos.y < a.floor || (b.pos.y < a.deep && b.still >= 0.5 && !held);
             if let Some(k) = w.cradles.iter().position(|c| c.body == i) {
                 let c = &w.cradles[k];
-                let out = b.area == w.nodes[c.node].area && !held && !self.hung(i) && !(c.keep)(b.pos);
+                let fine = if b.area == w.nodes[c.node].area { (c.keep)(b.pos) } else { c.among.contains(&a.name) };
+                let out = !fine && !held && !self.hung(i);
                 let t = if out { self.astray[k] + DT } else { 0.0 };
                 self.astray[k] = t;
                 // Lying there. Or rocking there: not everything ever lies still.
