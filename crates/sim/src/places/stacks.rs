@@ -102,7 +102,7 @@ pub fn cases(g: &mut Geo, lib: &mut Geo, x0: f32, x1: f32, h: f32, high: f32, se
     let w = (x1 - x0) / n as f32;
     let (foot, head) = (0.34, 0.30);
     g.mat(Mat::Panel, shade(OAK, 0.62));
-    g.boxy(v3(x0, 0.0, 0.0), v3(x1, h - 0.02, 0.05));
+    g.boxy(v3(x0 + 0.004, 0.0, 0.0), v3(x1 - 0.004, h - 0.02, 0.05));
     g.mat(Mat::Panel, OAK);
     g.bevel(v3(x0, 0.0, 0.0), v3(x1, foot, DEEP + 0.05), 0.012);
     // Cornice.
@@ -117,7 +117,7 @@ pub fn cases(g: &mut Geo, lib: &mut Geo, x0: f32, x1: f32, h: f32, high: f32, se
         let x = x0 + w * i as f32;
         g.mat(Mat::Panel, shade(OAK, 1.12));
         let e = 0.040;
-        g.bevel(v3((x - e).max(x0), foot - 0.01, 0.0), v3((x + e).min(x1), h - head + 0.01, DEEP + 0.018), 0.010);
+        g.bevel(v3((x - e).max(x0 + 0.002), foot - 0.01, 0.0), v3((x + e).min(x1 - 0.002), h - head + 0.01, DEEP + 0.018), 0.010);
     }
     for i in 0..n {
         let (a, b) = (x0 + w * i as f32 + 0.04, x0 + w * (i + 1) as f32 - 0.04);

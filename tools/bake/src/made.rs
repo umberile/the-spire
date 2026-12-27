@@ -576,6 +576,43 @@ fn slate() -> Skin {
 }
 
 /// Limewash over lime over stone, trowelled by hand, cracked, coming off.
+/// Something with no repeat of its own, cut to a square `metres` wide whose
+/// edges are laid over each other so that it runs on.
+fn seamless(metres: f32, f: impl Fn(f32, f32) -> Dot + Sync) -> Skin {
+    const LAP: f32 = 0.14;
+    Skin::paint(metres, |u, v| {
+        let (a, b) = (smooth(0.0, LAP, u), smooth(0.0, LAP, v));
+        let mut o = Dot::default();
+        let mut c = [0.0; 3];
+        for (du, dv, k) in [(0.0, 0.0, a * b), (1.0, 0.0, (1.0 - a) * b), (0.0, 1.0, a * (1.0 - b)), (1.0, 1.0, (1.0 - a) * (1.0 - b))] {
+            if k > 0.0 {
+                let d = f((u + du) * metres, (v + dv) * metres);
+                o.h += d.h * k;
+                o.r += d.r * k;
+                for i in 0..3 {
+                    c[i] += d.c[i] * k;
+                }
+            }
+        }
+        o.c = c;
+        o
+    })
+}
+
+/// Matsynth's old leather: pads, creases and the wrinkles of use.
+fn leather() -> Skin {
+    use matsynth::hide::{hide, skin};
+    let h = hide("old leather").unwrap();
+    let m = 0.36;
+    seamless(m, |x, y| {
+        let s = skin(&h, [x, y, 0.0], 5, m / N as f32, 0.25);
+        let (u, v) = (x / m, y / m);
+        let rub = smooth(0.10, 0.50, fbm(u, v, 3, 5, 0.6, 437));
+        let c = mix(mul([1.0, 0.98, 0.95], 0.62 * s.tone), [0.95, 0.80, 0.62], rub * 0.22);
+        dot(s.height * 1.6 + fbm(u, v, 5, 3, 0.9, 438) * 0.0006, c, s.rough)
+    })
+}
+
 fn plaster() -> Skin {
     let s = Skin::paint(2.8, |u, v| {
         let lump = fbm(u, v, 4, 5, 0.9, 381);
@@ -625,23 +662,8 @@ fn wax() -> Skin {
     Skin::paint(0.5, |u, v| {
         let g = fbm(u, v, 5, 4, 0.9, 421);
         let run = fbm_aniso(u, v, 30, 4, 3, 0.7, 422);
-        let k = 0.92 + 0.05 * g;
-        dot(g * 0.0006 + run * 0.0004, [k; 3], 0.46 + 0.1 * g)
-    })
-}
-
-/// Calf: a pebbled grain, dyed unevenly, rubbed bright where hands go.
-fn leather() -> Skin {
-    Skin::paint(0.4, |u, v| {
-        let (wx, wy) = (fbm(u, v, 12, 3, 0.8, 431) * 0.01, fbm(u, v, 12, 3, 0.8, 432) * 0.01);
-        let c = worley((u + wx) * 130.0, (v + wy) * 130.0, 130, 130, 1.0, 1.0, 1.0, 433);
-        let pad = smooth(0.0, 0.35, c.f2 - c.f1);
-        let crease = thread(u + wx, v + wy, 9, 3, 0.040, 434) * smooth(0.10, 0.5, fbm(u, v, 4, 3, 0.8, 435)) * 0.6;
-        let dye = fbm(u, v, 5, 6, 0.65, 436);
-        let rub = smooth(0.10, 0.50, fbm(u, v, 4, 5, 0.6, 437));
-        let k = 0.62 + 0.24 * dye + 0.12 * pad - 0.25 * crease;
-        let c = mix(mul([1.0, 0.98, 0.95], k), [0.95, 0.80, 0.62], rub * 0.35);
-        dot(pad * 0.00016 - crease * 0.0006 + fbm(u, v, 8, 3, 0.9, 438) * 0.0006, c, 0.52 - 0.12 * pad * (1.0 - rub) + 0.12 * crease)
+        let k = 0.92 + 0.02 * g;
+        dot(g * 0.00022 + run * 0.00008, [k; 3], 0.44 + 0.05 * g)
     })
 }
 

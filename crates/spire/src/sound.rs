@@ -67,6 +67,7 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
             (Cue::Knock(surface(*mat)), a)
         }
         Event::Bell { area, pos, note } => (Cue::Bell(*note), hear(sim, *area, *pos, 28.0)),
+        Event::Tinkle { area, pos, note } => (Cue::Chime(*note), hear(sim, *area, *pos, 3.5)),
         Event::Crossed => (Cue::Cross, here(0.6)),
         Event::PickedUp => (Cue::Take, here(1.0)),
         Event::PutDown => (Cue::Put, here(1.0)),
@@ -90,6 +91,9 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::Chose(_) => (Cue::Tick, here(0.8)),
         Event::Sat => (Cue::Put, here(0.8)),
         Event::Learned(_) => (Cue::Learn, here(1.0)),
+        Event::Tipped => (Cue::Plumb, here(0.9)),
+        Event::Lay => (Cue::Sheets, here(0.9)),
+        Event::Woke => (Cue::Sheets, here(0.5)),
         Event::Say(_) | Event::Think(_) | Event::Checkpoint | Event::Finished => return None,
     })
 }
@@ -114,7 +118,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
     for (i, k) in sim.wicks.iter().enumerate() {
         let loud = match sim.world.wicks[i].fuel {
-            Fuel::Candle | Fuel::Lamp => continue,
+            Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded => continue,
             Fuel::Torch => 0.45,
             _ => 1.0,
         };
@@ -145,7 +149,16 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             _ => {}
         }
     }
-    Scene { grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), volume, paused }
+    // The nearest band that is playing.
+    let mut waltz = At { gain: 0.0, pan: 0.0, dull: 0.6 };
+    for t in &sim.world.tunes {
+        let on = (t.when.is_empty() || sim.flags.contains(t.when)) && (t.until.is_empty() || !sim.flags.contains(t.until));
+        let h = hear(sim, t.area, t.pos, t.near);
+        if on && h.gain > waltz.gain {
+            waltz = At { dull: (h.dull + t.wall).min(1.0), ..h };
+        }
+    }
+    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), volume, paused }
 }
 
 /// The speakers, if there are any. Without them the game plays on in silence.

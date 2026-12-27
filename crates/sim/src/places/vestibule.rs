@@ -40,7 +40,7 @@ fn sun() -> Vec3 {
 
 pub fn part(w: &mut World, id: &'static str, area: usize, pose: Iso, mesh: Mesh, motion: Motion, by: Drive, speed: f32, noise: Noise) -> usize {
     w.meshes.push(mesh);
-    w.parts.push(Part { on: None, id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise });
+    w.parts.push(Part { on: None, id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise, plumb: false });
     w.parts.len() - 1
 }
 
@@ -363,7 +363,7 @@ fn nave(w: &mut World) -> AreaBuilder {
                 }
                 g.mat(Mat::Carved, trim);
                 for y in [9.45f32, 12.30] {
-                    g.sweep(&[v2(0.0, -0.10), v2(0.14, -0.04), v2(0.20, 0.03), v2(0.20, 0.10), v2(0.0, 0.16)].map(|p| v2(-p.x, p.y)).into_iter().rev().collect::<Vec<_>>(), &[v3(x0, y, T), v3(x1, y, T)], Vec3::Y, false, true);
+                    g.sweep(&[v2(0.0, -0.10), v2(0.14, -0.04), v2(0.20, 0.03), v2(0.20, 0.10), v2(0.0, 0.16)].map(|p| v2(-p.x, p.y)).into_iter().rev().collect::<Vec<_>>(), &[v3(x1, y, T), v3(x0, y, T)], Vec3::Y, false, true);
                 }
                 g.mat(Mat::Frieze, trim);
                 g.frieze(v3(x0, 9.02, T + 0.012), v3(x1, 9.02, T + 0.012), Vec3::Y, 0.36, 1);
@@ -502,7 +502,7 @@ fn nave(w: &mut World) -> AreaBuilder {
     cord(w, &mut b);
     for (i, (id, flag)) in [("warm-near", "warm:near"), ("warm-high", "warm:high"), ("warm-dark", "warm:dark")].into_iter().enumerate() {
         w.rules.push(Rule { flag, when: vec![When::Lit(id)], text: "", keeps: false });
-        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, SUNS, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85 });
+        b.a.beacons.push(Beacon { flag, pos: v3((i as f32 - 1.0) * 1.7, SUNS, -LONG + 0.24), size: 1.35, color: v3(1.0, 0.42, 0.10) * 0.85, reach: 0.0 });
     }
     w.rules.push(Rule {
         flag: "warm-gate",
@@ -548,7 +548,7 @@ fn statue(b: &mut AreaBuilder) {
         g.mat(Mat::Gilt, shade(props::BRASS, 0.8));
         g.bevel(v3(-0.62, 0.645, PZ - 0.12), v3(0.62, 0.95, PZ - 0.075), 0.012);
     }));
-    b.a.signs.push(Sign { text: "AN ANGEL, FROM THE LIFE", pose: Iso::new(at + v3(0.0, 0.797, PZ - 0.073), Quat::IDENTITY), w: 1.16, h: 0.2, size: 0.078, ink: [0.10, 0.07, 0.05], sung: false });
+    b.a.signs.push(Sign { text: "AN ANGEL, FROM THE LIFE", pose: Iso::new(at + v3(0.0, 0.797, PZ - 0.073), Quat::IDENTITY), w: 1.16, h: 0.2, size: 0.078, ink: [0.10, 0.07, 0.05], ..Default::default() });
     b.interact(Interact::new("statue", "Read the card", Verb::Read("statue"), at + v3(0.0, 0.80, PZ - 0.07), 0.5, 3.0));
     let up = at + Vec3::Y * (PLINTH - 0.04);
     let body = angel::angel(0.0115);
@@ -683,7 +683,7 @@ pub const RING: Vec3 = Vec3::new(3.75, 0.0, -11.7);
 
 fn lesson(b: &mut AreaBuilder) {
     b.solid("ring of flame", Support::Fixed, |g| g.at(RING, |g| gothic::learning_ring(g, 1.05)));
-    b.a.signs.push(Sign { text: "IGNIS", pose: Iso::new(RING + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], sung: false });
+    b.a.signs.push(Sign { text: "IGNIS", pose: Iso::new(RING + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], ..Default::default() });
     let desk = Iso::yaw(v3(2.0, 0.0, -9.9), -0.25);
     let tip = Quat::from_rotation_x(props::LECTERN_TIP);
     b.solid("lectern", Support::Rests, |g| g.place(desk.p, desk.q, props::lectern));
@@ -725,7 +725,7 @@ fn furniture(b: &mut AreaBuilder) {
             }
         }
     }));
-    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], sung: false });
+    b.a.signs.push(Sign { text: "IT WILL NOT OPEN COLD", pose: Iso::new(v3(0.0, SUNS + 0.63, -LONG + 0.1155), Quat::IDENTITY), w: 4.8, h: 0.34, size: 0.27, ink: [0.10, 0.06, 0.03], ..Default::default() });
     b.interact(Interact::new("warm-gate", "Put a hand on the gate", Verb::Listen(&[
         "Bronze, and so cold it takes the print of your hand. Over the arch there are three brass suns, all of them out.",
         "Three suns, and somewhere in the hall three things that would burn.",

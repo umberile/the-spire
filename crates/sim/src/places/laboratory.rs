@@ -109,7 +109,7 @@ fn shell(b: &mut AreaBuilder) {
                 gothic::archivolt(g, o, 0.0, 0.26, 0.14, 22);
                 g.at(v3(o.x, 0.0, -0.5), |g| gothic::tracery(g, Hole { x: 0.0, ..o }, 1, 0.11, 0.2, trim));
                 g.mat(Mat::Carved, trim);
-                g.bevel(v3(o.x - 1.1, o.sill - 0.16, -0.1), v3(o.x + 1.1, o.sill, 0.16), 0.03);
+                g.bevel(v3(o.x - 1.1, o.sill - 0.16, -0.1), v3(o.x + 1.1, o.sill + 0.004, 0.16), 0.03);
             }
         });
         g.turn(PI, |g| {
@@ -277,13 +277,13 @@ fn weighing(w: &mut World, b: &mut AreaBuilder) {
     }));
     let plaque = Quat::from_rotation_y(-0.7) * Quat::from_rotation_x(-0.6);
     for (text, y, size) in [("THREE IRONS,", 0.055f32, 0.070f32), ("OR THE EQUIVALENT", -0.055, 0.052)] {
-        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.05, 0.02) + plaque * v3(0.0, y, 0.0135), plaque), w: 0.56, h: 0.10, size, ink: [0.10, 0.07, 0.05], sung: false });
+        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.05, 0.02) + plaque * v3(0.0, y, 0.0135), plaque), w: 0.56, h: 0.10, size, ink: [0.10, 0.07, 0.05], ..Default::default() });
     }
 }
 
 fn lesson(b: &mut AreaBuilder) {
     b.solid("ring of force", Support::Fixed, |g| g.at(RING, |g| gothic::learning_ring(g, 1.05)));
-    b.a.signs.push(Sign { text: "MANUS", pose: Iso::new(RING + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], sung: false });
+    b.a.signs.push(Sign { text: "MANUS", pose: Iso::new(RING + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], ..Default::default() });
     let desk = Iso::yaw(v3(0.75, 0.0, -5.0), 0.45);
     let tip = Quat::from_rotation_x(props::LECTERN_TIP);
     b.solid("manus lectern", Support::Rests, |g| g.place(desk.p, desk.q, props::lectern));

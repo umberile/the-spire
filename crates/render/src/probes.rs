@@ -6,7 +6,7 @@
 //! towards the answer. Nothing is spent while nothing changes.
 
 use crate::gpu::Gpu;
-use crate::scene::DynLight;
+use crate::scene::{breadth, DynLight};
 use glam::{Quat, Vec3, Vec4};
 use spire_sim::geo::Mat;
 use spire_sim::level::Env;
@@ -43,6 +43,10 @@ pub struct Field {
     spots: Vec<Spot>,
     /// Probes that ended up inside something borrow from their neighbours.
     lend: Vec<Option<usize>>,
+    /// Where a place is joined to itself, a probe at the join and the one that
+    /// hangs in the same spot at the other end, and how to turn from that one's
+    /// directions into this one's. They must agree, or the join shows.
+    same: Vec<(usize, usize, Quat)>,
     dirs: Vec<Vec3>,
     /// First layer in the shared texture.
     pub z0: u32,
@@ -110,7 +114,8 @@ impl Field {
                         let face = h.normal.dot(e.sun_dir);
                         if e.sun != Vec3::ZERO && face > 0.0 && !h.back {
                             let (block, pane) = w.light_ray(h.area, h.pos + h.normal * 0.02, e.sun_dir, 900.0);
-                            if block.is_none() {
+                            // A backdrop is only light, and lets light by.
+                            if block.is_none_or(|b| b.mat == Mat::Glow) {
                                 own += al * e.sun * face / std::f32::consts::PI * if pane { albedo[Mat::Glass as usize] } else { Vec3::ONE };
                             }
                         }
@@ -133,7 +138,21 @@ impl Field {
                 (0..n).filter(|k| !inside[*k]).min_by(|a, b| at(dims, *a).distance_squared(p).total_cmp(&at(dims, *b).distance_squared(p)))
             })
             .collect();
-        Some(Field { lo, step, dims, spots, lend, dirs, z0 })
+        let mut same = vec![];
+        for p in a.portals.iter().filter(|p| p.to_area == area) {
+            for i in 0..n {
+                let o = lo + step * at(dims, i);
+                let l = p.local(o);
+                if l.z.abs() > 0.05 || !p.inside(l, 0.0) {
+                    continue;
+                }
+                let there = p.xf.point(o);
+                if let Some(k) = (0..n).find(|k| (lo + step * at(dims, *k)).distance(there) < 0.1) {
+                    same.push((i, k, p.xf.q.inverse()));
+                }
+            }
+        }
+        Some(Field { lo, step, dims, spots, lend, same, dirs, z0 })
     }
 
     fn count(&self) -> usize {
@@ -414,7 +433,7 @@ fn work(fields: &[Option<Field>], w: &World, desk: &(Mutex<Desk>, Condvar), send
                         if *see {
                             let d = l.p - s.p;
                             let q = d.length_squared();
-                            let fall = (1.0 - (q / (l.r * l.r)).powi(2)).max(0.0).powi(2) / (q + 0.10);
+                            let fall = (1.0 - (q / (l.r * l.r)).powi(2)).max(0.0).powi(2) / (q + 0.10 + breadth(l.c));
                             *o += s.al * l.c * (fall * d.normalize().dot(s.n).max(0.0));
                         }
                     }
@@ -447,6 +466,13 @@ fn work(fields: &[Option<Field>], w: &World, desk: &(Mutex<Desk>, Condvar), send
                 for (p, from) in f.lend.iter().enumerate() {
                     if let Some(k) = from {
                         new[p] = new[*k];
+                    }
+                }
+                let own = new.clone();
+                for (p, k, turn) in &f.same {
+                    for (c, there) in own[*k].iter().enumerate() {
+                        let lean = *turn * Vec3::new(there.y, there.z, there.w);
+                        new[*p][c] = (own[*p][c] + Vec4::new(there.x, lean.x, lean.y, lean.z)) * 0.5;
                     }
                 }
                 now[*a] = new;

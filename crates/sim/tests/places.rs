@@ -1,12 +1,12 @@
 //! The mistakes from last time, looked for by machine in every place.
 use spire_sim::bvh::{Bvh, Tri};
-use spire_sim::geo::v3;
-use spire_sim::glam::{Vec2, Vec3};
-use spire_sim::level::{Area, Drive, Iso, Support, Verb};
+use spire_sim::geo::{v3, Mat};
+use spire_sim::glam::{Quat, Vec2, Vec3};
+use spire_sim::level::{Area, Drive, Interact, Iso, Motion, Support, Verb};
 use spire_sim::places::{self, approach};
 use spire_sim::player::Input;
 use spire_sim::rng::Rng;
-use spire_sim::sim::Sim;
+use spire_sim::sim::{Focus, Sim};
 use spire_sim::words;
 use spire_sim::world::World;
 use std::collections::{BTreeMap, HashMap};
@@ -188,18 +188,18 @@ fn no_way_to_see_the_void() {
     let mut bad: BTreeMap<String, usize> = BTreeMap::new();
     for w in worlds() {
         for (ai, a) in w.areas.iter().enumerate() {
-            let mut eyes: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.clone()).collect();
-            eyes.push(a.spawn.p);
-            eyes.extend(a.interacts.iter().map(|i| i.pos - Vec3::Y * 1.2));
+            let mut eyes: Vec<(Vec3, Vec3)> = a.openings.iter().flat_map(|o| o.path.iter().map(|p| (*p, o.up))).collect();
+            eyes.push((a.spawn.p, Vec3::Y));
+            eyes.extend(a.interacts.iter().map(|i| (i.pos - Vec3::Y * 1.2, Vec3::Y)));
             let mut r = Rng::new(3);
-            for e in eyes {
+            for (e, up) in eyes {
                 // The far side of a doorway belongs to the other place.
-                if a.portals.iter().any(|p| p.local(e).z < 0.05 && p.local(e).z > -3.0 && p.inside(p.local(e).with_y(1.0), 0.0)) {
+                if a.portals.iter().any(|p| p.local(e).z < 0.05 && p.local(e).z > -3.0 && p.inside(p.local(e + up).with_y(1.0), 0.0)) {
                     continue;
                 }
-                let Some((d, _)) = a.bvh.ray(e + Vec3::Y * 1.3, Vec3::NEG_Y, 6.0, true) else { continue };
-                let eye = e + Vec3::Y * (1.3 - d + 1.64);
-                if d < 0.02 || a.bvh.ray(e + Vec3::Y * (1.3 - d + 0.1), Vec3::Y, 1.6, true).is_some() {
+                let Some((d, _)) = a.bvh.ray(e + up * 1.3, -up, 6.0, true) else { continue };
+                let eye = e + up * (1.3 - d + 1.64);
+                if d < 0.02 || a.bvh.ray(e + up * (1.3 - d + 0.1), up, 1.6, true).is_some() {
                     continue;
                 }
                 for _ in 0..500 {
@@ -214,8 +214,10 @@ fn no_way_to_see_the_void() {
                         None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
                         // Down is a sea of cloud, drawn wherever there is nothing else.
                         None if a.env.sea.is_some() && a.open_sky => continue,
-                        None => "nothing at all".to_string(),
+                        None => format!("nothing at all, looking {dir:.2}"),
                         Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
+                        // Cloth and leaves have two faces in the same place.
+                        Some((d, _)) if a.bvh.ray(eye, dir, d + 0.002, false).is_some() => continue,
                         // A ray can slip through the very edge where two faces
                         // meet. A real gap is still there a hair to one side.
                         Some((d, _)) if [Vec3::X, Vec3::Y, Vec3::Z].into_iter().any(|o| {
@@ -240,7 +242,7 @@ fn every_opening_is_clear() {
         for (ai, a) in w.areas.iter().enumerate() {
             for o in &a.openings {
                 let n = o.path.len();
-                let crosses = w.trace(ai, o.path[n - 2] + Vec3::Y, o.path[n - 1] + Vec3::Y).area != ai;
+                let crosses = w.trace(ai, o.path[n - 2] + o.up, o.path[n - 1] + o.up).area != ai;
                 for back in [false, true] {
                     // The way back through a doorway starts in the other place.
                     if back && crosses {
@@ -255,8 +257,10 @@ fn every_opening_is_clear() {
                     b.sprint = true;
                     b.crouch = o.name.contains("sleeve");
                     let at = path[0];
-                    let y = a.bvh.ray(at + Vec3::Y * if b.crouch { 0.6 } else { 1.0 }, Vec3::NEG_Y, 8.0, true).map_or(at.y, |h| at.y + if b.crouch { 0.6 } else { 1.0 } - h.0);
-                    b.sim.player = spire_sim::player::Player::new(ai, Iso::yaw(v3(at.x, y + 0.02, at.z), 0.0));
+                    let h = if b.crouch { 0.6 } else { 1.0 };
+                    let lift = a.bvh.ray(at + o.up * h, -o.up, 8.0, true).map_or(0.0, |x| h - x.0);
+                    b.sim.player = spire_sim::player::Player::new(ai, Iso::yaw(at + o.up * (lift + 0.02), 0.0));
+                    b.sim.player.frame = glam::Quat::from_rotation_arc(Vec3::Y, o.up);
                     b.sim.prev = b.sim.player;
                     b.wait(0.3);
                     for p in &path[1..] {
@@ -308,14 +312,15 @@ fn prompts_are_on_things_you_can_see() {
                 if near > 0.30 && !moving {
                     bad.push(format!("{}/{}: \"{}\" is {near:.2} m from anything", w.name, a.name, t.id));
                 }
-                // The lab has things to read on its ceiling.
+                // With Gravitas any side of a room can be the one you stand on.
                 let mut ok = false;
-                for up in [Vec3::Y, Vec3::NEG_Y] {
+                for up in [Vec3::Y, Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                    let turn = glam::Quat::from_rotation_arc(Vec3::Y, up);
                     for i in 0..48 {
                         let ang = i as f32 * std::f32::consts::TAU / 16.0;
                         let r = [0.35, 0.6, 0.8][i / 16] * t.reach;
-                        let p = t.pos + v3(ang.cos() * r, 0.0, ang.sin() * r) + up * 0.5;
-                        let Some((d, g)) = a.bvh.ray(p, -up, 4.0, true) else { continue };
+                        let p = t.pos + turn * v3(ang.cos() * r, 0.0, ang.sin() * r) + up * 0.5;
+                        let Some((d, g)) = a.bvh.ray(p, -up, t.reach.max(4.0), true) else { continue };
                         if g.n.dot(up) < 0.7 {
                             continue;
                         }
@@ -353,6 +358,144 @@ fn nothing_that_moves_has_a_crawling_surface() {
     bad.sort();
     bad.dedup();
     report("things whose surface would crawl", bad);
+}
+
+/// Two different surfaces in one plane flicker through each other as you walk.
+#[test]
+fn no_two_surfaces_share_a_plane() {
+    struct Face {
+        t: [Vec3; 3],
+        n: Vec3,
+        look: (u32, [u8; 3]),
+        piece: usize,
+    }
+    /// The part of one triangle that lies over another, in their plane.
+    fn over(a: &Face, b: &Face) -> Vec<Vec3> {
+        let mut poly = a.t.to_vec();
+        for k in 0..3 {
+            let (p, q) = (b.t[k], b.t[(k + 1) % 3]);
+            let inward = b.n.cross(q - p);
+            let side = |v: Vec3| (v - p).dot(inward);
+            let mut next = vec![];
+            for i in 0..poly.len() {
+                let (u, v) = (poly[i], poly[(i + 1) % poly.len()]);
+                let (su, sv) = (side(u), side(v));
+                if su >= 0.0 {
+                    next.push(u);
+                }
+                if (su >= 0.0) != (sv >= 0.0) {
+                    next.push(u + (v - u) * (su / (su - sv)));
+                }
+            }
+            poly = next;
+            if poly.len() < 3 {
+                return vec![];
+            }
+        }
+        poly
+    }
+    // The same stuff, a shade apart: nobody would see it.
+    let alike = |a: &Face, b: &Face| a.look.0 == b.look.0 && a.look.1.iter().zip(b.look.1).map(|(p, q)| p.abs_diff(q) as u32).sum::<u32>() < 20;
+    let mut bad = vec![];
+    // Every place, and then everything that moves or can be carried, by itself.
+    let mut looked: Vec<(String, &spire_sim::geo::Mesh, Vec<(&str, u32, u32)>)> = vec![];
+    for (w, a) in areas() {
+        let pieces = a.pieces.iter().filter(|q| !q.unseen && !q.far).map(|q| (&q.name[..], q.first, q.count)).collect();
+        looked.push((format!("{}/{}", w.name, a.name), &a.mesh, pieces));
+    }
+    for w in worlds() {
+        let mut done = std::collections::HashSet::new();
+        for (id, m) in w.bodies.iter().map(|b| (&b.id[..], b.mesh)).chain(w.parts.iter().map(|p| (&p.id[..], p.mesh))) {
+            if done.insert(m) {
+                looked.push((format!("{}: the thing", w.name), &w.meshes[m], vec![(id, 0, w.meshes[m].idx.len() as u32)]));
+            }
+        }
+    }
+    for (place, mesh, pieces) in looked {
+        let (mut faces, mut all) = (vec![], vec![]);
+        for (k, q) in pieces.iter().enumerate() {
+            for t in mesh.idx[q.1 as usize..(q.1 + q.2) as usize].chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| &mesh.verts[i as usize]);
+                let t = [v[0].p(), v[1].p(), v[2].p()];
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                all.extend(Tri::new(t[0], t[1], t[2], 0, 0, false));
+                if n.length() > 4e-4 {
+                    faces.push(Face { t, n: n.normalize(), look: (v[0].mat & 0xff, [v[0].color[0], v[0].color[1], v[0].color[2]]), piece: k });
+                }
+            }
+        }
+        // Faces that could share a plane fall in the same or the next drawer.
+        let key = |f: &Face| (f.t[0].dot(f.n) * 500.0).floor() as i32;
+        let mut drawers: HashMap<([i32; 3], i32), Vec<usize>> = HashMap::new();
+        for (i, f) in faces.iter().enumerate() {
+            drawers.entry(((f.n * 50.0).round().as_ivec3().to_array(), key(f))).or_default().push(i);
+        }
+        let seen = Bvh::build(all);
+        let mut told: HashMap<(usize, usize), f32> = HashMap::new();
+        let mut at: HashMap<(usize, usize), (f32, Vec3, usize, usize)> = HashMap::new();
+        for ((n, d), list) in &drawers {
+            let mut near: Vec<usize> = list.clone();
+            near.extend(drawers.get(&(*n, d + 1)).into_iter().flatten());
+            let lo = |i: usize| faces[i].t[0].min(faces[i].t[1]).min(faces[i].t[2]);
+            let hi = |i: usize| faces[i].t[0].max(faces[i].t[1]).max(faces[i].t[2]);
+            near.sort_by(|i, j| lo(*i).x.total_cmp(&lo(*j).x));
+            let first: std::collections::HashSet<usize> = list.iter().copied().collect();
+            for (o, &i) in near.iter().enumerate() {
+                for &j in near[o + 1..].iter().take_while(|j| lo(**j).x < hi(i).x + 0.001) {
+                    if !(first.contains(&i) || first.contains(&j)) || alike(&faces[i], &faces[j]) || faces[i].n.dot(faces[j].n) < 0.9999 {
+                        continue;
+                    }
+                    if (lo(i).max(lo(j)) - hi(i).min(hi(j))).max_element() > 0.0 || faces[j].t.iter().any(|v| (*v - faces[i].t[0]).dot(faces[i].n).abs() > 0.0004) {
+                        continue;
+                    }
+                    let poly = over(&faces[i], &faces[j]);
+                    let size: f32 = (1..poly.len().max(2) - 1).map(|k| (poly[k] - poly[0]).cross(poly[k + 1] - poly[0]).length() * 0.5).sum();
+                    if size < 0.0004 {
+                        continue;
+                    }
+                    // Only where there is air in front of it: looking out from it,
+                    // whatever is seen first has to be seen from its right side.
+                    let m = poly.iter().sum::<Vec3>() / poly.len() as f32;
+                    let n = faces[i].n;
+                    // Inside something solid, more is left behind on the way up than met.
+                    let from = m + n * 0.002;
+                    let mut inside = 0;
+                    seen.overlap(from - v3(0.001, 0.0, 0.001), from + v3(0.02, 500.0, 0.02), |t| {
+                        let d = v3(0.00003, 1.0, 0.00002).normalize();
+                        if t.ray(from, d, 500.0, true).is_some() {
+                            inside += (t.b - t.a).cross(t.c - t.a).dot(d).signum() as i32;
+                        }
+                    });
+                    if inside > 0 {
+                        continue;
+                    }
+                    let (u, v) = n.any_orthonormal_pair();
+                    let open = [Vec3::ZERO, u, -u, v, -v].into_iter().filter(|s| {
+                        let d = (n + *s * 0.9).normalize();
+                        let first = |back: bool| seen.ray_if(m + n * 0.002, d, 60.0, true, |t, _| ((t.b - t.a).cross(t.c - t.a).dot(d) > 0.0) == back).map_or(60.0, |h| h.0);
+                        let (front, back) = (first(false), first(true));
+                        front > 0.03 && front < 60.0 && front + 0.001 < back
+                    }).count();
+                    if open >= 3 {
+                        let (i, j) = if faces[i].piece <= faces[j].piece { (i, j) } else { (j, i) };
+                        let k = (faces[i].piece, faces[j].piece);
+                        *told.entry(k).or_default() += size;
+                        let worst = at.entry(k).or_insert((0.0, m, i, j));
+                        if size > worst.0 {
+                            *worst = (size, m, i, j);
+                        }
+                    }
+                }
+            }
+        }
+        for (k, size) in told.into_iter().filter(|t| t.1 > 0.0020) {
+            let (_, m, i, j) = at[&k];
+            let look = |i: usize| format!("{:?} {:?}", Mat::from_u32(faces[i].look.0), faces[i].look.1);
+            bad.push(format!("{place}: {:.0} square cm of \"{}\" ({}) and \"{}\" ({}), worst at {m:.2} facing {:.1}", size * 1e4, pieces[k.0].0, look(i), pieces[k.1].0, look(j), faces[i].n));
+        }
+    }
+    bad.sort();
+    report("places where two surfaces share a plane", bad);
 }
 
 /// Things that can be picked up stay where they were put until someone does.
@@ -551,7 +694,7 @@ fn his_notes_are_paragraphs_of_their_own() {
 fn all_writing_is_in_plain_view() {
     let (mut bad, mut n) = (vec![], 0);
     for (w, a) in areas() {
-        for s in &a.signs {
+        for s in a.signs.iter().filter(|s| s.on.is_none()) {
             n += 1;
             let out = s.pose.dir(Vec3::Z);
             let far = if a.name == "approach" { 0.5 } else { 1.0 };
@@ -602,9 +745,70 @@ const LET_IN: &[(&str, &str)] = &[
     ("manus lectern", "manus primer"),
     ("coat racks", "coats, to the touch"),
     ("brazier behind bars", "bars"),
+    // Panelling is cut round whatever is fixed to the wall.
+    ("wainscot and paper", "bedroom door frame"),
+    ("wainscot and paper", "window"),
+    ("corridor walls", "corridor ceiling"),
+    ("corridor walls", "corridor doors"),
+    ("corridor walls", "corridor lamps"),
+    ("service dado", "service floors"),
+    ("service dado", "service stair"),
+    ("service dado", "baize door frame"),
+    // Galleries run into what is built across them, plates are set in carpet,
+    // and the foot of every baluster goes into its string.
+    ("galleries", "gallery rails"),
+    ("galleries", "shut doors"),
+    ("galleries", "dais"),
+    ("great stair", "great stair rails"),
+    ("carpet all the way round", "plate in the left wall"),
+    ("carpet all the way round", "plate in the right wall"),
+    ("gravitas lectern", "gravitas primer"),
     // Standing on two shelves at once is what gives these their height.
     ("workbenches", "glassware"),
 ];
+
+/// What hangs on something that moves, and what comes and goes behind your
+/// back, touches the thing it hangs on or stands on.
+#[test]
+fn what_moves_with_something_touches_it() {
+    let mut bad = vec![];
+    let mesh_of = |w: &World, m: usize, at: Iso| -> Vec<Tri> {
+        let m = &w.meshes[m];
+        m.idx.chunks_exact(3).filter_map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| at.point(m.verts[i as usize].p()));
+            Tri::new(a, b, c, 0, 0, false)
+        }).collect()
+    };
+    let mut n = 0;
+    for w in worlds() {
+        for p in w.parts.iter().filter(|p| p.on.is_some() || p.motion == Motion::Here) {
+            n += 1;
+            let a = &w.areas[p.area];
+            let seen: Vec<Tri> = match p.on {
+                Some(j) => mesh_of(w, w.parts[j].mesh, w.parts[j].pose),
+                None => a.pieces.iter().flat_map(|q| a.mesh.idx[q.first as usize..(q.first + q.count) as usize].chunks_exact(3)).filter_map(|t| {
+                    let [x, y, z] = [t[0], t[1], t[2]].map(|i| a.mesh.verts[i as usize].p());
+                    Tri::new(x, y, z, 0, 0, false)
+                }).filter(|t| (t.a.min(t.b).min(t.c) - p.pose.p).max(p.pose.p - t.a.max(t.b).max(t.c)).max_element() < 2.0).collect(),
+            };
+            let under = Bvh::build(seen);
+            // Between two flat faces no corner may be near, so look at both ways round.
+            let mine = mesh_of(w, p.mesh, p.pose);
+            let gap = |of: &[Tri], to: &Bvh| of.iter().flat_map(|t| [t.a, t.b, t.c]).fold(f32::MAX, |g, v| {
+                let mut g = g;
+                to.overlap(v - 0.1, v + 0.1, |t| g = g.min(t.closest(v).distance(v)));
+                g
+            });
+            let gap = gap(&mine, &under).min(gap(&under.tris, &Bvh::build(mine.clone())));
+            // A gate needs room to run in; a thing that hangs or stands does not.
+            if gap > if matches!(p.motion, Motion::Turn { .. }) { 0.03 } else { 0.012 } {
+                bad.push(format!("{}/{}: \"{}\" at {:.2} is {gap:.3} m from anything", w.name, a.name, p.id, p.pose.p));
+            }
+        }
+    }
+    assert!(n > 20, "only {n} were looked at");
+    report("things hang on nothing", bad);
+}
 
 #[test]
 fn nothing_cuts_through_anything() {
@@ -723,4 +927,136 @@ fn nothing_sticks_out_of_its_room() {
         }
     }
     report("things stick out of their rooms", bad);
+}
+
+/// Whoever has learned Gravitas can fall any way there is a slate for. From
+/// every place that has one: fall at random for minutes on end, let go half
+/// way, walk off things, and always come down on something.
+#[test]
+fn nobody_falls_for_ever() {
+    let mut starts = vec![];
+    for w in worlds() {
+        for (ai, a) in w.areas.iter().enumerate() {
+            if w.roses.iter().any(|r| r.area == ai) {
+                starts.extend((0..8u64).map(|seed| (w, ai, a.spawn.p, seed)));
+            }
+        }
+    }
+    assert!(starts.len() >= 16);
+    let starts = &starts;
+    let bad: Vec<String> = std::thread::scope(|s| {
+        (0..4)
+            .map(|n| s.spawn(move || starts.iter().skip(n).step_by(4).filter_map(|(w, ai, p, seed)| tumble(w, *ai, *p, *seed).err().map(|e| format!("{} {}, seed {seed}: {e}", w.name, w.areas[*ai].name))).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    report("ways to fall for ever", bad);
+}
+
+fn tumble(w: &Arc<World>, area: usize, at: Vec3, seed: u64) -> Result<(), String> {
+    use spire_sim::level::Art;
+    let mut r = Rng::new(seed * 77 + 5);
+    let mut b = spire_sim::bot::Bot::new(Sim::new(w.clone()));
+    b.sim.flags.insert(Art::Gravitas.flag().into());
+    b.sim.chosen = Some(Art::Gravitas);
+    b.sim.player = spire_sim::player::Player::new(area, Iso::yaw(at + Vec3::Y * 0.05, r.f() * 6.28));
+    b.sim.prev = b.sim.player;
+    let shell = w.areas[area].pieces.iter().filter(|p| p.support == Support::Shell);
+    let (lo, hi) = shell.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.lo), h.max(p.hi)));
+    let roses: Vec<usize> = (0..w.roses.len()).filter(|&i| w.roses[i].area == area).collect();
+    let (mut air, mut falls) = (0.0f32, 0);
+    let mut last = at;
+    for _ in 0..70 {
+        let rose = b.sim.rose(roses[(r.f() * 0.999 * roses.len() as f32) as usize]).p;
+        let up = b.sim.player.up();
+        if b.look_at(rose).is_ok() && r.chance(0.8) {
+            b.press_cast();
+            falls += (b.sim.player.up().dot(up) < 0.9) as u32;
+        } else if r.chance(0.15) {
+            b.press_throw();
+        }
+        for _ in 0..3 {
+            let i = Input { mv: Vec2::new(r.s() * 0.8, if r.chance(0.8) { 1.0 } else { -1.0 }), sprint: r.chance(0.6), look: Vec2::new(r.s() * 0.04, 0.0), jump: r.chance(0.1), ..Default::default() };
+            for t in 0..50 {
+                b.sim.tick(&Input { look: if t < 20 { i.look } else { Vec2::ZERO }, ..i });
+                b.sim.events.clear();
+                let p = &b.sim.player;
+                if !p.pos.is_finite() {
+                    return Err(format!("position lost after {last:.2}"));
+                }
+                air = if p.grounded { 0.0 } else { air + 1.0 / 60.0 };
+                if air > 12.0 {
+                    return Err(format!("still falling after twelve seconds, at {:.2}", p.pos));
+                }
+                if p.area != area {
+                    return if falls > 0 { Ok(()) } else { Err("left before falling anywhere".into()) };
+                }
+                if p.pos.cmplt(lo - 0.1).any() || p.pos.cmpgt(hi + 0.1).any() {
+                    return Err(format!("outside the walls at {:.2}, from {last:.2}", p.pos));
+                }
+                last = p.pos;
+            }
+        }
+    }
+    if falls > 0 { Ok(()) } else { Err("no slate ever answered".into()) }
+}
+
+/// A shut door says what it does wherever on it you look, from anywhere in front of it.
+/// Nobody aims at the handle: a player stood at 712 and was only ever offered a look at the
+/// back of the wall, which is on the far side.
+#[test]
+fn a_door_answers_wherever_you_look_at_it() {
+    let w = &worlds()[1];
+    let mut bad = vec![];
+    let mut doors = 0;
+    for (ai, a) in w.areas.iter().enumerate() {
+        for (ti, t) in a.interacts.iter().enumerate().filter(|(_, t)| t.side != Vec3::ZERO && t.size == Interact::on_door("", "", Verb::Set(""), &Iso::ID).size) {
+            let mut sim = Sim::new(w.clone());
+            if !t.when.is_empty() {
+                sim.flags.insert(t.when.to_string());
+            }
+            // Some of these doors are upside down.
+            let wall = t.side;
+            let up = if a.bvh.ray(t.pos + wall * 0.6, Vec3::NEG_Y, 1.3, true).is_some() { Vec3::Y } else { Vec3::NEG_Y };
+            let along = up.cross(wall);
+            let (floor, _) = a.bvh.ray(t.pos + wall * 0.6, -up, 1.3, true).unwrap_or_else(|| panic!("no floor before {}", t.id));
+            doors += 1;
+            for (back, off) in [(0.8f32, 0.0f32), (1.2, 0.0), (1.2, -0.5), (1.2, 0.5), (1.6, 0.0), (1.6, 0.3)] {
+                sim.player.area = ai;
+                sim.player.frame = if up.y > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_z(std::f32::consts::PI) };
+                sim.player.pos = t.pos + wall * back + along * off - up * floor;
+                for (x, y) in [(0.0, 1.1), (-0.35, 1.1), (0.35, 1.1), (0.0, 1.55), (0.0, 0.7), (-0.3, 0.8), (0.3, 1.5)] {
+                    // The middle of the door is a hand's breadth from the middle of the words.
+                    let at = t.pos + along * x + up * (y - floor);
+                    let l = sim.player.frame.inverse() * (at - sim.player.eye()).normalize();
+                    sim.player.yaw = (-l.x).atan2(-l.z);
+                    sim.player.pitch = l.y.asin();
+                    let f = sim.find_focus().map(|f| f.0);
+                    if f != Some(Focus::Thing(ti)) {
+                        let other = match f {
+                            Some(Focus::Thing(i)) => w.areas.iter().map(|a| a.interacts.get(i).map_or("?", |t| t.id)).nth(ai).unwrap().to_string(),
+                            f => format!("{f:?}"),
+                        };
+                        bad.push(format!("{}/{} from {back} m, {off} to the side, looking {x}, {y}: {other}", a.name, t.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(doors >= 17, "only {doors} doors were tried");
+    // And the back of the wall is still there to be read, from the back.
+    let ai = w.areas.iter().position(|a| a.name == "landing").unwrap();
+    let ti = w.areas[ai].interacts.iter().position(|t| t.id == "back-of-door").unwrap();
+    let t = &w.areas[ai].interacts[ti];
+    let mut sim = Sim::new(w.clone());
+    for (side, seen) in [(1.0, true), (-1.0, false)] {
+        sim.player.area = ai;
+        sim.player.pos = t.pos + t.side * side * 1.5 - Vec3::Y * 1.4;
+        let l = (t.pos - sim.player.eye()).normalize();
+        (sim.player.yaw, sim.player.pitch) = ((-l.x).atan2(-l.z), l.y.asin());
+        assert_eq!(sim.find_focus().is_some_and(|f| f.0 == Focus::Thing(ti)), seen, "the back of the wall, from side {side}");
+    }
+    report("doors do not answer", bad);
 }

@@ -18,9 +18,29 @@ fn full(i: u32) -> vec2f { return vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 
     return vec4f(a.add + beams(d, 1e6, i.clip.xy, V.screen.z), 0.0);
 }
 
-// Doorway shapes: written to the stencil, then to depth.
+// Doorway shapes, written to the stencil. The depth of what is beyond is left
+// as it is afterwards: the flat of the opening would pass for a wall.
 struct GIn { @location(0) pos: vec3f }
-@vertex fn vs_gate(v: GIn) -> @builtin(position) vec4f {
-    return V.vp * vec4f(v.pos - V.cam.xyz, 1.0);
+struct GOut { @builtin(position) clip: vec4f, @location(0) to: vec3f, @location(1) far: f32 }
+fn gate_at(p: vec3f) -> GOut {
+    var o: GOut;
+    o.to = p - V.cam.xyz;
+    o.clip = V.vp * vec4f(o.to, 1.0);
+    o.far = o.clip.w;
+    return o;
+}
+@vertex fn vs_gate(v: GIn) -> GOut { return gate_at(v.pos); }
+/// For an eye right in the opening: not cut off by the near plane.
+@vertex fn vs_brink(v: GIn) -> GOut {
+    var o = gate_at(v.pos);
+    o.clip.z = o.clip.w * 0.5;
+    return o;
+}
+/// One doorway may stand behind another.
+fn hidden(i: GOut) -> bool { return way_out(normalize(i.to)) < length(i.to) - 0.02; }
+@fragment fn fs_gate(i: GOut) { if (hidden(i)) { discard; } }
+@fragment fn fs_brink(i: GOut) -> @builtin(frag_depth) f32 {
+    if (hidden(i)) { discard; }
+    return min(V.back.w / max(i.far, 1e-6), 1.0);
 }
 @fragment fn fs_none() {}

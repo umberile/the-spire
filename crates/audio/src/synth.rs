@@ -375,6 +375,30 @@ impl Bank {
             }
             m.done(0.40)
         }]);
+        b.add(Cue::Plumb, (0..2).map(|i| {
+            // A weight let go on the end of a line, and the line going tight.
+            let mut m = Make::new(rate, 230 + i, 2.4);
+            m.noise(0.0, 0.75, 1.1, 1, |t| (0.8 * (t * 5.0).min(1.0) * (1.0 - t).powi(2), 520.0 - 390.0 * t));
+            let n = m.out.len();
+            let mut ph = 0.0f32;
+            for i in 0..n {
+                let t = i as f32 / rate;
+                ph = (ph + (98.0 * (-t * 2.6).exp() + 41.0) / rate).fract();
+                m.out[i] += (TAU * ph).sin() * 0.75 * (t * 14.0).min(1.0) * (-t * 2.4).exp();
+            }
+            for (hz, g, d) in [(1244.5, 0.10, 1.3), (1864.7, 0.05, 0.9)] {
+                m.note(0.46, hz, g, d);
+            }
+            m.done(0.36)
+        }));
+        b.add(Cue::Sheets, (0..2).map(|i| {
+            let mut m = Make::new(rate, 240 + i, 1.5);
+            for (at, l, g, hz) in [(0.0, 0.55, 0.5, 1500.0), (0.35, 0.7, 0.35, 900.0), (0.8, 0.5, 0.22, 1900.0)] {
+                m.noise(at, l, 0.6, 1, move |t| (g * (t * std::f32::consts::PI).sin().powi(2), hz * (1.0 + 0.4 * t)));
+            }
+            m.note(0.10, 92.0, 0.20, 0.16);
+            m.done(0.20)
+        }));
         b.add(Cue::Tick, [{
             let mut m = Make::new(rate, 150, 0.08);
             m.note(0.0, 640.0, 0.5, 0.03);

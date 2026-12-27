@@ -54,7 +54,16 @@ pub fn prelude() -> String {
     list("RELIEF", &|i| if i < Mat::LAYERS { head(i, 12) } else { 0.0 });
     list("METAL", &|i| nature(Mat::from_u32(i as u32)).0);
     list("STONE", &|i| nature(Mat::from_u32(i as u32)).1);
-    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade)] {
+    // How much of the last fine grain it takes, right under the nose. What has
+    // been planed, polished, painted or tanned should not look like sandstone.
+    list("GRAIN", &|i| match Mat::from_u32(i as u32) {
+        Mat::Wax | Mat::Glass | Mat::Glow => 0.06,
+        Mat::Leather | Mat::Marble | Mat::Panel | Mat::Paper => 0.15,
+        Mat::Brocade | Mat::Cloth | Mat::Rug | Mat::Firmament | Mat::Slate => 0.30,
+        Mat::Wood | Mat::Tile | Mat::Plaster => 0.55,
+        _ => 1.0,
+    });
+    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("WAX", Mat::Wax), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade)] {
         s += &format!("const {n} = {}u;\n", m as u32);
     }
     s

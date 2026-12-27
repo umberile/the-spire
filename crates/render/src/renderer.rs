@@ -8,13 +8,13 @@
 
 use crate::gpu::*;
 use crate::probes::Probes;
-use crate::scene::{Frame, Fx, Thing};
+use crate::scene::{breadth, Frame, Fx, Thing};
 use crate::text::{Atlas, Face, Fonts};
 use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Geo, Mat, Mesh, Vertex};
+use spire_sim::geo::{Geo, Mat, Mesh, Vertex, CLEAR};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -173,6 +173,8 @@ struct Chunk {
     hi: Vec3,
     far: bool,
     casts: bool,
+    /// Holds something the wind moves.
+    sways: bool,
 }
 
 struct GpuMesh {
@@ -206,8 +208,8 @@ struct GpuArea {
     lids: Option<(Buffer, Buffer, u32)>,
 }
 
-/// A far slice of sun shadow, drawn once and kept until the traveller has
-/// walked out of the middle of it.
+/// A slice of sun shadow, drawn once and kept until the traveller has walked
+/// (or, for the two near ones, looked) out of the middle of it.
 #[derive(Clone, Copy)]
 struct Kept {
     area: usize,
@@ -220,6 +222,32 @@ struct Kept {
     /// Movable things as they lay.
     things: u32,
     drawn: u32,
+}
+
+/// What a page of the lamp shadow map holds: one flame, seen six ways.
+#[derive(Clone, Copy)]
+struct Lamp {
+    area: usize,
+    pos: Vec3,
+    /// How the movable things each way lay when that way was last drawn; 0 if it never was.
+    things: [u32; 6],
+    drawn: [u32; 6],
+    /// The last picture that needed it.
+    used: u32,
+}
+
+/// Which way each side of a lamp's shadow map looks, and what is up in it.
+const SIDES: [(Vec3, Vec3); 6] = [(Vec3::X, Vec3::Y), (Vec3::NEG_X, Vec3::Y), (Vec3::Y, Vec3::NEG_Z), (Vec3::NEG_Y, Vec3::Z), (Vec3::Z, Vec3::Y), (Vec3::NEG_Z, Vec3::Y)];
+/// When something moves, no more than this many sides are drawn again in one
+/// picture. The rest wait their turn: a hinge or two late, which nobody sees.
+const SIDES_AT_ONCE: usize = 4;
+
+/// A number that changes when any of these things moves or turns.
+fn lie_of<'a>(things: impl Iterator<Item = &'a Thing>) -> u32 {
+    things.filter(|t| t.burn.is_none()).fold(1u32, |h, t| {
+        let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
+        h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22 ^ (t.mesh as i32) << 7) as u32)
+    }).max(1)
 }
 
 struct GpuWorld {
@@ -260,6 +288,7 @@ struct Pipes {
     leaf_clip: RenderPipeline,
     sky: RenderPipeline,
     open: RenderPipeline,
+    brink: RenderPipeline,
     wipe: RenderPipeline,
     close: RenderPipeline,
     fx: RenderPipeline,
@@ -280,11 +309,14 @@ struct View {
     kids: Vec<usize>,
     /// Its doorway's triangles in the shared buffer.
     gate: (u32, u32),
+    /// The eye is all but in the opening.
+    brink: bool,
     shadow: i32,
     scissor: [u32; 4],
     lights: (u32, u32),
     fx: (u32, u32),
     sung: (u32, u32),
+    told: (u32, u32),
 }
 
 pub struct Renderer {
@@ -316,10 +348,9 @@ pub struct Renderer {
     albedo: TextureView,
     surface: TextureView,
     noise: TextureView,
-    kept: [[Option<Kept>; 2]; 2],
-    /// The flame each page of the lamp shadow map was drawn for: place,
-    /// position, and how the movable things near it lay.
-    lamps: [Option<(usize, Vec3, u32)>; POINT_SHADOWS],
+    kept: [[Option<Kept>; 4]; 2],
+    /// The flame each page of the lamp shadow map was drawn for.
+    lamps: [Option<Lamp>; POINT_SHADOWS],
     frame: u32,
     sun_map: Texture,
     sun_view: TextureView,
@@ -456,11 +487,11 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: false,
         })
     };
-    let gate = |name: &str, vs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
+    let gate = |name: &str, vs: &str, fs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
         world_pipe(d, &pl, samples, PipeSpec {
             name,
             vs: (&sky, vs),
-            fs: Some((&sky, "fs_none")),
+            fs: Some((&sky, fs)),
             buffers: bufs,
             cull: None,
             write,
@@ -522,9 +553,10 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             blend: None,
             color: true,
         }),
-        open: gate("open", "vs_gate", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
-        wipe: gate("wipe", "vs_sky", &[], true, CompareFunction::Always, keep),
-        close: gate("close", "vs_gate", &gb, true, CompareFunction::Always, StencilOperation::DecrementClamp),
+        open: gate("open", "vs_gate", "fs_gate", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
+        brink: gate("brink", "vs_brink", "fs_brink", &gb, false, CompareFunction::GreaterEqual, StencilOperation::IncrementClamp),
+        wipe: gate("wipe", "vs_sky", "fs_none", &[], true, CompareFunction::Always, keep),
+        close: gate("close", "vs_brink", "fs_none", &gb, false, CompareFunction::Always, StencilOperation::DecrementClamp),
         fx: soft("fx", "vs_fx", "fs_fx", &fb, premul),
         mote: soft("motes", "vs_mote", "fs_mote", &[], premul),
         sign: soft("signs", "vs_sign", "fs_sign", &sb, times),
@@ -880,10 +912,11 @@ impl Renderer {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
                     let out = c.x.abs().max(c.z - 480.0).max(-c.z + 80.0);
-                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(13.0, 11.0, 13.0) } else { Vec3::new(26.0, 90.0, 26.0) };
+                    let size = if p.far { Vec3::splat(1400.0) } else if out > 130.0 { Vec3::splat(600.0) } else if a.probes.is_some() { Vec3::new(6.5, 5.5, 6.5) } else { Vec3::new(26.0, 90.0, 26.0) };
                     let c = c / size;
                     // Coloured glass is dealt with where the light lands.
-                    let glass = a.mesh.verts[t[0] as usize].mat == Mat::Glass as u32;
+                    let m = a.mesh.verts[t[0] as usize].mat;
+                    let glass = m == Mat::Glass as u32 || m & CLEAR != 0;
                     cells.entry((p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
@@ -895,7 +928,8 @@ impl Renderer {
                     lo = lo.min(a.mesh.verts[i as usize].p());
                     hi = hi.max(a.mesh.verts[i as usize].p());
                 }
-                chunks.push(Chunk { first: idx.len() as u32, count: v.len() as u32, lo, hi, far, casts });
+                let sways = v.iter().any(|&i| a.mesh.verts[i as usize].sway() > 0.001);
+                chunks.push(Chunk { first: idx.len() as u32, count: v.len() as u32, lo, hi, far, casts, sways });
                 idx.extend(v);
             }
             let scatter = a
@@ -941,7 +975,7 @@ impl Renderer {
                     let q = [v(x0, y1, u0, w1), v(x1, y1, u1, w1), v(x1, y0, u1, w0), v(x0, y0, u0, w0)];
                     one.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
                 });
-                if s.sung {
+                if s.sung || s.loose() {
                     sung.push((si, one));
                 } else {
                     sv.extend(one);
@@ -1168,12 +1202,14 @@ impl Renderer {
             planes: frustum(&f.cam.pose, tx, ty),
             level: 0,
             kids: vec![],
-                    gate: (0, 0),
+            gate: (0, 0),
+            brink: false,
             shadow: -1,
             scissor: [0, 0, t.w, t.h],
             lights: (0, 0),
             fx: (0, 0),
             sung: (0, 0),
+            told: (0, 0),
         }];
         let mut gate_verts: Vec<[f32; 3]> = vec![];
         let mut i = 0;
@@ -1232,15 +1268,15 @@ impl Renderer {
                     level: level + 1,
                     kids: vec![],
                     gate: (0, 0),
+                    // Out to the corners of a very wide view.
+                    brink: l.z < NEAR * 5.0,
                     shadow: -1,
                     scissor: sc,
                     lights: (0, 0),
                     fx: (0, 0),
                     sung: (0, 0),
+            told: (0, 0),
                 });
-                // The doorway's shape, with a shallow box behind it so that it
-                // still fills the view when the eye is right in the opening.
-                let deep = -p.normal() * if close { 0.32 } else { 0.0 };
                 let mut c = p.outline();
                 let n = c.len();
                 // A shade too big, tucked in behind the stone all round, or
@@ -1250,19 +1286,8 @@ impl Renderer {
                     *v += (*v - mid).normalize_or_zero() * 0.008;
                 }
                 let first = gate_verts.len() as u32;
-                for off in [Vec3::ZERO, deep] {
-                    for k in 1..n - 1 {
-                        gate_verts.extend([c[0], c[k], c[k + 1]].map(|v| (v + off).to_array()));
-                    }
-                    if !close {
-                        break;
-                    }
-                }
-                if close {
-                    for k in 0..n {
-                        let (a, b) = (c[k], c[(k + 1) % n]);
-                        gate_verts.extend([a, b, b + deep, a, b + deep, a + deep].map(|v| v.to_array()));
-                    }
+                for k in 1..n - 1 {
+                    gate_verts.extend([c[0], c[k], c[k + 1]].map(|v| v.to_array()));
                 }
                 views.last_mut().unwrap().gate = (first, gate_verts.len() as u32);
             }
@@ -1295,13 +1320,16 @@ impl Renderer {
         }
         self.from = Some((f.cam.area, f.cam.pose, tx, ty));
 
-        // Sun shadows for the first two places that have a sun.
+        // Sun shadows for the two places with a sun that fill the most of the picture.
         let mut slots: Vec<ViewU> = vec![];
         let mut sun_sets: Vec<(usize, [Mat4; 4], Vec4, Vec4)> = vec![];
         self.frame = self.frame.wrapping_add(1);
         // Which slices of the shadow map must be drawn again.
         let mut stale = [[true; 4]; 2];
-        for v in views.iter_mut() {
+        let mut order: Vec<usize> = (0..views.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 { u64::MAX } else { views[*i].scissor[2] as u64 * views[*i].scissor[3] as u64 }));
+        for i in order {
+            let v = &mut views[i];
             let env = &w.areas[v.area].env;
             if env.sun == Vec3::ZERO || env.sun_dir.y <= 0.0 {
                 continue;
@@ -1311,8 +1339,36 @@ impl Renderer {
                 v.shadow = sun_sets.len() as i32 * 4;
                 let r = env.shadow_range;
                 let splits = Vec4::new((r * 0.045).max(3.5), (r * 0.15).max(12.0), r * 0.42, r);
-                let (mut m, mut texel) = cascades(&v.cam, tx, ty, splits, env.sun_dir, self.quality.shadow);
+                let (mut m, mut texel) = ([Mat4::IDENTITY; 4], Vec4::ZERO);
                 let si = sun_sets.len();
+                // The two near ones are fitted to what is in sight, with a little
+                // over, and drawn again when the eye strays past that or
+                // something near by moves.
+                let mut near = 0.05;
+                for i in [0usize, 1] {
+                    let (c, r) = ball_round(&v.cam, tx, ty, near, splits[i]);
+                    near = splits[i];
+                    let slack = r * 0.10;
+                    let aside = |p: Vec3| ((p - c) - env.sun_dir * (p - c).dot(env.sun_dir)).length();
+                    let things = lie_of(f.things.iter().filter(|t| t.area == v.area && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius));
+                    let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.things == things && k.at.distance(c) < k.slack);
+                    // Grass in a wind never lies still. Hangings indoors only
+                    // stir, and every third picture is enough for those.
+                    let fits = old.is_some_and(|k| {
+                        let planes = box_planes(&k.vp);
+                        let stirs = || gw.areas[v.area].chunks.iter().any(|c| c.sways && c.casts && sees(&planes, c.lo, c.hi));
+                        env.wind == 0.0 || !stirs() || env.wind < 0.3 && self.frame.wrapping_sub(k.drawn) < 3
+                    });
+                    if fits {
+                        stale[si][i] = false;
+                    } else {
+                        let (vp, t) = slice(c, r + slack, env.sun_dir, self.quality.shadow);
+                        self.kept[si][i] = Some(Kept { area: v.area, at: c, slack, reach: r, vp, texel: t, things, drawn: self.frame });
+                    }
+                    let k = self.kept[si][i].unwrap();
+                    m[i] = k.vp;
+                    texel[i] = k.texel;
+                }
                 let mut busy = false;
                 for i in [2usize, 3] {
                     // Wide enough for every way the eye could turn.
@@ -1323,19 +1379,19 @@ impl Renderer {
                         let q = (t.iso.p * 40.0).round().as_ivec3();
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
-                    let old = self.kept[si][i - 2];
+                    let old = self.kept[si][i];
                     let fits = old.is_some_and(|k| k.area == v.area && k.reach == need && k.at.distance(v.cam.p) < k.slack);
                     let tired = old.is_some_and(|k| k.things != things && self.frame.wrapping_sub(k.drawn) > 4);
                     // Look ahead a little so that both never fall due at once.
                     let soon = old.is_some_and(|k| k.at.distance(v.cam.p) > k.slack * 0.7) && !busy;
                     if !fits || tired || soon {
                         let (vp, t) = slice(v.cam.p, need + slack, env.sun_dir, self.quality.shadow);
-                        self.kept[si][i - 2] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame });
+                        self.kept[si][i] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame });
                         busy = true;
                     } else {
                         stale[si][i] = false;
                     }
-                    let k = self.kept[si][i - 2].unwrap();
+                    let k = self.kept[si][i].unwrap();
                     m[i] = k.vp;
                     texel[i] = k.texel;
                 }
@@ -1377,26 +1433,44 @@ impl Renderer {
         let mut new = vec![];
         for (_, i) in &casters {
             let l = &f.lights[*i];
-            match (0..POINT_SHADOWS).find(|p| pages[*p].is_none() && self.lamps[*p].is_some_and(|k| k.0 == l.area && k.1 == l.pos)) {
+            match (0..POINT_SHADOWS).find(|p| pages[*p].is_none() && self.lamps[*p].is_some_and(|k| k.area == l.area && k.pos == l.pos)) {
                 Some(p) => pages[p] = Some(*i),
                 None => new.push(*i),
             }
         }
         for i in new {
-            let p = (0..POINT_SHADOWS).filter(|p| pages[*p].is_none()).min_by_key(|p| self.lamps[*p].is_some()).unwrap();
+            let p = (0..POINT_SHADOWS).filter(|p| pages[*p].is_none()).min_by_key(|p| self.lamps[*p].map_or(0, |k| 1 + k.used)).unwrap();
             pages[p] = Some(i);
             self.lamps[p] = None;
         }
-        let mut redraw = [false; POINT_SHADOWS];
+        let mut redraw = [[false; 6]; POINT_SHADOWS];
+        let mut waiting = vec![];
         for (p, i) in pages.iter().enumerate() {
             let Some(l) = i.map(|i| &f.lights[i]) else { continue };
-            let near = f.things.iter().filter(|t| t.area == l.area && t.iso.p.distance(l.pos) < l.radius + 1.0).fold(0u32, |h, t| {
-                let (q, r) = ((t.iso.p * 200.0).round().as_ivec3(), (t.iso.q.xyz() * 200.0).round().as_ivec3());
-                h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18 ^ r.x << 4 ^ r.y << 13 ^ r.z << 22) as u32)
+            let near: Vec<&Thing> = f.things.iter().filter(|t| t.area == l.area && t.iso.p.distance(l.pos) < l.radius + gw.meshes[t.mesh].radius).collect();
+            let now: [u32; 6] = std::array::from_fn(|k| {
+                let planes = side_planes(&cube_face(l.pos, SIDES[k].0, SIDES[k].1, 0.03, l.radius));
+                lie_of(near.iter().copied().filter(|t| sees(&planes, t.iso.p - gw.meshes[t.mesh].radius, t.iso.p + gw.meshes[t.mesh].radius)))
             });
-            let now = Some((l.area, l.pos, near));
-            redraw[p] = self.lamps[p] != now;
-            self.lamps[p] = now;
+            let k = self.lamps[p].get_or_insert(Lamp { area: l.area, pos: l.pos, things: [0; 6], drawn: [0; 6], used: 0 });
+            k.used = self.frame;
+            for s in 0..6 {
+                // A side nobody is looking into can wait until somebody does.
+                let seen = || views.iter().any(|v| v.area == l.area && side_seen(&v.planes, l.pos, SIDES[s], l.radius));
+                if k.things[s] == now[s] || !seen() {
+                    continue;
+                }
+                if k.things[s] == 0 {
+                    (k.things[s], k.drawn[s], redraw[p][s]) = (now[s], self.frame, true);
+                } else {
+                    waiting.push((k.drawn[s], p, s, now[s]));
+                }
+            }
+        }
+        waiting.sort();
+        for (_, p, s, now) in waiting.into_iter().take(SIDES_AT_ONCE) {
+            let k = self.lamps[p].as_mut().unwrap();
+            (k.things[s], k.drawn[s], redraw[p][s]) = (now, self.frame, true);
         }
         let cube_of = |i: usize| pages.iter().position(|c| *c == Some(i)).map_or(-1.0, |v| v as f32);
 
@@ -1426,7 +1500,9 @@ impl Renderer {
             u.back = rz.extend(NEAR);
             u.clip = v.clip;
             u.sun_dir = e.sun_dir.extend(e.shafts);
-            u.sun_col = e.sun.extend(v.shadow as f32);
+            // Without shadows the sun would come through the roof.
+            let shone_on = v.shadow >= 0 || a.open_sky;
+            u.sun_col = (e.sun * shone_on as u8 as f32).extend(v.shadow as f32);
             u.zenith = e.zenith.extend(e.cloud_cover);
             u.horizon = e.horizon.extend(e.weather);
             u.glow = e.glow.extend(e.wind);
@@ -1468,7 +1544,7 @@ impl Renderer {
             };
             for (i, l) in f.lights.iter().enumerate() {
                 if l.area == v.area {
-                    push(LightU { pos: l.pos.extend(l.radius), col: l.color.extend(cube_of(i)), gate: Vec4::new(-1.0, 0.0, 0.0, 0.0) });
+                    push(LightU { pos: l.pos.extend(l.radius), col: l.color.extend(cube_of(i)), gate: Vec4::new(-1.0, 0.0, breadth(l.color), l.shade as u8 as f32) });
                 }
             }
             // Light that comes in from the places beyond.
@@ -1491,7 +1567,7 @@ impl Renderer {
                     u: (p.pose.q * Vec3::Y).extend(p.h),
                     n: p.normal().extend(if p.rise > 0.9 { p.spring } else { 0.0 }),
                     o: p.pose.p.extend(p.w * 0.25 * (1.0 + p.rise * p.rise)),
-                    sun_dir: back.dir(o.env.sun_dir).extend(0.0),
+                    sun_dir: back.dir(o.env.sun_dir).extend((p.to_area == v.area) as u8 as f32),
                     sun_col: (o.env.sun * lit).extend(if lit > 0.0 { 1.0 } else { 0.0 }),
                 };
                 // Rays towards the far sun leave through the front of the door
@@ -1500,12 +1576,13 @@ impl Renderer {
                 for (i, l) in f.lights.iter().enumerate() {
                     if l.area == p.to_area && o.portals[p.to_portal].pose.p.distance(l.pos) < l.radius + p.w {
                         let _ = i;
-                        push(LightU { pos: back.point(l.pos).extend(l.radius), col: l.color.extend(-1.0), gate: Vec4::new(ng as f32, 0.0, 0.0, 0.0) });
+                        push(LightU { pos: back.point(l.pos).extend(l.radius), col: l.color.extend(-1.0), gate: Vec4::new(ng as f32, 0.0, breadth(l.color), l.shade as u8 as f32) });
                     }
                 }
                 let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };
                 let mid = p.pose.point(Vec3::new(0.0, p.h * 0.55, -0.35));
-                if !shut {
+                // A place joined to itself already has all of its own light.
+                if !shut && p.to_area != v.area {
                     push(LightU { pos: mid.extend(9.0), col: (sky * p.w * p.h * 0.32).extend(-1.0), gate: Vec4::new(ng as f32, 1.0, 0.0, 0.0) });
                 }
                 ng += 1;
@@ -1613,6 +1690,14 @@ impl Renderer {
                 }
             }
             v.sung.1 = sung.len() as u32;
+            for &(_, i, at) in f.told.iter().filter(|s| s.0 == v.area) {
+                if let Some((_, vs)) = gw.areas[v.area].sung.iter().find(|s| s.0 == i) {
+                    if sung.len() + vs.len() <= 6 * 1024 {
+                        sung.extend(vs.iter().map(|q| SignV { pos: at.point(q.pos.into()).into(), ..*q }));
+                    }
+                }
+            }
+            v.told = (v.sung.1, sung.len() as u32);
             slots.push(u);
         }
         self.stats.views = views.len() as u32;
@@ -1623,7 +1708,8 @@ impl Renderer {
         self.gpu.fill(&self.fx_buf, bytemuck::cast_slice(&fx));
 
         // Shadow views share the same table of settings.
-        let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>)> = vec![];
+        // Each: its settings, the page, the place, what the page covers, and the lamp's ball.
+        let mut shadow_jobs: Vec<(usize, TextureView, usize, Vec<Vec4>, Vec4)> = vec![];
         for (si, (area, m, _, _)) in sun_sets.iter().enumerate() {
             for (k, vp) in m.iter().enumerate() {
                 if !stale[si][k] {
@@ -1637,24 +1723,14 @@ impl Renderer {
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push((slots.len(), view, *area, box_planes(vp)));
+                shadow_jobs.push((slots.len(), view, *area, box_planes(vp), Vec4::new(0.0, 0.0, 0.0, 1e9)));
                 slots.push(u);
             }
         }
         let sun_jobs = shadow_jobs.len();
         for (ci, li) in pages.iter().enumerate() {
-            let Some(l) = li.filter(|_| redraw[ci]).map(|i| &f.lights[i]) else { continue };
-            for (fi, (d, up)) in [
-                (Vec3::X, Vec3::Y),
-                (Vec3::NEG_X, Vec3::Y),
-                (Vec3::Y, Vec3::NEG_Z),
-                (Vec3::NEG_Y, Vec3::Z),
-                (Vec3::Z, Vec3::Y),
-                (Vec3::NEG_Z, Vec3::Y),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            let Some(l) = li.map(|i| &f.lights[i]) else { continue };
+            for (fi, (d, up)) in SIDES.into_iter().enumerate().filter(|s| redraw[ci][s.0]) {
                 let p = cube_face(l.pos, d, up, 0.03, l.radius);
                 let mut u = slots[views.iter().position(|v| v.area == l.area).unwrap()];
                 u.vp = p;
@@ -1664,9 +1740,7 @@ impl Renderer {
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                let mut pl = box_planes(&p);
-                pl.truncate(5);
-                shadow_jobs.push((slots.len(), view, l.area, pl));
+                shadow_jobs.push((slots.len(), view, l.area, side_planes(&p), l.pos.extend(l.radius)));
                 slots.push(u);
             }
         }
@@ -1679,7 +1753,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for (ji, (slot, view, area, planes)) in shadow_jobs.iter().enumerate() {
+        for (ji, (slot, view, area, planes, ball)) in shadow_jobs.iter().enumerate() {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
@@ -1697,7 +1771,8 @@ impl Renderer {
             p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
             let mut run: Option<(u32, u32)> = None;
             for c in &ga.chunks {
-                let vis = c.casts && sees(planes, c.lo, c.hi);
+                let near = ball.truncate().clamp(c.lo, c.hi).distance(ball.truncate()) < ball.w;
+                let vis = c.casts && near && sees(planes, c.lo, c.hi);
                 if vis {
                     st.shadow_tris += c.count as u64 / 3;
                 }
@@ -2048,7 +2123,7 @@ impl Draw<'_> {
             p.set_stencil_reference(v.level);
             p.set_bind_group(0, self.bind, &[slot]);
             p.set_vertex_buffer(0, self.r.gate_buf.slice(..));
-            p.set_pipeline(&pipes.open);
+            p.set_pipeline(if kid.brink { &pipes.brink } else { &pipes.open });
             p.draw(verts.clone(), 0..1);
             p.set_stencil_reference(v.level + 1);
             p.set_pipeline(&pipes.wipe);
@@ -2069,6 +2144,12 @@ impl Draw<'_> {
             p.set_pipeline(&pipes.sign);
             p.set_vertex_buffer(0, b.slice(..));
             p.draw(0..*n, 0..1);
+            st.draws += 1;
+        }
+        if v.told.1 > v.told.0 {
+            p.set_pipeline(&pipes.sign);
+            p.set_vertex_buffer(0, self.r.sung_buf.slice(..));
+            p.draw(v.told.0..v.told.1, 0..1);
             st.draws += 1;
         }
         if v.sung.1 > v.sung.0 {
@@ -2203,20 +2284,25 @@ fn slice(c: Vec3, r: f32, sun: Vec3, res: u32) -> (Mat4, f32) {
     (proj * view, t)
 }
 
-/// The two near slices, which follow the eye closely.
-fn cascades(cam: &Iso, tx: f32, ty: f32, splits: Vec4, sun: Vec3, res: u32) -> ([Mat4; 4], Vec4) {
-    let mut out = [Mat4::IDENTITY; 4];
-    let mut texel = Vec4::ZERO;
-    let mut near = 0.05;
-    for i in 0..2 {
-        let far = splits[i];
-        // Smallest ball round this slice of what the eye can see: it doesn't
-        // change size as you turn, so shadow edges stay put.
-        let k2 = tx * tx + ty * ty;
-        let z = (0.5 * (near + far) * (1.0 + k2)).min(far);
-        let r = ((far - z).powi(2) + far * far * k2).sqrt().max(((z - near).powi(2) + near * near * k2).sqrt());
-        (out[i], texel[i]) = slice(cam.p + cam.q * Vec3::new(0.0, 0.0, -z), r, sun, res);
-        near = far;
-    }
-    (out, texel)
+/// Smallest ball round a slice of what the eye can see: it doesn't change size
+/// as you turn, so shadow edges stay put.
+fn ball_round(cam: &Iso, tx: f32, ty: f32, near: f32, far: f32) -> (Vec3, f32) {
+    let k2 = tx * tx + ty * ty;
+    let z = (0.5 * (near + far) * (1.0 + k2)).min(far);
+    let r = ((far - z).powi(2) + far * far * k2).sqrt().max(((z - near).powi(2) + near * near * k2).sqrt());
+    (cam.p + cam.q * Vec3::new(0.0, 0.0, -z), r)
+}
+
+/// Whether any of what one side of a lamp's shadow map covers may be in sight.
+fn side_seen(eye: &[Vec4], lamp: Vec3, (d, up): (Vec3, Vec3), r: f32) -> bool {
+    let x = up.cross(d);
+    let far = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(a, b)| lamp + (d + x * a + up * b) * r);
+    eye.iter().all(|p| far.iter().chain([&lamp]).any(|c| p.dot(c.extend(1.0)) >= 0.0))
+}
+
+/// What one side of a lamp's shadow map can see.
+fn side_planes(m: &Mat4) -> Vec<Vec4> {
+    let mut p = box_planes(m);
+    p.truncate(5);
+    p
 }

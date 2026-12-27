@@ -74,7 +74,7 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     let z = zones_at(p);
     let lit = V.sun_col.rgb * sun * 0.09 + V.amb_up.rgb * z.sky * 0.16 + z.fill;
     let fade = smoothstep(0.3, 1.2, d) * smoothstep(box * 0.5, box * 0.3, d);
-    o.c = vec4f(lit, fade * step(r.y, V.air.w));
+    o.c = vec4f(lit, fade * step(r.y, V.air.w) * step(d, way_out(to / d)));
     return o;
 }
 @fragment fn fs_mote(i: MOut) -> @location(0) vec4f {
@@ -105,7 +105,7 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
     let t = V.cam.w;
     let dist = distance(i.pos, V.cam.xyz);
     let dir = (i.pos - V.cam.xyz) / dist;
-    let clipped = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
+    let clipped = step(0.0, dot(vec4f(i.pos, 1.0), V.clip)) * step(dist, way_out(dir));
     let seed = i.color.w;
     if (i.kind.x < 0.5) {
         let y = i.uv.y * 0.5 + 0.5;
@@ -151,7 +151,7 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
     let e = 1.0 - smoothstep(0.35, 1.0, length(i.uv * vec2f(1.0, 1.0)));
     let q = vec2f(i.uv.x * i.at.w / i.kind.y, i.uv.y) * vec2f(0.16, 0.13) + seed + vec2f(t * 0.0016 * V.glow.w, 0.0);
     let n = textureSampleLevel(tex_noise, samp, q, 0.0).r * 0.6 + textureSampleLevel(tex_noise, samp, q * 3.1 + 0.4, 0.0).g * 0.28 + textureSampleLevel(tex_noise, samp, q * 8.3, 0.0).b * 0.12;
-    let a = smoothstep(0.34, 0.86, n * (0.55 + 0.45 * e) + 0.14 * e) * e * i.color.x * soft;
+    let a = smoothstep(0.34, 0.86, n * (0.55 + 0.45 * e) + 0.14 * e) * e * i.color.x * soft * clipped;
     let s = max(dot(dir, V.sun_dir.xyz), 0.0);
     let side = dot(normalize(dir.xz + vec2f(1e-5)), normalize(V.sun_dir.xz + vec2f(1e-5))) * 0.5 + 0.5;
     let col = mix(V.cloud_dark.rgb * 1.7, V.cloud_lit.rgb, clamp(0.20 + 0.35 * side * side + 0.5 * s * s, 0.0, 1.0));
@@ -160,6 +160,11 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
 }
 
 // Writing cut into stone or laid on it: multiplies what is already there.
+fn shown(p: vec3f) -> f32 {
+    let to = p - V.cam.xyz;
+    let far = length(to);
+    return step(0.0, dot(vec4f(p, 1.0), V.clip)) * step(far, way_out(to / far));
+}
 struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) ink: vec3f, @location(2) pos: vec3f }
 @vertex fn vs_sign(@location(0) pos: vec3f, @location(1) uv: vec2f, @location(2) ink: vec3f) -> TOut {
     var o: TOut;
@@ -171,7 +176,7 @@ struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     return o;
 }
 @fragment fn fs_sign(i: TOut) -> @location(0) vec4f {
-    let c = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
+    let c = shown(i.pos);
     let a = textureSample(tex_glyph, samp, i.uv).r * c;
     let far = 1.0 - smoothstep(30.0, 70.0, distance(i.pos, V.cam.xyz));
     return vec4f(mix(vec3f(1.0), i.ink, a * far), 1.0);
@@ -179,7 +184,7 @@ struct TOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 
 /// Writing that answered a voice: light, not ink.
 @fragment fn fs_sung(i: TOut) -> @location(0) vec4f {
-    let c = step(0.0, dot(vec4f(i.pos, 1.0), V.clip));
+    let c = shown(i.pos);
     let a = textureSample(tex_glyph, samp, i.uv).r * c;
     let live = 0.75 + 0.45 * textureSampleLevel(tex_noise, samp, i.pos.xz * 0.21 + i.pos.y * 0.17 + V.cam.w * 0.03, 0.0).b;
     return vec4f(i.ink * a * live, 0.0);

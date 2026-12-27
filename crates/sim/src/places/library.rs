@@ -186,12 +186,12 @@ fn shell(b: &mut AreaBuilder) {
                     gothic::archivolt(g, o, 0.0, 0.36, 0.16, 26);
                     g.at(v3(o.x, 0.0, -0.5), |g| gothic::tracery(g, Hole { x: 0.0, ..o }, 2, 0.12, 0.24, trim));
                     g.mat(Mat::Carved, trim);
-                    g.bevel(v3(o.x - 1.9, o.sill - 0.18, -0.10), v3(o.x + 1.9, o.sill, 0.18), 0.03);
+                    g.bevel(v3(o.x - 1.9, o.sill - 0.18, -0.10), v3(o.x + 1.9, o.sill + 0.004, 0.18), 0.03);
                 }
                 let (x0, x1) = if s > 0.0 { (-LONG, 0.0) } else { (0.0, LONG) };
                 g.mat(Mat::Carved, trim);
                 let sec: Vec<Vec2> = [v2(0.0, -0.16), v2(-0.10, -0.10), v2(-0.22, 0.0), v2(-0.26, 0.10), v2(-0.26, 0.16), v2(0.0, 0.20)].into_iter().rev().collect();
-                g.sweep(&sec, &[v3(x0, SPRING, 0.0), v3(x1, SPRING, 0.0)], Vec3::Y, false, true);
+                g.sweep(&sec, &[v3(x1, SPRING, 0.0), v3(x0, SPRING, 0.0)], Vec3::Y, false, true);
             });
         }
         // Round the doors.
@@ -460,7 +460,7 @@ fn bookcases(b: &mut AreaBuilder) {
             let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L"];
             let i = (k - 1) * 2 + (s > 0.0) as usize;
             for x in [-LETTER, LETTER] {
-                b.a.signs.push(Sign { text: letters[i], pose: Iso::new(at.point(v3(x, 1.71, 0.0595)), at.q), w: 0.22, h: 0.32, size: 0.22, ink: [0.10, 0.07, 0.05], sung: false });
+                b.a.signs.push(Sign { text: letters[i], pose: Iso::new(at.point(v3(x, 1.71, 0.0595)), at.q), w: 0.22, h: 0.32, size: 0.22, ink: [0.10, 0.07, 0.05], ..Default::default() });
             }
         }
     }
@@ -559,7 +559,7 @@ fn lamps(w: &mut World, b: &mut AreaBuilder) {
             g.tri((p - e * 0.3).extend(z), (o + e).extend(z), (p + e * 0.3).extend(z));
         }
     }));
-    b.a.signs.push(Sign { text: "TOWARDS THE DOOR", pose: Iso::new(c.point(v3(0.0, 0.715, 0.047)), c.q), w: 1.3, h: 0.10, size: 0.066, ink: [0.75, 0.66, 0.44], sung: false });
+    b.a.signs.push(Sign { text: "TOWARDS THE DOOR", pose: Iso::new(c.point(v3(0.0, 0.715, 0.047)), c.q), w: 1.3, h: 0.10, size: 0.066, ink: [0.75, 0.66, 0.44], ..Default::default() });
     b.interact(Interact::new("star-chart", "Look at the chart", Verb::Read("star-chart"), c.point(v3(0.0, 0.0, 0.06)), 0.85, 3.2));
     b.interact(Interact::new("lamp-door", "Try the door", Verb::Listen(&[
         "Locked, and no keyhole. Seven lamps stand about in front of it, and there is a chart on the wall.",
@@ -719,7 +719,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         ("BACK, TO THE GLASS UNDER THE PLANETS", v3(8.55, GY, GLASSES[1].z), FRAC_PI_2, 4.2),
         ("THE LAST ONE LOOKS DOWN THE HALL, AT THE EYE", v3(0.0, GY, BRIDGE - 1.18), 0.0, 3.4),
     ] {
-        b.a.signs.push(Sign { text, pose: on_floor(p, yaw), w: wide, h: 0.2, size: if wide > 4.0 { 0.17 } else if yaw == 0.0 { 0.105 } else { 0.17 }, ink: gold, sung: true });
+        b.a.signs.push(Sign { text, pose: on_floor(p, yaw), w: wide, h: 0.2, size: if wide > 4.0 { 0.17 } else if yaw == 0.0 { 0.105 } else { 0.17 }, ink: gold, sung: true, ..Default::default() });
     }
 
     // ---- The Eye ----
@@ -768,7 +768,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         part(w, id, 0, Iso::new(c, Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::X, angle: -s * 1.12 }, Drive::Eye("library-eye"), 0.6, Noise::Iron);
     }
     w.eyes.push(Eye { id: "library-eye", area: 0, pos: c + v3(0.0, 0.0, 0.95), axis: Vec3::Z, radius: 0.72, flag: "eye-open" });
-    b.a.beacons.push(Beacon { flag: "eye-open", pos: c + v3(0.0, 0.0, 0.98), size: 0.9, color: v3(1.0, 0.72, 0.34) * 0.8 });
+    b.a.beacons.push(Beacon { flag: "eye-open", pos: c + v3(0.0, 0.0, 0.98), size: 0.9, color: v3(1.0, 0.72, 0.34) * 0.8, reach: 0.0 });
     w.rules.push(Rule { flag: "great-door", when: vec![When::Flag("eye-open")], text: "The eye looks at you for some time. Under it, the great door goes back.", keeps: true });
     for (id, s) in [("great-door-l", -1.0f32), ("great-door-r", 1.0)] {
         part(w, id, 0, Iso::new(v3(s * GREAT_DOOR.w * 0.25, 0.0, -LONG - END * 0.5), Quat::IDENTITY), great_leaf(s), Motion::Slide(v3(s * 1.90, 0.0, 0.0)), Drive::Flag("great-door"), 0.17, Noise::Stone);
@@ -1035,7 +1035,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
             g.quad(v3(-0.29, y - 0.005, 0.0565), v3(x1, y - 0.005, 0.0565), v3(x1, y + 0.005, 0.0565), v3(-0.29, y + 0.005, 0.0565));
         }
     }));
-    b.a.signs.push(Sign { text: "TO READERS", pose: Iso::new(board.point(v3(0.0, 0.425, 0.0575)), board.q), w: 0.62, h: 0.10, size: 0.072, ink: [0.12, 0.09, 0.08], sung: false });
+    b.a.signs.push(Sign { text: "TO READERS", pose: Iso::new(board.point(v3(0.0, 0.425, 0.0575)), board.q), w: 0.62, h: 0.10, size: 0.072, ink: [0.12, 0.09, 0.08], ..Default::default() });
     b.interact(Interact::new("readers", "Read the board", Verb::Read("readers"), board.point(v3(0.0, 0.0, 0.07)), 0.55, 2.8));
     nods::exchanges(b, facing(v3(-4.12, 1.72, -0.03), v3(0.0, 0.0, -1.0)));
     nods::returns(w, b, Iso::yaw(v3(-4.9, 0.0, -1.0), PI + 0.16));
@@ -1076,7 +1076,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
     for (k, n) in ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"].into_iter().enumerate() {
         let a = TAU * k as f32 / 12.0;
         let q = Quat::from_rotation_z(-a);
-        b.a.signs.push(Sign { text: n, pose: Iso::new(face + q * v3(0.0, r * 0.775, 0.0415), q), w: 0.80, h: 0.40, size: 0.34, ink: [0.10, 0.08, 0.07], sung: false });
+        b.a.signs.push(Sign { text: n, pose: Iso::new(face + q * v3(0.0, r * 0.775, 0.0415), q), w: 0.80, h: 0.40, size: 0.34, ink: [0.10, 0.08, 0.07], ..Default::default() });
     }
     b.interact(Interact::new("library-clock", "Look at the hall", Verb::Listen(&["The clock says twelve minutes past seven. So did the one on your mantel at home, the morning you left, and you had thought nothing of it."]), v3(0.0, GY + 1.0, BRIDGE - ROUND + 0.10), 0.3, 1.9));
     // Reading by the far window of the gallery.
@@ -1088,7 +1088,7 @@ fn furniture(w: &mut World, b: &mut AreaBuilder) {
 fn lesson(b: &mut AreaBuilder) {
     let c = v3(0.0, GY, BRIDGE);
     b.solid("ring of voice", Support::Fixed, |g| g.at(c, |g| gothic::learning_ring(g, 1.05)));
-    b.a.signs.push(Sign { text: "VOX", pose: Iso::new(c + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], sung: false });
+    b.a.signs.push(Sign { text: "VOX", pose: Iso::new(c + v3(0.0, 0.004, 0.84), Quat::from_rotation_x(-FRAC_PI_2)), w: 0.62, h: 0.14, size: 0.105, ink: [0.55, 0.40, 0.18], ..Default::default() });
     // Read from the ring. Behind it there is only the rail.
     let desk = facing(c + v3(1.10, 0.0, 1.28), v3(-1.10, 0.0, -1.28));
     let tip = Quat::from_rotation_x(props::LECTERN_TIP);

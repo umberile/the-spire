@@ -756,7 +756,8 @@ impl Game {
     fn next_art(&self) -> u8 {
         let Some(s) = self.sim.as_ref().filter(|_| self.tapped.contains(&Btn::Key(K::KeyQ))) else { return 0 };
         let at = s.chosen.map_or(0, |a| a as usize);
-        (1..=3).map(|i| Art::ALL[(at + i) % 3]).find(|a| s.knows(*a)).map_or(0, |a| a as u8 + 1)
+        let n = Art::ALL.len();
+        (1..=n).map(|i| Art::ALL[(at + i) % n]).find(|a| s.knows(*a)).map_or(0, |a| a as u8 + 1)
     }
 
     fn input(&self) -> Input {
@@ -772,7 +773,7 @@ impl Game {
             use_: k(K::KeyE) || k(K::Enter),
             cast: on(Btn::Mouse(0)),
             throw: on(Btn::Mouse(1)) || k(K::KeyF),
-            pick: [K::Digit1, K::Digit2, K::Digit3].iter().position(|c| k(*c)).map_or(if k(K::KeyQ) { self.next_art() } else { 0 }, |i| i as u8 + 1),
+            pick: [K::Digit1, K::Digit2, K::Digit3, K::Digit4].iter().position(|c| k(*c)).map_or(if k(K::KeyQ) { self.next_art() } else { 0 }, |i| i as u8 + 1),
             wheel: 0,
         }
     }
@@ -875,6 +876,7 @@ impl Game {
                         Art::Ignis => "Left button: loose an ember.  Right button: call a light, send it, call it back",
                         Art::Manus => "Left button: take hold, and let go.  Right button: push.  Wheel: nearer and farther",
                         Art::Vox => "Left button: sing.  Right button: ask what things answer to",
+                        Art::Gravitas => "Left button: make the slate you are looking at your floor.  Right button: back to the ordinary down",
                     }, 14.0));
                 }
                 Event::Read(id) => {
@@ -935,7 +937,7 @@ impl Game {
             let look = glam::Quat::from_rotation_y(s.player.yaw + 0.16 + a * 0.012) * glam::Quat::from_rotation_x(0.26 + b * 0.012);
             f.cam = Camera { area: s.player.area, pose: Iso::new(e + Vec3::new(a * 0.12, b * 0.05, 0.0), look), fov: 50f32.to_radians() };
         }
-        f.fade = self.fade;
+        f.fade = f.fade.max(self.fade);
         f.exposure = self.eyes.unwrap_or(f.exposure);
         Some(f)
     }
@@ -1302,7 +1304,7 @@ mod tests {
         if let Some(d) = &dir {
             std::fs::write(d.join("where.txt"), places_seen).unwrap();
         }
-        assert!(matches!(g.pages.last(), Some(Page::End)), "the last door did not end it: {:?}", g.pages);
+        assert!(matches!(g.pages.last(), Some(Page::End)), "the gate did not end it: {:?}", g.pages);
         tidy(&mut g, &mut ui, "the end");
         assert!(shown.len() > 60, "only {} things were said", shown.len());
         assert_eq!(b.sim.digest(), g.sim.as_ref().unwrap().digest(), "the same keys gave a different game");

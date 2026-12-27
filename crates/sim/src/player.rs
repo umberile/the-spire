@@ -12,6 +12,8 @@ pub const CROUCH: f32 = 1.12;
 pub const STEP: f32 = 0.44;
 const PROBE: f32 = 0.17;
 const GRAVITY: f32 = 12.5;
+/// Seconds the view takes to come round when "up" changes.
+const TIPPING: f32 = 0.62;
 /// Steeper than this (cosine) and you slide.
 pub const WALKABLE: f32 = 0.66;
 
@@ -28,7 +30,7 @@ pub struct Input {
     pub cast: bool,
     /// A discipline's second use; throws what is carried in the hands.
     pub throw: bool,
-    /// Choose a discipline: 1, 2, 3, or 0 for no change.
+    /// Choose a discipline: 1 to 4, or 0 for no change.
     pub pick: u8,
     /// Notches of the wheel.
     pub wheel: i8,
@@ -48,8 +50,14 @@ pub struct Player {
     pub crouch: f32,
     /// Eye height still to be caught up after a step.
     pub ease: f32,
-    /// Leftover turn after "up" changed quickly, for the camera only.
+    /// Where the eye still is, and which way it is still turned, after "up"
+    /// changed all at once: for the camera only. It catches up as `tip` goes
+    /// from 0 to 1.
     pub sway: Quat,
+    #[serde(default)]
+    pub lag: Vec3,
+    #[serde(default)]
+    pub tip: f32,
     pub stride: f32,
     pub ground: u8,
     /// The loose thing or moving part underfoot, or `u32::MAX`.
@@ -84,6 +92,8 @@ impl Player {
             crouch: 0.0,
             ease: 0.0,
             sway: Quat::IDENTITY,
+            lag: Vec3::ZERO,
+            tip: 1.0,
             stride: 0.0,
             ground: Mat::Earth as u8,
             on: u32::MAX,
@@ -114,6 +124,7 @@ impl Player {
         self.vel = xf.dir(self.vel);
         self.frame = (xf.q * self.frame).normalize();
         self.sway = (xf.q * self.sway * xf.q.inverse()).normalize();
+        self.lag = xf.dir(self.lag);
         self.area = area;
         // Doorways between upright places leave a pure turn about y in the
         // frame; fold it into the heading so it never builds up.
@@ -124,17 +135,58 @@ impl Player {
         }
     }
 
-    /// Change which way is up. The heading is kept as nearly as possible.
-    pub fn set_up(&mut self, up: Vec3, instant: bool) {
-        let old = self.up();
-        if old.dot(up) > 0.999999 {
-            return;
-        }
-        let turn = Quat::from_rotation_arc(old, up);
-        if !instant {
-            self.sway = (self.sway * turn.inverse()).normalize();
-        }
+    /// Lean "up" a little way over. The heading is kept as nearly as possible.
+    fn lean(&mut self, up: Vec3) {
+        let turn = Quat::from_rotation_arc(self.up(), up);
         self.frame = (turn * self.frame).normalize();
+    }
+
+    /// How much of the last change of "up" the camera has yet to make: which
+    /// way it is turned, and how far off it is.
+    pub fn behind(&self) -> (Quat, Vec3) {
+        let t = self.tip.clamp(0.0, 1.0);
+        let k = t * t * (3.0 - 2.0 * t);
+        (self.sway.slerp(Quat::IDENTITY, k), self.lag * (1.0 - k))
+    }
+
+    /// Change which way is up, all at once, turning about the middle of the
+    /// body. The gaze stays on what it was on, as nearly as a neck allows.
+    /// Says no, and does nothing, if there is not the room to stand that way.
+    pub fn upend(&mut self, up: Vec3, tris: &[Tri]) -> bool {
+        let old = self.up();
+        let long = self.height();
+        let mid = self.pos + old * (long * 0.5);
+        // Room above and below the middle, that way up.
+        let r = RADIUS * 0.94;
+        let need = long * 0.5 - RADIUS;
+        let clear = |d: Vec3| sweep_ball(tris, mid, d, long, r).map_or(long, |h| h.0);
+        let (above, below) = (clear(up), clear(-up));
+        if above + below < need * 2.0 {
+            return false;
+        }
+        let off = (need - below).max(0.0) - (need - above).max(0.0);
+        let (eye, rot) = (self.eye(), self.look_rot());
+        let (q, l) = self.behind();
+        let (was, at) = ((q * rot).normalize(), eye + l);
+        let gaze = rot * Vec3::NEG_Z;
+        // The new heading: along the gaze if that is not straight up or down,
+        // and otherwise wherever tipping the old one over would leave it.
+        let flat = gaze - up * gaze.dot(up);
+        let axis = old.cross(up).normalize_or(self.heading());
+        let tipped = Quat::from_axis_angle(axis, old.angle_between(up)) * self.heading();
+        let tipped = tipped - up * tipped.dot(up);
+        let k = ((flat.length() - 0.15) / 0.35).clamp(0.0, 1.0);
+        let ahead = (tipped.normalize_or_zero() * (1.0 - k) + flat.normalize_or_zero() * k).normalize_or(up.any_orthonormal_vector());
+        self.frame = Quat::from_mat3(&glam::Mat3::from_cols(ahead.cross(up), up, -ahead)).normalize();
+        self.yaw = 0.0;
+        self.pitch = gaze.dot(up).clamp(-1.0, 1.0).asin().clamp(-0.62, 1.2);
+        self.pos = mid + up * (off - long * 0.5);
+        self.ease = 0.0;
+        self.grounded = false;
+        self.sway = (was * self.look_rot().inverse()).normalize();
+        self.lag = at - self.eye();
+        self.tip = 0.0;
+        true
     }
 
     pub fn tick(&mut self, w: &World, inp: &Input, extra: &[Tri], dt: f32) -> Moved {
@@ -216,7 +268,7 @@ impl Player {
             out.step = before.floor() != self.stride.floor() && v.length() > 0.4;
         }
         self.ease *= (-14.0 * dt).exp();
-        self.sway = self.sway.slerp(Quat::IDENTITY, 1.0 - (-7.0 * dt).exp()).normalize();
+        self.tip = (self.tip + dt / TIPPING).min(1.0);
 
         // Doorways are crossed by the eye, because that is what sees.
         let end_eye = self.eye();
@@ -323,7 +375,7 @@ impl Player {
                 let t = (7.0 * dt / turn).min(1.0) * 0.35;
                 let axis = up.cross(best.n).normalize_or(self.heading());
                 let new = Quat::from_axis_angle(axis, turn * t) * up;
-                self.set_up(new, true);
+                self.lean(new);
                 let u = self.up();
                 self.vel -= u * self.vel.dot(u);
             }

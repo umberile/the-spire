@@ -100,3 +100,42 @@ fn the_test_room_can_be_finished() {
     assert_eq!(a.sim.digest(), back.digest(), "a saved game came back different");
     assert_eq!(a.sim.journal, back.journal);
 }
+
+#[test]
+fn a_slate_wall_becomes_the_floor_and_stops_being_it() {
+    let mut b = Bot::new(Sim::new(Arc::new(lab::build())));
+    b.wait(0.5);
+    b.sim.flags.insert("knows:gravitas".into());
+    b.walk_to(v3(-1.0, 0.0, 1.0), 0.2).unwrap();
+    // A wall with nothing in it says so, and nothing else happens.
+    b.choose(spire_sim::level::Art::Gravitas).unwrap();
+    b.look_at(v3(-6.9, 1.6, 2.6)).unwrap();
+    b.press_cast();
+    assert!(b.sim.player.up().y > 0.999, "a plain wall answered");
+    // The slate half way up the wall. The view must not jump as it turns.
+    let at = v3(-6.98, 2.4, lab::STRIP_Z);
+    b.look_at(at).unwrap();
+    let before = b.sim.player.eye();
+    b.press_cast();
+    let p = b.sim.player;
+    assert!(p.up().x > 0.99, "the wall did not become the floor: {}", b.place());
+    let (turn, off) = p.behind();
+    assert!((p.eye() + off).distance(before) < 0.25, "the view jumped {:.2} m", (p.eye() + off).distance(before));
+    let gaze = turn * p.look_rot() * Vec3::NEG_Z;
+    assert!(gaze.dot((at - before).normalize()) > 0.99, "the view swung to {gaze:.2}");
+    b.land().unwrap();
+    assert!(b.sim.player.pos.x < -6.8, "landed at {}", b.place());
+    // Still looking more or less at the plate, not over a shoulder.
+    // Walking about on a wall is walking, and jumping comes back to it.
+    b.walk_to(v3(-7.0, 1.6, 1.5), 0.2).unwrap();
+    b.tick(spire_sim::player::Input { jump: true, ..Default::default() });
+    b.wait(1.2);
+    assert!(b.sim.player.grounded && b.sim.player.up().x > 0.99);
+    b.upright().unwrap();
+    assert!(b.sim.player.pos.y < 0.05, "did not come down: {}", b.place());
+    // From here to the ceiling and home again.
+    b.walk_to(v3(-0.5, 0.0, -0.6), 0.2).unwrap();
+    b.plumb(v3(-3.0, lab::H, lab::STRIP_Z)).unwrap();
+    assert!(b.sim.player.up().y < -0.99 && b.sim.player.pos.y > lab::H - 0.1, "{}", b.place());
+    b.upright().unwrap();
+}

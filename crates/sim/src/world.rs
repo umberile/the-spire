@@ -22,6 +22,10 @@ pub struct World {
     pub tuned: Vec<Tuned>,
     pub echoes: Vec<Echo>,
     pub circles: Vec<Circle>,
+    pub roses: Vec<Rose>,
+    pub beds: Vec<Bed>,
+    pub rounds: Vec<Round>,
+    pub tunes: Vec<Tune>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -36,6 +40,8 @@ pub struct Hit {
     pub mat: Mat,
     /// The loose thing or moving part it belongs to, or `u32::MAX`.
     pub body: u32,
+    /// It is part of a plumb plate.
+    pub plumb: bool,
     /// From where the ray began to where it ended up.
     pub via: Iso,
 }
@@ -109,6 +115,9 @@ impl World {
                 s.mesh += m0;
                 s.far = s.far.map(|(m, d)| (m + m0, d));
             }
+            for s in &mut a.signs {
+                s.on = s.on.map(|p| p + p0);
+            }
             for t in &mut a.interacts {
                 if let Verb::Ring { node, .. } = &mut t.verb {
                     *node += n0;
@@ -135,6 +144,10 @@ impl World {
         o.tuned.iter_mut().for_each(|x| x.area += a0);
         o.echoes.iter_mut().for_each(|x| x.area += a0);
         o.circles.iter_mut().for_each(|x| x.area += a0);
+        o.roses.iter_mut().for_each(|x| (x.area, x.part) = (x.area + a0, x.part.map(|p| p + p0)));
+        o.beds.iter_mut().for_each(|x| x.area += a0);
+        o.rounds.iter_mut().for_each(|x| x.area += a0);
+        o.tunes.iter_mut().for_each(|x| x.area += a0);
         self.areas.append(&mut o.areas);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);
@@ -149,6 +162,10 @@ impl World {
         self.tuned.append(&mut o.tuned);
         self.echoes.append(&mut o.echoes);
         self.circles.append(&mut o.circles);
+        self.roses.append(&mut o.roses);
+        self.beds.append(&mut o.beds);
+        self.rounds.append(&mut o.rounds);
+        self.tunes.append(&mut o.tunes);
     }
 
     pub fn area_named(&self, n: &str) -> Option<usize> {
@@ -222,6 +239,7 @@ impl World {
                 piece: tr.piece,
                 mat: Mat::from_u32(tr.mat as u32),
                 body: tr.body,
+                plumb: tr.plumb,
                 via,
             });
         }

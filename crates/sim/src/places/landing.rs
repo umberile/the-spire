@@ -1,7 +1,8 @@
 //! Milestone 4, last part: up through cloud to the First Landing, and one
 //! ordinary door.
 
-use super::ascent::{carpet, chair, door, papered};
+use super::ascent::{carpet, chair, papered};
+use super::lodging::fittings;
 use super::chamber::{hatch, pen, pen_gate, rails, C, HATCH, SH, TOP};
 use super::gothic::{shade, Tint};
 use super::stacks::{self, OAK};
@@ -459,10 +460,9 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         papered(g, -half, half, high, &[(-0.61, 0.61)]);
         // Its edges and back: studs, laths, and plaster squeezed between them.
         g.mat(Mat::Plaster, [0.66, 0.63, 0.57]);
-        g.boxy(v3(-half + 0.01, 0.0, -0.13), v3(half - 0.01, high, -0.062));
-        g.boxy(v3(-half + 0.01, 2.10, -0.07), v3(half - 0.01, high, 0.001));
+        g.boxy(v3(-half + 0.01, 2.105, -0.13), v3(half - 0.01, high, 0.001));
         for s in [-1.0f32, 1.0] {
-            g.boxy(v3((s * 0.61).min(s * (half - 0.01)), 0.0, -0.07), v3((s * 0.61).max(s * (half - 0.01)), 2.14, 0.001));
+            g.boxy(v3((s * 0.50).min(s * (half - 0.01)), 0.0, -0.13), v3((s * 0.50).max(s * (half - 0.01)), 2.14, 0.001));
         }
         g.mat(Mat::Wood, [0.62, 0.50, 0.36]);
         let mut r = Rng::new(712);
@@ -479,9 +479,9 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
             g.boxy(v3(-half, y, -0.236), v3(half, y + 0.05, -0.02));
         }
     }));
-    b.solid("seven hundred and twelve", Support::Fixed, |g| g.place(at.p, at.q, |g| door(g, (Mat::Wood, [0.40, 0.56, 0.50]), (Mat::Wood, [0.86, 0.83, 0.74]))));
-    let plate = Iso::new(v3(0.0, 1.59, 0.0195), Quat::IDENTITY).then(&at);
-    b.a.signs.push(Sign { text: "712", pose: plate, w: 0.26, h: 0.13, size: 0.115, ink: [0.10, 0.06, 0.04], sung: false });
+    b.solid("frame of 712", Support::Fixed, |g| g.place(at.p, at.q, |g| fittings::casing(g, fittings::CREAM)));
+    // The door itself hangs on the other side of the wall, where there is a room.
+    b.portal("712", at, fittings::DOORWAY);
     b.solid("a piece of floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Panel, shade(OAK, 0.55));
         for k in 0..14 {
@@ -515,8 +515,11 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         });
     });
     w.wicks.push(WickDef { part: None, id: "landing-lamp".into(), area: 4, pos: flame, body: None, fuel: Fuel::Candle, lit: true, shadow: true, mesh: None });
-    b.interact(Interact::new("seven-twelve", "Try the handle", Verb::Finish("seven-twelve"), at.point(v3(0.36, 1.045, 0.06)), 0.24, 2.0));
-    b.interact(Interact::new("back-of-door", "Look at the back of it", Verb::Listen(&["Lath and plaster. Low down there is a line of pencil, in a hand you have read before: \"I looked round here first too. O.\""]), at.point(v3(0.0, 1.4, -0.24)), 0.7, 2.6));
+    b.interact(Interact::on_door("seven-twelve", "Try the handle", Verb::Read("seven-twelve"), &at).until("room-ready"));
+    w.rules.push(Rule { flag: "room-ready", when: vec![When::Read("seven-twelve")], text: "The steps go round the bed once more, and stop. Somebody says \"There.\" The card has been turned over.", keeps: true });
+    b.interact(Interact::on_door("open-712", "Open the door", Verb::Set("door-712"), &at).after("room-ready").until("door-712"));
+    w.rules.push(Rule { flag: "came-in", when: vec![When::Flag("door-712")], text: "There is nobody in there. The bed has been turned down, and the soup is hot.", keeps: true });
+    b.interact(Interact::new("back-of-door", "Look at the back of it", Verb::Listen(&["Lath and plaster. Low down there is a line of pencil, in a hand you have read before: \"I looked round here first too. O.\""]), at.point(v3(0.0, 1.4, -0.24)), 0.7, 2.6).facing(at.dir(Vec3::NEG_Z)));
     b.interact(Interact::new("slippers", "Look at the slippers", Verb::Listen(&["Set side by side, heels to the wall, so that you could step straight into them. They are your size."]), at.point(v3(0.58, 0.08, 0.42)), 0.20, 2.3));
 
     // A table with a card on it, a chair, and a pot with something alive in it.
@@ -571,7 +574,7 @@ fn seven_twelve(w: &mut World, b: &mut AreaBuilder) {
         });
     }));
     for (text, y, size) in [("FIRST LANDING", 0.075f32, 0.080f32), ("GUESTS ARE ASKED NOT", -0.015, 0.048), ("TO LOOK FOR THE GROUND", -0.085, 0.048)] {
-        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.06, 0.0) + tip * v3(0.0, y, 0.0135), tip), w: 0.76, h: 0.11, size, ink: [0.10, 0.07, 0.05], sung: false });
+        b.a.signs.push(Sign { text, pose: Iso::new(post + v3(0.0, 1.06, 0.0) + tip * v3(0.0, y, 0.0135), tip), w: 0.76, h: 0.11, size, ink: [0.10, 0.07, 0.05], ..Default::default() });
     }
 }
 

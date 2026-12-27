@@ -64,8 +64,15 @@ struct Deep {
 }
 @fragment fn fs_deep() {}
 /// Through a doorway, nothing on this side of it belongs to the view.
+// Whether this belongs to the near side of the doorway it is seen through. The
+// question is asked once for a whole pixel, so the ones the sill runs through
+// must count as beyond it, or the sky under the far floor shows as bright dots.
+fn this_side(p: vec3f) -> bool {
+    let d = dot(vec4f(p, 1.0), V.clip);
+    return d < -fwidth(d);
+}
 @fragment fn fs_deep_clip(i: Deep) {
-    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
+    if (this_side(i.pos)) { discard; }
 }
 
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
@@ -75,7 +82,7 @@ struct Deep {
     return V.vp * vec4f(place(v), 1.0);
 }
 
-// SCALE, RELIEF, METAL and STONE are written out from the materials themselves.
+// SCALE, RELIEF, METAL, STONE and GRAIN are written out from the materials themselves.
 
 
 
@@ -371,8 +378,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (close > 0.0 && METAL[m] < 0.5) {
         let q = select(i.uv, i.pos.xz + i.pos.y * vec2f(0.71, 0.70), sides || m == GROUND);
         let f = textureSampleGrad(tex_noise, samp, q * 3.7, dpdx(q) * 3.7, dpdy(q) * 3.7) - 0.5;
-        al = vec4f(al.rgb * (1.0 + (f.a * 0.30 + f.b * 0.12) * close), al.a);
-        n = normalize(n + (tt * f.b + bb * f.a) * im * 0.16 * close * f32(m != GLASS));
+        let much = close * GRAIN[m];
+        al = vec4f(al.rgb * (1.0 + (f.a * 0.30 + f.b * 0.12) * much), al.a);
+        n = normalize(n + (tt * f.b + bb * f.a) * im * 0.16 * much * f32(m != GLASS));
     }
 
     var base = al.rgb * tint;
@@ -383,7 +391,13 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let weather = V.horizon.w;
     // Large slow variation, so nothing repeats at a distance.
     let hue = textureSampleLevel(tex_noise, samp, (i.pos.xz + i.pos.y * vec2f(0.61, 0.37)) * 0.013, 0.0);
-    base *= 0.80 + 0.40 * hue.r;
+    // It goes by where things are, so where a place is joined to itself it has to die away.
+    var drift = 1.0;
+    for (var g = 0u; g < V.counts.y; g++) {
+        let ga = V.gates[g];
+        if (ga.sun_dir.w > 0.5) { drift = min(drift, smoothstep(0.0, 5.0, abs(dot(i.pos - ga.o.xyz, ga.n.xyz)))); }
+    }
+    base *= 0.80 + 0.40 * mix(0.5, hue.r, drift);
     if (stone > 0.0 && weather > 0.0) {
         let wall = 1.0 - abs(geo_n.y);
         // On a curved shape the direction along the wall turns with it, which
@@ -468,7 +482,13 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let di = sqrt(q);
         let ld = d / di;
         // A flame is not a point: held against a wall it does not burn it white.
-        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0));
+        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
+        // What the shade keeps in has no edge to it.
+        if (l.gate.w > 0.5) { att *= 0.45 + 0.55 * smoothstep(0.15, 0.85, abs(ld.y)); }
+        // Wax and silk let through what burns just behind them.
+        if (m == WAX && l.gate.x < 0.0 && q < 0.075) {
+            direct += s.base * l.col.rgb * (0.35 * smoothstep(0.075, 0.01, q) * smoothstep(0.15, -0.35, dot(ld, geo_n)));
+        }
         if (l.gate.x >= 0.0) {
             let ga = V.gates[u32(l.gate.x)];
             if (l.gate.y > 0.5) {
@@ -501,7 +521,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
 }
 /// For what has holes: grass and leaves through a doorway, and cloth on fire.
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    if (dot(vec4f(i.pos, 1.0), V.clip) < 0.0) { discard; }
+    if (this_side(i.pos)) { discard; }
     var e = 1e9;
     if (i.burn.w > 0.0) {
         // Cloth burns away from where it caught, black and then gone.

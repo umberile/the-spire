@@ -385,6 +385,182 @@ The handle gives a quarter of an inch and stops. There is a card on a loop of st
 YOUR ROOM IS BEING MADE UP
 
 ~You are early. Nobody minds."),
+
+    // The Lodging.
+    d("pillow-night", "The card on the pillow", Kind::Letter,
+"Good night.
+
+We have guessed at the pillows. If they are wrong, say so. Out loud is enough.
+
+The soup will stay hot until you want it.
+
+You will be called at twelve minutes past seven."),
+    d("pillow-day", "The card on the pillow", Kind::Letter,
+"Good morning. You slept very well.
+
+You turned over twice, and said a name. We have not written it down.
+
+It is twelve minutes past seven. The door gives on the corridor now, and the rest of the hotel is at the other end of it."),
+    d("house-rules", "House rules", Kind::Letter,
+"Breakfast is served when you wake.
+
+Shoes left outside the door will be cleaned. Shoes not left outside the door will be cleaned.
+
+Guests are asked not to put the furniture back.
+
+There is a waltz on this floor. It is private.
+
+Should you hear a bell, it is for us.
+
+There is no charge. Please do not ask at the desk what is meant by this.
+
+~Departures by arrangement."),
+    d("paper-1", "The Seventh Floor, morning edition", Kind::Letter,
+"GUEST ARRIVES. A guest has come to 712 by way of the hill, and has slept. The bed is understood to have given satisfaction.
+
+WEATHER. Warm, with carpets.
+
+LOST. One brass lamp, from the wall between 717 and 719. The management asks that nobody look for it."),
+    d("paper-2", "The Seventh Floor, late morning", Kind::Letter,
+"GUEST GOES OUT. The guest in 712 went out this morning at twelve minutes past seven, and was seen shortly afterwards passing 712.
+
+LOST. The lamp is still missing. There is a bright patch on the paper where it hung. Two readers write that they have felt a draught there, and one that he has smelled ironing."),
+    d("paper-3", "The Seventh Floor, noon", Kind::Letter,
+"GUEST GOES OUT. The guest in 712 went out again this morning, again at twelve minutes past seven. Boots have been moved to give more room.
+
+SITUATIONS. Maid wanted, seventh floor. The last one went in at the wall and is very happy.
+
+LETTERS. A correspondent points out that the locks up here were made by the same man as the locks downstairs, and come to anybody who will sing at them."),
+    d("paper-4", "The Seventh Floor, afternoon", Kind::Letter,
+"THE LAMP: A LETTER.
+
+Sir,
+
+It is quite plain where the lamp was. I stood in front of the place and sang, and a piece of the wall came open, and I have passed a very pleasant hour among the pillowcases.
+
+I do not see what all the walking is for.
+
+~A resident, 718"),
+    d("staff-notice", "To all floors", Kind::Letter,
+"Beds are to be turned down before the guest is tired.
+
+Soup goes up hot. If the guest has not come yet, it stays hot.
+
+Do not correct a guest about the day.
+
+If a guest asks how long they have been with us, say: as long as you like.
+
+If a guest asks for the way out, say: of course, and bring them some tea.
+
+712 has been ringing since before there was a 712. Whoever is passing, please.
+
+~Smile at the bottom of the stair, not at the top. They can hear you starting."),
+    d("pell-drafts", "A sheet of practice", Kind::Letter,
+"One sentence, copied out nine times, by somebody learning another person's handwriting.
+
+My dear Mother, I am well and very happy, and have been made a present of a coat.
+
+~Too many loops. He does not loop.
+
+My dear Mother, I am well and very happy, and my coat is mended, and I send it to show you.
+
+~Better. Shorter. He is not a boy who writes much.
+
+I am well and very happy. Here is my coat. Your loving Pell Marable.
+
+~That will do. The name is as it stands in the register, and the register is correct. Put sixteen marks in with it. They stop asking after the money. C.V."),
+    d("pell-letter", "Under the pillow", Kind::Letter,
+"Wen,
+
+I've got a cupboard. It's a good one, there's a bed in it. I do the lamps on seven, eight, and as much of nine as there is.
+
+They took my coat to be mended. I said it was only the elbow, and they asked how long I had been worrying about the elbow.
+
+Nobody stops you going home. I go down to the hall with my bag, and they're all so pleased to see me, and somebody's kept me a breakfast. Then it's time for the lamps.
+
+I've taken the one off the wall by the staff door. If you do come, that's how you'll know which bit of wall.
+
+Don't come, though.
+
+~Pell. Two Rs and two Ls. If it's only got one, it isn't me."),
+    d("exchange-gate", "Through the gate", Kind::Letter,
+"A street, with sand for paving. The houses have steps in their gables and hoists over the lofts, and weed hanging from the sills. A ship lies across the way where she settled. Somebody has hung lamps so that nobody walks into her.
+
+The sea is overhead. The light comes down through it and wanders about on the walls, and there are fish going round the masts.
+
+A shutter has come loose on the third floor of the nearest house. You watch it swing out, and swing in, and hit the stone.
+
+It takes you a moment to notice that you did not hear it.
+
+You try the gate. It is chained. It does not rattle, either."),
+    d("directory", "The Lodging: directory", Kind::Letter,
+"UNDER YOUR FEET, the Well. Please do not.
+
+EAST WALL, the chapel.
+
+IN THE MIDDLE, dinner. Seven covers.
+
+WEST WALL, the lounge. Papers, armchairs, and something to lean on.
+
+NORTH WALL, dancing. The great stair goes up from there.
+
+SOUTH WALL, closed for papering.
+
+UNDER THE ROOF, doors to the cities.
+
+Guests arriving at a wall are asked to treat it as a floor, and it will do the same by them.
+
+~If you have not been shown how, see the chapel."),
+    d("guest-ledger", "The register", Kind::Ledger,
+"Ruled for guest, room, and remarks. There is no column for leaving.
+
+One gentleman, who has taken forty rooms and signed for each in a different hand. They nod to one another at breakfast. We are not to say that we have noticed.
+
+A scholar with a number of snakes. Asked for a very large bath, and then for privacy, and then for a thermometer.
+
+A gentleman with a cicada pinned in his hat. Says he stopped here five hundred years ago and will take the good spoon again. He was right about the spoon.
+
+Miss Corrow, of Harrowmere. Wanted a window with a sky in it. We have moved her up. She was very quiet about it.
+
+Mr Marrable. Staff side.
+
+712. Your name, today's date, and your own handwriting, down to the way you cross the sevens. The ink is dry.
+
+You turn back a page. 712. You turn back ten.
+
+~They always look. Do leave the pen where they can reach it. C.V."),
+    d("dinner", "On the table", Kind::Letter,
+"Six cards in one brown hand, and a menu leaning on the candlestick.
+
+SOUP. It is hot.
+
+FISH, from the Exchange. Anselm Quay has written the order down and passed it along, and would like it known that this is not rudeness.
+
+GREENS, for Merel Aske. To be picked tomorrow.
+
+Osric Fenn is to have the chair with the strap.
+
+Ilse Varro is not to be put with her back to the candles. Nor is anybody to remark on it.
+
+Tobiah Crane asks that no one strike a glass. He has only just got them off.
+
+SALT, by way of Sabine Holt, who has passed it. Who has passed it.
+
+SEVENTH COVER. Keep hot."),
+    d("primer-gravitas", "A Primer of Gravitas", Kind::Letter,
+"Stand in the ring and look up at the font. Take your time. It isn't going to fall on you.
+
+Down is a habit. It is a good one and you should keep it for every day.
+
+The slates are for other days. They were cut from under the hill and they have never quite agreed with it. Look at one and lean, as you would on a gate, and it will be your floor. You will drop to it. Mind what is in between.
+
+Only the slates. Panelling will not have you, and carpet will only let you down.
+
+When you have had enough, let go. The old down has been holding your coat. This is also what to do if you become frightened, or are over the Well.
+
+Vergers are reminded that the pews are screwed to the walls and the congregation is not.
+
+~I had the whole nave swing for Easter, with the choir still in it. Nobody was hurt who had been listening. C.V."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

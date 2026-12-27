@@ -16,12 +16,20 @@ fn every_sign_fits_and_lies_on_its_stone() {
             for s in &a.signs {
                 n += 1;
                 let mut missing = String::new();
-                let near: Vec<Tri> = a.pieces.iter().filter(|p| !p.solid && s.pose.p.cmpgt(p.lo - 0.3).all() && s.pose.p.cmplt(p.hi + 0.3).all()).flat_map(|p| {
+                // Writing on something that moves is measured against that thing.
+                let on: Option<Vec<Tri>> = s.on.map(|k| {
+                    let m = &w.meshes[w.parts[k].mesh];
+                    m.idx.chunks_exact(3).filter_map(|k| {
+                        let [x, y, z] = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
+                        Tri::new(x, y, z, 0, 0, false)
+                    }).collect()
+                });
+                let near: Vec<Tri> = on.unwrap_or_else(|| a.pieces.iter().filter(|p| !p.solid && s.pose.p.cmpgt(p.lo - 0.3).all() && s.pose.p.cmplt(p.hi + 0.3).all()).flat_map(|p| {
                     a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3).filter_map(|k| {
                         let [x, y, z] = [k[0], k[1], k[2]].map(|i| a.mesh.verts[i as usize].p());
                         (x.distance(s.pose.p) < 3.0).then(|| Tri::new(x, y, z, 0, 0, false)).flatten()
                     }).collect::<Vec<_>>()
-                }).collect();
+                }).collect());
                 let (wide, tall) = layout_sign(s, &fonts, |c, _, _, _, _| {
                     if !fonts.has(c) {
                         missing.push(c);
@@ -29,6 +37,12 @@ fn every_sign_fits_and_lies_on_its_stone() {
                 });
                 let first = s.text.lines().next().unwrap_or("");
                 let mut say = |m: String| bad.push(format!("{name}/{}: \"{first}\" {m}", a.name));
+                // Ink darkens what it is on, or lightens it if it is above one.
+                let shade = Vec3::from(s.ink).dot(Vec3::new(0.3, 0.6, 0.1));
+                // What waits for a voice is drawn as light instead.
+                if !s.sung && !(0.0..0.75).contains(&shade) && shade < 2.0 {
+                    say(format!("is written in ink nobody could see ({shade:.2})"));
+                }
                 if !missing.is_empty() {
                     say(format!("uses letters the font lacks: {missing}"));
                 }
@@ -39,7 +53,7 @@ fn every_sign_fits_and_lies_on_its_stone() {
                 for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (0.0, 0.0)] {
                     let p = s.pose.point(Vec3::new(x * wide, y * tall * 0.92, 0.12));
                     let d = s.pose.dir(Vec3::NEG_Z);
-                    let solid = a.bvh.ray(p, d, 0.30, true).map(|h| h.0);
+                    let solid = if s.on.is_some() { None } else { a.bvh.ray(p, d, 0.30, true).map(|h| h.0) };
                     // What nobody can reach may be drawn without being solid.
                     let drawn = near.iter().filter_map(|t| t.ray(p, d, 0.30, true)).chain(solid).reduce(f32::min);
                     match drawn {

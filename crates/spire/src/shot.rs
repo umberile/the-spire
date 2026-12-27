@@ -65,7 +65,8 @@ pub fn parse(s: &str, w: &spire_sim::world::World) -> Result<View, String> {
         None => n(c[1])?,
     };
     Ok(View {
-        name: p[0].into(),
+        // Some flags have a colon in them, which would end the name.
+        name: p[0].replace('~', ":"),
         area,
         pos: Vec3::new(x, y, z),
         yaw: n(p[3])?,
@@ -120,6 +121,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sim.put_part(k, n(x)?);
             } else {
                 sim.flags.insert(with.to_string());
+                // Long enough for what waits on it to notice.
+                for _ in 0..3 {
+                    sim.tick(&Default::default());
+                }
             }
         }
         sim.shine();
@@ -241,13 +246,14 @@ mod tests {
         assert!(!spot((20, 20), 64, 64, 60, &line));
     }
 
+    /// One at a time: each holds the whole tower and all its pictures.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Draw a world from many places and look for faults a person would see at once:
     /// a blank picture, a black one, or single dead pixels in a lit surface (which is
     /// what arithmetic gone wrong in a shader looks like).
     fn look_over(name: &str, quality: u32, (w, h): (u32, u32), views: &[(usize, [f32; 3], &[(f32, f32)])]) {
         listen();
-        // One at a time: each holds the whole tower and all its pictures.
-        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let world = std::sync::Arc::new(spire_sim::places::by_name(name).unwrap());
         let mut r = match renderer(Quality::level(quality)) {
@@ -321,6 +327,62 @@ mod tests {
         assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
     }
 
+    /// Two millimetres before a doorway and two after it the same picture is to be seen,
+    /// whichever way one looks: no wall flashing up, and no light changing its mind.
+    #[test]
+    fn nothing_flashes_up_in_a_doorway() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("approach").unwrap());
+        let mut r = match renderer(Quality { mirrors: false, ..Quality::level(1) }) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for p in world.areas.iter().flat_map(|a| &a.portals).filter(|p| !p.door.is_empty()) {
+            sim.put_part(world.part(p.door).unwrap(), 1.0);
+        }
+        sim.shine();
+        let (w, h) = (192, 108);
+        let mut shoot = |area: usize, pose: Iso, exposure: Option<f32>| {
+            let mut f = Frame::of(&sim, 1.0, 80f32.to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
+            f.cam = Camera { area, pose, fov: 80f32.to_radians() };
+            f.exposure = exposure.unwrap_or_else(|| f.meter());
+            (r.snapshot(w, h, Some(&f)), f.exposure)
+        };
+        let mut bad = vec![];
+        for (ai, a) in world.areas.iter().enumerate() {
+            // The forest is only ever seen from the lift.
+            for p in a.portals.iter().filter(|p| p.to_area != usize::MAX && !p.name.contains("side") && !p.name.contains("ahead")) {
+                for yaw in [90f32, -40.0] {
+                    let q = p.pose.q * Quat::from_rotation_y(yaw.to_radians());
+                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, p.h.min(1.64), z));
+                    let (one, e) = shoot(ai, Iso::new(stand(0.002), q), None);
+                    let there = p.to_area;
+                    let (two, _) = shoot(there, Iso::new(p.xf.point(stand(-0.002)), p.xf.q * q), Some(e));
+                    let off = one.chunks(4).zip(two.chunks(4)).filter(|(a, b)| (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > 100).count();
+                    let part = 100.0 * off as f32 / (w * h) as f32;
+                    println!("{} / {} looking {yaw}: {part:.1}% differs", a.name, p.name);
+                    if part > 4.0 {
+                        bad.push(format!("{} / {} looking {yaw}: {part:.0}% of the picture changes", a.name, p.name));
+                    }
+                }
+            }
+        }
+        // Where the seventh floor is joined to itself, straight overhead: one ceiling, no line.
+        let up = Quat::from_rotation_y(90f32.to_radians()) * Quat::from_rotation_x(60f32.to_radians());
+        let (px, _) = shoot(13, Iso::new(Vec3::new(0.6, 1.64, 0.0), up), None);
+        let row = |y: u32| (w * 3 / 8..w * 5 / 8).map(|x| px[((y * w + x) * 4 + 1) as usize] as f32).sum::<f32>() / (w / 4) as f32;
+        let steps: Vec<f32> = (h / 4..h * 3 / 4).map(|y| (row(y) - row(y + 1)).abs()).collect();
+        let worst = steps.iter().copied().fold(0.0, f32::max);
+        println!("the seventh floor's join: the ceiling changes by {worst:.2} from one row to the next at most");
+        if worst > 1.2 {
+            bad.push(format!("the seventh floor's join shows: a step of {worst:.1}"));
+        }
+        assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
+    }
+
     const ROUND: &[(f32, f32)] = &[(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (-90.0, 0.0), (-130.0, -10.0), (45.0, 30.0)];
 
     #[test]
@@ -342,6 +404,72 @@ mod tests {
             (6, [0.0, 1.64, -3.0], TWO), (7, [0.0, 30.0, -12.0], TWO), (7, [0.0, 140.0, -12.0], &[(0.0, 60.0)]),
             (8, [0.0, 30.0, -12.0], TWO), (9, [0.0, 230.0, -12.0], TWO), (10, [0.0, 328.0, -12.0], TWO), (10, [0.0, 341.64, -8.0], TWO),
         ]);
+    }
+    #[test]
+    fn the_lodging_draws_cleanly() {
+        const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
+        look_over("approach", 2, (640, 360), &[
+            (11, [1.2, 1.64, 1.5], TWO), (12, [1.2, 1.64, 1.5], TWO),
+            (13, [4.0, 1.64, 0.2], &[(-90.0, 0.0), (90.0, 0.0)]), (14, [0.0, 1.64, 4.6], &[(180.0, -10.0)]), (14, [0.0, -1.56, 10.5], &[(-65.0, 0.0)]),
+            (15, [-8.0, 1.64, -8.0], &[(-135.0, 20.0), (-135.0, -40.0)]), (15, [6.5, 33.4, 6.5], &[(35.0, -50.0)]), (15, [-11.0, 14.0, -9.8], TWO),
+            (16, [0.4, 1.64, 7.6], TWO), (17, [0.0, 1.64, 3.0], &[(180.0, -10.0)]),
+        ]);
+    }
+    /// Shadows are kept from one picture to the next. After walking, turning and
+    /// moving things about they must be what they would be drawn from nothing.
+    fn keeps_up(area: usize, eyes: f32, from: Vec3, to: Vec3, at: Vec3, crates: impl Fn(&spire_sim::sim::Sim, f32, usize) -> Vec3) {
+        let world = std::sync::Arc::new(spire_sim::places::by_name("lab").unwrap());
+        let mut r = renderer(Quality::level(2)).unwrap();
+        r.set_world(&world);
+        let mut sim = spire_sim::sim::Sim::new(world.clone());
+        for _ in 0..90 {
+            sim.tick(&Default::default());
+        }
+        let (w, h) = (640, 360);
+        // `k` goes from 0 to 1 on the way there, and to 2 while standing still.
+        let look = |sim: &mut spire_sim::sim::Sim, k: f32, r: &mut Renderer| {
+            for i in 0..3 {
+                (sim.bodies[i].area, sim.bodies[i].pos) = (area, crates(sim, k, i));
+                sim.prev_bodies[i] = sim.bodies[i];
+            }
+            sim.shine();
+            let mut f = Frame::of(sim, 1.0, 1.2, Vec3::ZERO, glam::Vec2::ZERO);
+            // Begins with its back to them, and ends face to face.
+            let (k, d) = (k.min(1.0), at - to);
+            let q = Quat::from_rotation_y((-d.x).atan2(-d.z) + (1.0 - k) * 2.6) * Quat::from_rotation_x((d.y / d.with_y(0.0).length()).atan());
+            f.cam = Camera { area, pose: Iso::new(from.lerp(to, k), q), fov: 1.2 };
+            f.exposure = eyes;
+            r.snapshot(w, h, Some(&f))
+        };
+        for i in 0..=36 {
+            look(&mut sim, i as f32 / 24.0 + (i as f32 / 24.0 - 1.0).max(0.0), &mut r);
+        }
+        // What is late may take a few pictures to catch up.
+        let kept = (0..8).map(|_| look(&mut sim, 2.0, &mut r)).last().unwrap();
+        assert_eq!(r.stats.shadow_tris, 0, "shadows are still being drawn with nothing moving");
+        r.set_world(&world);
+        let fresh = (0..3).map(|_| look(&mut sim, 2.0, &mut r)).last().unwrap();
+        if let Some(d) = std::env::var_os("SPIRE_KEEP") {
+            for (n, px) in [("kept", &kept), ("fresh", &fresh)] {
+                save_png(&Path::new(&d).join(format!("{area}-{}-{n}.png", to.z)), w, h, px).unwrap();
+            }
+        }
+        let far = kept.chunks_exact(4).zip(fresh.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 30)).count();
+        assert!(far * 4000 < (w * h) as usize, "{far} dots of {} differ from shadows drawn afresh", w * h);
+    }
+    #[test]
+    fn shadows_keep_up_with_the_traveller() {
+        // In the yard, in the sun, crates being shoved about.
+        let (from, to) = (Vec3::new(3.0, 1.64, -5.0), Vec3::new(-1.0, 1.64, 1.5));
+        keeps_up(1, 0.8, from, to, Vec3::new(-1.0, 0.35, -0.8), |_, k, i| Vec3::new(-2.0 + i as f32 + 0.8 * (2.0 - k), 0.35, -0.6 - 0.5 * (i % 2) as f32));
+        // The same yard with nothing in it that moves, so that only the walk tells.
+        keeps_up(1, 0.8, from, Vec3::new(-1.6, 1.64, -3.2), Vec3::new(-2.6, 0.4, -5.0), |_, _, i| Vec3::new(300.0 + i as f32, -90.0, 0.0));
+        // Indoors, carried round a candle.
+        let candle = spire_sim::places::by_name("lab").unwrap().bodies.iter().find(|b| b.id == "candle").unwrap().pose.p;
+        keeps_up(0, 3.0, Vec3::new(0.0, 1.64, 2.0), Vec3::new(0.0, 1.64, 1.0), candle, |sim, k, i| {
+            let c = sim.world.bodies.iter().position(|b| b.id == "candle").unwrap();
+            sim.bodies[c].pos + Quat::from_rotation_y(k + i as f32 * 2.1) * Vec3::new(0.0, 0.1, 0.9)
+        });
     }
     #[test]
     fn low_quality_draws_cleanly() {

@@ -151,13 +151,13 @@ impl Site {
         (x - axis(z)).abs() > r + 3.4 && self.taken.iter().all(|(a, b, q)| v2(x - a, z - b).length() > q + r)
     }
     fn say(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, lines: &'static [&'static str]) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "" });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Listen(lines), prompt, pos, size, reach, dark: false, when: "", until: "", side: Vec3::ZERO });
     }
     fn read(&mut self, id: &'static str, prompt: &'static str, pos: Vec3, size: f32, reach: f32, dark: bool) {
-        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "" });
+        self.b.a.interacts.push(Interact { id, verb: Verb::Read(id), prompt, pos, size, reach, dark, when: "", until: "", side: Vec3::ZERO });
     }
     fn sign(&mut self, text: &'static str, pose: Iso, w: f32, h: f32, size: f32) {
-        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], sung: false });
+        self.b.a.signs.push(Sign { text, pose, w, h, size, ink: [0.20, 0.19, 0.20], ..Default::default() });
     }
 }
 
@@ -306,7 +306,7 @@ fn the_front(s: &mut Site) {
             });
         });
     }
-    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 32.0, 62.0, false, STONE)));
+    b.solid("great doors", Support::Rests, |g| g.at(sill, |g| front::doors(g, 32.0, 61.95, false, STONE)));
     b.solid("porch", Support::Rests, |g| g.at(sill, |g| front::porch(g, STONE)));
     // Walls either side, running into the rock.
     for x in [-1.0f32, 1.0] {
@@ -340,7 +340,7 @@ fn the_front(s: &mut Site) {
         g.mat(Mat::Ashlar, STONE);
         g.at(mid, |g| tower::tier(g, &ts[0], 0, true));
         // What it all stands on, out of sight.
-        g.boxy(v3(-118.0, PAD - 24.0, mid.z - 118.0), v3(118.0, DOOR_Y, -5.5));
+        g.boxy(v3(-118.0, PAD - 24.0, mid.z - 118.0), v3(118.0, DOOR_Y - 0.03, -5.5));
     });
     let far = b.ghost("the spire", Support::Floats, |g| {
         g.at(mid, |g| {
@@ -405,7 +405,7 @@ fn the_front(s: &mut Site) {
             g.quad(v3(-0.20, y - 0.014, 0.2075), v3(0.24 - 0.12 * i as f32, y - 0.008, 0.2075), v3(0.24 - 0.12 * i as f32, y + 0.006, 0.2075), v3(-0.20, y, 0.2075));
         }
     }));
-    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "petition", verb: Verb::Read("petition"), prompt: "Read the petition", pos: at.point(v3(0.0, 1.41, 0.21)), size: 0.38, reach: 2.5, dark: false, when: "", until: "", side: Vec3::ZERO });
     b.solid("fallen blocks", Support::Rests, |g| {
         g.at(v3(-14.0, DOOR_Y, 8.0), |g| front::fallen_blocks(g, 5, 7, 2.6, STONE));
         g.at(v3(15.0, DOOR_Y, 15.0), |g| front::fallen_blocks(g, 8, 5, 2.2, STONE));
@@ -425,7 +425,7 @@ fn the_front(s: &mut Site) {
         let round = v3(mid.z, r, (tower::radius(h - DOOR_Y + 40.0) - r) / 40.0);
         b.a.veils.push(Veil { center: v3(x, h, 30.0 + h * 0.05), round, size, yaw, density: d, seed });
     }
-    b.a.beacons.push(Beacon { flag: "chapel-lit", pos: v3(17.0, 815.0, -12.0), size: 15.0, color: v3(1.0, 0.62, 0.26) * 1.3 });
+    b.a.beacons.push(Beacon { flag: "chapel-lit", pos: v3(17.0, 815.0, -12.0), size: 15.0, color: v3(1.0, 0.62, 0.26) * 1.3, reach: 0.0 });
 }
 
 /// The sun that heads each colossus's rod.
@@ -758,7 +758,7 @@ fn chapel(s: &mut Site, w: &mut World) {
     b.solid("chapel floor", Support::Rests, |g| g.place(at.p, at.q, |g| {
         g.split = 3.0;
         g.mat(Mat::Tile, [0.52, 0.48, 0.44]);
-        g.boxy(v3(-hx - t, -1.2, -hz - 4.6), v3(hx + t, 0.06, hz + 0.9));
+        g.boxy(v3(-hx - t + 0.02, -1.2, -hz - 4.6), v3(hx + t - 0.02, 0.06, hz + 0.88));
         g.split = 1e9;
         g.mat(Mat::Carved, tint);
         g.boxy(v3(-hx, 0.0, -hz), v3(1.9, 0.22, -5.0));
@@ -836,7 +836,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         g.mat(Mat::Slate, [0.30, 0.31, 0.33]);
         g.place(v3(0.0, h, 0.0), Quat::IDENTITY, |g| {
             g.boxy(v3(x0 - 0.6, 0.0, z0 - 0.6), v3(x1 + 0.6, 0.22, z1 + 0.05));
-            g.boxy(v3(x0 - 0.3, 0.22, z0 - 0.3), v3(x1 + 0.3, 0.42, z1 + 0.05));
+            g.boxy(v3(x0 - 0.28, 0.22, z0 - 0.3), v3(x1 + 0.3, 0.42, z1 + 0.05));
         });
         g.mat(Mat::Wood, wood);
         for k in 0..3 {
@@ -862,7 +862,7 @@ fn chapel(s: &mut Site, w: &mut World) {
         (0.02, 0.066, "HAD NOT HEARD IT\nNOBODY HAS OILED THEM\nSINCE THEY WERE HUNG"),
         (-0.30, 0.066, "ON HIS SIDE\nTHE FLOOR HAD BEEN SWEPT"),
     ] {
-        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], sung: false });
+        b.a.signs.push(Sign { text, pose: Iso::new(wall.point(v3(0.0, y, 0.0)), wall.q), w: 1.9, h: 0.34, size, ink: [0.10, 0.10, 0.10], ..Default::default() });
     }
     b.solid("sexton's shelf", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Wood, wood);
@@ -876,7 +876,7 @@ fn chapel(s: &mut Site, w: &mut World) {
             g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.0), v2(0.09, 0.06), v2(0.082, 0.06), v2(0.045, 0.015), v2(0.0, 0.015)], 14);
         });
     }));
-    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "" });
+    b.a.interacts.push(Interact { id: "sexton", verb: Verb::Read("sexton"), prompt: "Read the wall", pos: at.point(v3(2.0, 1.55, -12.75)), size: 0.70, reach: 2.8, dark: true, when: "", until: "", side: Vec3::ZERO });
 
     // Altar and its three candles.
     b.solid("altar", Support::Rests, |g| g.place(at.point(v3(-0.9, 0.22, -6.9)), at.q, |g| {
@@ -929,11 +929,11 @@ fn chapel(s: &mut Site, w: &mut World) {
     g.at(v3(0.0, -0.97, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.06)), |g| ball(g, 10)));
     w.meshes.push(g.mesh);
     let pivot = at.point(bell_at + v3(0.0, 2.43, 0.0));
-    w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1 });
+    w.nodes.push(Node { name: "bell", area: 0, pose: Iso::new(pivot, at.q), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 196.0 });
     let mouth = pivot - Vec3::Y * 0.65;
-    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "" });
-    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "" });
-    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], sung: false });
+    b.a.interacts.push(Interact { id: "bell-ring", verb: Verb::Ring { node: 0, note: 196.0 }, prompt: "Ring the bell", pos: mouth, size: 0.46, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
+    b.a.interacts.push(Interact { id: "bell", verb: Verb::Read("bell"), prompt: "Read the stone under the bell", pos: at.point(bell_at + v3(0.0, 0.55, 0.41)), size: 0.34, reach: 2.4, dark: false, when: "", until: "", side: Vec3::ZERO });
+    b.a.signs.push(Sign { text: "TOBIAH CRANE MADE ME\nI WAKE THE BAKER\nI BURY THE REST", pose: Iso::new(at.point(bell_at + v3(0.0, 0.52, 0.402)), at.q), w: 1.12, h: 0.5, size: 0.082, ink: [0.22, 0.20, 0.20], ..Default::default() });
 
     // Pews and a roof beam that came down.
     for (i, (x, zz, yaw)) in [(2.55f32, 5.6f32, 0.0f32), (2.5, 4.1, 0.05), (2.6, 2.5, -0.08), (-2.6, 1.0, 0.03), (2.45, 0.8, 0.22), (-2.5, -0.8, -0.04)].into_iter().enumerate() {
@@ -990,7 +990,7 @@ fn camps(s: &mut Site, w: &mut World) {
         g.mat(Mat::Cloth, [0.085, 0.095, 0.150]);
         g.boxy(v3(-0.68, 2.0, 0.055), v3(0.68, 4.35, 0.075));
         g.mat(Mat::Cloth, [0.52, 0.42, 0.20]);
-        g.boxy(v3(-0.68, 2.0, 0.050), v3(0.68, 2.10, 0.085));
+        g.boxy(v3(-0.685, 1.995, 0.050), v3(0.685, 2.10, 0.085));
         g.at(v3(0.0, 2.32, 0.075), |g| g.with(Affine3A::from_scale(v3(1.75, 1.75, 0.70)), |g| emblem::emblem(g, 0.005)));
     });
     let _ = ban;
