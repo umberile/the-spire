@@ -193,6 +193,9 @@ pub struct Sim {
     pub tolled: Option<(Vec3, f32)>,
     /// How long the great bell has been at it.
     pub(crate) pealing: Option<f32>,
+    /// Where the traveller last stood firmly the right way up, and not on a roof
+    /// or behind the scenery.
+    inside: Player,
 }
 
 /// Seconds from lying down to waking up, and from then to being on your feet.
@@ -293,6 +296,7 @@ impl Sim {
             led: None,
             tolled: None,
             pealing: None,
+            inside: player,
             world,
         };
         for k in 0..sim.parts.len() {
@@ -861,7 +865,7 @@ impl Sim {
         let p = &self.player;
         let more = if p.grounded { DT } else { -DT };
         self.footing = more + if (self.footing > 0.0) == p.grounded { self.footing } else { 0.0 };
-        if self.footing > 0.5 && p.on == u32::MAX && p.tip >= 1.0 {
+        if self.footing > 0.5 && p.on == u32::MAX && p.tip >= 1.0 && p.pos.y >= w.areas[p.area].deep {
             self.firm = Player { vel: Vec3::ZERO, ..*p };
         }
         let upright = p.up().y > 0.999;
@@ -874,6 +878,7 @@ impl Sim {
             self.say("The ground thinks better of it, and puts you back.");
         }
 
+        self.come_back();
         for t in &w.areas[self.player.area].triggers {
             let d = (self.player.pos + self.player.up() - t.center).abs();
             if d.cmple(t.half).all() && !self.flags.contains(t.id) {
@@ -1089,6 +1094,26 @@ fn part_keys(w: &World) -> Vec<String> {
 }
 
 impl Sim {
+    /// Whoever has got up on the roofs, or in behind the houses, and is on
+    /// their own feet there, is put back where they last stood.
+    fn come_back(&mut self) {
+        let w = self.world.clone();
+        let beyond = |p: &Player| w.areas[p.area].beyond.iter().any(|b| p.pos.cmpge(b.0).all() && p.pos.cmple(b.1).all());
+        if self.firm.up().y > 0.999 && !beyond(&self.firm) {
+            self.inside = self.firm;
+        }
+        let p = &self.player;
+        if !p.grounded || p.up().y < 0.999 || !beyond(p) {
+            return;
+        }
+        let a = &w.areas[p.area];
+        let back = self.inside.area == p.area && !beyond(&self.inside) && self.inside.pos.y > a.floor.max(a.deep);
+        self.player = if back { self.inside } else { Player::new(p.area, a.spawn) };
+        self.prev = self.player;
+        self.footing = 0.0;
+        self.say(a.turned);
+    }
+
     /// What the use key would do now, in words, and where to put the words
     /// (in the traveller's own place).
     pub fn offer(&self) -> Option<(String, Vec3)> {

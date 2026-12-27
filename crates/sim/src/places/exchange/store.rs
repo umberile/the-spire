@@ -15,6 +15,7 @@ use crate::places::lodging::fittings::{boards, boots};
 use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
 use crate::rng::Rng;
+use crate::watch::VOICE;
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -481,7 +482,8 @@ fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
             g.bar(v3(a, -0.355, 0.50), v3(a + 0.05 * (k as f32 * 2.0).sin(), -0.345, 0.62), 0.004, 0.002, 4);
         }
     }));
-    b.interact(Interact::new("crate-holes", "Look through a hole", Verb::Listen(crate::words::CRATE), c + v3(0.11, 0.42, 0.34), 0.30, 2.2));
+    b.interact(Interact::new("crate-holes", "Look through a hole", Verb::Listen(crate::words::CRATE), c + v3(0.11, 0.42, 0.34), 0.30, 2.2).until(VOICE));
+    b.interact(Interact::new("crate-chewing", "Look through a hole", Verb::Listen(crate::words::CRATE_HEARD), c + v3(0.11, 0.42, 0.34), 0.30, 2.2).after(VOICE));
     // A trunk under a sheet that does not come down quite far enough.
     b.solid("trunk", Support::Rests, |g| g.place(v3(2.0, f, -10.85), Quat::from_rotation_y(-0.18), |g| {
         sheet_over(g, 0.62, 0.36, 0.80, 0.18);

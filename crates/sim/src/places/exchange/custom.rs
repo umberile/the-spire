@@ -389,6 +389,7 @@ fn third_bell(w: &mut World, b: &mut AreaBuilder, area: usize) {
     w.meshes.push(g.mesh);
     w.nodes.push(Node { name: "clearance bell", area, pose: Iso::new(at, Quat::IDENTITY), axis: Vec3::X, mesh: w.meshes.len() - 1, every: 0.0, note: 659.25, ring: "bell-3", when: "slats-open" });
     let node = w.nodes.len() - 1;
+    b.interact(Interact::new("slats-look", "Look between the slats", Verb::Listen(crate::words::SLATS), v3(WELL.x, TOP + 0.09, WELL.z), 0.80, 3.0).until("slats-open"));
     // Slats over the mouth of it, which answer to a note.
     let n = 6;
     for k in 0..n {

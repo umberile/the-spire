@@ -210,6 +210,7 @@ pub fn build() -> World {
         exposure: 1.45,
         shadow_range: 260.0,
         wind: 0.9,
+        water: 0.0,
         echo: 0.10,
         weather: 0.85,
         motes: 0.5,
