@@ -1116,7 +1116,7 @@ pub fn build() -> World {
         mist_density: 0.0025,
         mist_height: 60.0,
         exposure: 3.7,
-        shafts: 0.0032,
+        shafts: 0.0024,
         shaft_range: 48.0,
         shadow_range: 52.0,
         wind: 0.06,
