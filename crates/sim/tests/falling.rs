@@ -428,6 +428,9 @@ fn at_random(name: &str, from: Vec3, seed: u64) -> Result<(), String> {
     if p.up().y < 0.999 || p.pos.y < a.floor.max(a.deep) {
         return lost(&b, "not the right way up, or too far down");
     }
+    if a.name == "exchange-porch" && p.pos.x < -11.0 && p.pos.y < 1.0 && (80.0..94.0).contains(&p.pos.z) {
+        return lost(&b, "shut in behind the front of the store");
+    }
     // One way or another there is a way on from there.
     let mut most = 0.0f32;
     for k in 0..16 {
