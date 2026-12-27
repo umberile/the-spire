@@ -222,3 +222,42 @@ fn one_left_on_the_furniture_comes_down() {
     let back = Bot::new(Sim::load(world(), &serde_json::from_str(&json).unwrap()).unwrap());
     assert!(off_the_floor(&back, k) < 0.25, "still up there, at {}", back.sim.watchers[k].pos);
 }
+
+/// Up the middle of the street from the tide office without a note, at one
+/// moment of their rounds or another: whether an arm was taken.
+fn up_the_street(from: &spire_sim::sim::Saved, when: f32, sprint: bool) -> bool {
+    let mut b = Bot::new(Sim::load(world(), from).unwrap());
+    b.wait(when);
+    for to in [v3(0.0, 0.0, 14.8), v3(3.0, 0.0, 22.0), v3(6.6, 0.0, 30.0), v3(6.6, 0.0, 47.0), v3(5.4, 0.0, 56.0), v3(1.0, 0.0, 70.0), v3(0.0, 0.0, 95.0), v3(0.0, 0.0, 122.0)] {
+        for t in 0.. {
+            let p = b.sim.player;
+            let d = (to - p.pos).with_y(0.0);
+            if b.sim.led.is_some() {
+                return true;
+            }
+            if d.length() < 0.6 {
+                break;
+            }
+            assert!(t < 60 * 40, "stuck at {}", b.place());
+            let off = ((-d.x).atan2(-d.z) - p.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            let mv = v3(0.0, if off.abs() < 0.6 { 1.0 } else { 0.0 }, 0.0).truncate();
+            b.tick(Input { mv, look: v3(off.clamp(-0.08, 0.08), 0.0, 0.0).truncate(), sprint, ..Default::default() });
+        }
+    }
+    false
+}
+
+/// Running is no way round the disciplines, nor is it always punished.
+#[test]
+fn they_notice_running() {
+    let mut b = at("exchange-porch", v3(0.0, 0.0, 0.8), 0.0);
+    exchange::gate(&mut b).unwrap();
+    b.path(&[v3(0.6, 0.0, 7.6)]).unwrap();
+    let from = b.sim.save();
+    let caught = std::thread::scope(|s| {
+        let all: Vec<_> = (0..12).map(|k| { let from = &from; s.spawn(move || up_the_street(from, k as f32 * 4.9, true)) }).collect();
+        all.into_iter().filter_map(|t| t.join().unwrap().then_some(())).count()
+    });
+    println!("{caught} of 12 runners were caught");
+    assert!((3..=10).contains(&caught), "{caught} of 12 runners were caught");
+}

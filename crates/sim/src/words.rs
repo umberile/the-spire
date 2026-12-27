@@ -862,7 +862,7 @@ pub const SITTER: &[&str] = &[
 pub const CLERK_ONE: &[&str] = &[
     "She writes: \"Ines Tarrow, tides. You'll have noticed the quiet. He bought it with the rest.\"",
     "She writes: \"Three bells. The market's has a net on it. The harbour's is locked in his store. The third is in the Custom House, over their heads.\"",
-    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. If one looks at you, sing. I can't hear it but THEY can.\"",
+    "She writes: \"The tall ones aren't unkind. They'll take your arm and bring you back here. Don't run, they notice running. If one looks at you, sing. I can't hear it but THEY can.\"",
     "She rubs the slate with her cuff and writes: \"Nobody has rung anything since. I only do tides.\"",
 ];
 pub const CLERK_TWO: &[&str] = &[

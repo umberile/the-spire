@@ -203,7 +203,9 @@ impl Sim {
             }
             let was = a.sure;
             if !matches!(a.mood, Mood::Ledger(_) | Mood::Done) {
-                a.sure = (a.sure + if sees > 0.0 { DT * (0.30 + 0.75 * sees) } else { -DT * 0.30 }).clamp(0.0, 1.0);
+                // They notice running.
+                let haste = if self.player.vel.length() > 5.0 { 1.4 } else { 1.0 };
+                a.sure = (a.sure + if sees > 0.0 { DT * (0.30 + 0.75 * sees) * haste } else { -DT * 0.30 }).clamp(0.0, 1.0);
                 if sees > 0.0 {
                     a.seen = me;
                 }

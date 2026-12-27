@@ -821,7 +821,9 @@ impl Sim {
         let p = &self.player;
         if self.pulses.len() < 4 {
             let (area, pos) = (p.area, p.eye());
-            let word = self.word(area, pos);
+            // Nobody answers while somebody else is in the middle of saying something.
+            let busy = self.speaking.is_some_and(|(i, line, wait)| line < self.world.echoes[i].lines.len() || wait > 1.0);
+            let word = if busy { None } else { self.word(area, pos) };
             if let Some((i, text)) = word {
                 self.reading = self.world.tuned[i].pos.distance(pos) / CARRIES + reading(text);
             }

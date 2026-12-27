@@ -5,7 +5,7 @@ use spire_sim::geo::v3;
 use spire_sim::glam::Vec3;
 use spire_sim::level::{Art, Iso};
 use spire_sim::places::{self, chamber, library as lib};
-use spire_sim::player::Player;
+use spire_sim::player::{Input, Player};
 use spire_sim::sim::{Event, Sim};
 use spire_sim::watch::Mood;
 use spire_sim::world::World;
@@ -76,6 +76,10 @@ fn the_first_voice_in_the_library_is_heard_out() {
         legible(&lines(&mut b, 25.0));
     }
     assert!(b.flag(&format!("heard:{}", corrow.id)));
+    // Nor does the hint cut anybody off.
+    while b.sim.speaking.is_some() {
+        b.wait(0.2);
+    }
     note(&mut b);
     let l = lines(&mut b, 25.0);
     let shutter = w.tuned.iter().find(|t| t.id == "shutter").unwrap();
@@ -317,5 +321,34 @@ fn the_car_does_not_leave_from_under_anybody() {
             assert!(b.flag("ascend") && l.len() == 1 && l[0].0.starts_with("The horn waits"), "{z}: {l:?}");
         }
         assert!((y - chamber::TOP).abs() < 0.3, "{z}: let down to {y}");
+    }
+}
+
+/// Sung to while the attendant is speaking, the horn does not answer over him.
+#[test]
+fn nobody_is_interrupted() {
+    let w = Arc::new(places::by_name("library").unwrap());
+    let mut b = at(&w, 0, v3(0.0, lib::GY, lib::BRIDGE));
+    // Everybody here has been heard, so a note may get a hint for an answer.
+    for e in w.echoes.iter() {
+        b.sim.flags.insert(format!("heard:{}", e.id));
+    }
+    // What is said, and when, with a note every few seconds.
+    let mut said: Vec<(&'static str, f32)> = vec![];
+    b.choose(Art::Vox).unwrap();
+    for t in 0..60 * 45 {
+        b.seen.clear();
+        b.tick(Input { cast: t % 140 < 2 && t < 60 * 30, ..Default::default() });
+        for e in &b.seen {
+            if let Event::Say(x) | Event::Echo { text: x, .. } = e {
+                said.push((x, t as f32 / 60.0));
+            }
+        }
+    }
+    let l: Vec<(&str, f32)> = said.windows(2).map(|w| (w[0].0, w[1].1 - w[0].1)).collect();
+    let voice = |t: &str| w.echoes.iter().any(|e| e.lines.contains(&t));
+    assert!(l.iter().any(|x| voice(x.0)), "nobody spoke: {l:?}");
+    for (k, x) in l.windows(2).enumerate() {
+        assert!(!voice(x[0].0) || voice(x[1].0) || l[k].1 > works::reading(x[0].0) * 0.5, "cut off: {l:?}");
     }
 }
