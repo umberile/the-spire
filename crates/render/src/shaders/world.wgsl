@@ -100,7 +100,7 @@ fn this_side(p: vec3f) -> bool {
 
 
 
-struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32 }
+struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, flat_n: vec3f }
 
 fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
     let nl = dot(s.n, l);
@@ -117,7 +117,12 @@ fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
     // Nothing rough turns to a mirror for being looked along.
     let f = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - vh), 5.0);
     let diff = s.base * (1.0 - s.metal) / PI;
-    return (diff + min(d * g, 40.0) * f) * rad * nl;
+    // What is rough shades its own shine where the eye or the light comes along
+    // it. Without this a roof with a low sun in its plane is all white grit, as
+    // its shadow there comes and goes from one dot to the next.
+    let along = smoothstep(0.0, 0.22, dot(s.n, s.v)) * smoothstep(0.0, 0.16, dot(s.flat_n, l));
+    let faces = mix(1.0, along, smoothstep(0.35, 0.60, s.rough));
+    return (diff + min(d * g, 40.0) * f * faces) * rad * nl;
 }
 
 fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
@@ -223,9 +228,15 @@ fn pond(p: vec3f, dir: vec3f, dist: f32, frag: vec2f) -> vec3f {
     var r = reflect(dir, n);
     r.y = max(abs(r.y), 0.008);
     r = normalize(r);
-    let trees = smoothstep(0.42, 0.20, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
+    let trees = smoothstep(0.62, 0.36, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
     var up = mix(sky_soft(r), V.amb_up.rgb * vec3f(0.20, 0.27, 0.09), trees * 0.85);
-    let seen = mirrored(p, r, 0.05, frag);
+    // Four dots share what they find, and it is a little blurred: leaves with
+    // sky between them would otherwise lie on the water as white grit.
+    var seen = mirrored(p, r, 0.09, frag);
+    let odd = floor(frag) - floor(frag * 0.5) * 2.0;
+    seen += dpdxFine(seen) * (0.5 - odd.x);
+    seen += dpdyFine(seen) * (0.5 - odd.y);
+    seen = clamp(seen, vec4f(0.0), vec4f(12.0, 12.0, 12.0, 1.0));
     up = up * (1.0 - seen.a) + seen.rgb;
     let bed = V.amb_up.rgb * mix(vec3f(0.045, 0.062, 0.026), vec3f(0.115, 0.120, 0.050), pow(c, 1.4));
     let s = max(dot(r, V.sun_dir.xyz), 0.0);
@@ -546,6 +557,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     s.base = base;
     s.n = n;
     s.v = -dir;
+    s.flat_n = geo_n;
     s.rough = sqrt(sqrt(min(sq(sq(clamp(rough, 0.08, 1.0))) + turns, 1.0)));
     s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
     // Blown glass: hardly anything of its own to light, and very smooth.

@@ -55,7 +55,7 @@ const LEAST = 0.12;
     let shade = V.deep.w > 0.5;
     let left = select(clamp(1.25 * pow(reach / max(far, 1e-3), 1.7), LEAST, 1.25), 1.25 * V.deep.z, shade);
     let rank = (f32(i) - v.extra.y + 0.5) / v.extra.z;
-    var l = f.l * size * min(select(pow(max(far / reach, 1.0), 0.70), pow(V.deep.z, -0.45), shade), 2.0);
+    var l = f.l * size * min(select(pow(max(far / reach, 1.0), 0.70), pow(V.deep.z, -0.18), shade), 2.0);
     // The last fifth of those that are left are on their way out.
     l *= saturate((1.0 - rank / left) * 5.0);
     // One that is seen edge on is only a spike. The sun does not mind.
@@ -180,7 +180,7 @@ fn green(p: vec3f, clip: vec4f, n: vec3f, geo_n: vec3f, base: vec3f, open: f32, 
         let rad = l.pos.w;
         if (q > rad * rad) { continue; }
         let ld = d / sqrt(q);
-        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
+        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.42 * exp(-q * 2.4) + l.gate.z);
         if (l.gate.w > 0.5) { att *= 0.45 + 0.55 * smoothstep(0.15, 0.85, abs(ld.y)); }
         if (l.gate.x >= 0.0) {
             let ga = V.gates[u32(l.gate.x)];
