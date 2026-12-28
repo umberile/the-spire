@@ -123,7 +123,7 @@ fn banks(b: &mut AreaBuilder) {
     b.solid("pond", Support::Shell, |g| {
         g.mat(Mat::Earth, [0.20, 0.19, 0.12]);
         g.boxy(v3(-X - 0.3, BED - 0.4, N - 0.3), v3(X + 0.3, BED, S + 0.3));
-        g.mat(Mat::Rubble, [0.52, 0.47, 0.38]);
+        g.mat(Mat::Ashlar, [0.46, 0.42, 0.34]);
         g.boxy(v3(-X - 0.3, BED - 0.3, S), v3(X + 0.3, -0.02, S + 0.45));
         for (a, c) in [(-X - 0.3, L.0), (L.1, X + 0.3)] {
             g.boxy(v3(a, BED - 0.6, N - 0.45), v3(c, -0.02, N));
@@ -146,7 +146,7 @@ fn banks(b: &mut AreaBuilder) {
         run(L.1 - 0.02, X, N - 0.50, N + 0.08);
     });
     b.solid("leat", Support::Shell, |g| {
-        g.mat(Mat::Rubble, [0.44, 0.40, 0.33]);
+        g.mat(Mat::Ashlar, [0.38, 0.35, 0.29]);
         g.boxy(v3(L.0 - 0.4, -4.0, Z0 - 0.4), v3(L.1 + 0.4, -3.6, N));
         // A hair back from the wall of the pond, where they meet.
         for (a, c) in [(L.0 - 0.40, L.0 - 0.006), (L.1 + 0.006, L.1 + 0.42)] {
@@ -161,7 +161,7 @@ fn banks(b: &mut AreaBuilder) {
             }
         }
         // It goes out under the wall, through bars.
-        g.mat(Mat::Rubble, BRICK);
+        g.mat(Mat::Brick, BRICK);
         g.boxy(v3(L.0 - 0.1, -0.9, Z0 - 0.2), v3(L.1 + 0.1, 0.1, Z0 + 0.2));
         g.mat(Mat::Slate, [0.012, 0.014, 0.014]);
         g.boxy(v3(L.0 - 0.1, -3.7, Z0 - 0.25), v3(L.1 + 0.1, -0.85, Z0 - 0.1));
@@ -203,7 +203,7 @@ fn mill_walls(b: &mut AreaBuilder) {
         for (i, (at, l, low, mid, high)) in walls.iter().enumerate() {
             let h = l * 0.5;
             g.place(at.p, at.q, |g| {
-                g.mat(Mat::Rubble, [0.66, 0.58, 0.46]);
+                g.mat(Mat::Ashlar, [0.56, 0.50, 0.40]);
                 g.at(Vec3::Z * -0.15, |g| g.front(-h, h, -0.6, stone, 0.30, low));
                 timbered(g, -h, h, stone, 5.35, 0.18, mid, LIME, 5400 + i as u64);
                 timbered(g, -h, h, 5.35, EAVES, 0.18, high, LIME, 5410 + i as u64);
@@ -220,7 +220,7 @@ fn mill_walls(b: &mut AreaBuilder) {
         }
         g.place(v3(xm, 0.0, zm), Quat::from_rotation_y(FRAC_PI_2), |g| roof(g, -d * 0.5, d * 0.5, -w * 0.5, w * 0.5, EAVES, 3.3, 0.38, [0.44, 0.34, 0.25], 5420));
         // Lower down it stands in the stream.
-        g.mat(Mat::Rubble, [0.50, 0.45, 0.36]);
+        g.mat(Mat::Ashlar, [0.42, 0.38, 0.31]);
         g.boxy(v3(L.1, -3.7, MZ.0 - 0.02), v3(MX.0 + 0.15, -0.3, MZ.1 + 0.02));
         // Tie beams.
         g.mat(Mat::Wood, BEAM);
@@ -622,12 +622,11 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     way(&mut b, "green", c[2], c[3], X);
     banks(&mut b);
     b.solid("paths", Support::Rests, |g| {
-        for (lo, hi) in [(v2(-1.25, 8.4), v2(1.25, Z1 + 0.3)), (v2(-X + 1.6, S + 0.5), v2(X - 1.6, 5.0)), (v2(0.0, -21.8), v2(1.8, N - 0.5)), (v2(1.8, -21.8), v2(3.4, -20.1)), (v2(1.8, -9.05), v2(5.3, N - 0.5)), (v2(L.1 + 0.42, MZ.1 - 0.02), v2(X - 0.25, N - 0.5))] {
+        for (lo, hi) in [(v2(-1.25, 8.0), v2(1.25, Z1 + 0.3)), (v2(-X + 1.6, S + 0.5), v2(X - 1.6, 5.0)), (v2(0.0, -21.8), v2(1.8, N - 0.5)), (v2(1.8, -21.8), v2(3.4, -20.1)), (v2(1.8, -9.05), v2(5.3, N - 0.5)), (v2(L.1 + 0.42, MZ.1 - 0.02), v2(X - 0.25, N - 0.5))] {
             path(g, lo, hi);
         }
         g.at(DIAL, |g| {
-            g.mat(Mat::Cobble, shade(PATH, 0.96));
-            g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 1.95, 0.120, 40));
+            plaza(g, Vec3::ZERO, 1.95);
             g.mat(Mat::Carved, COPING);
             g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
         });

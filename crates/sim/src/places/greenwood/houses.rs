@@ -94,6 +94,7 @@ fn frame(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y0: f32, y1: f32, holes: &[
 /// ridge `up` above them. It hangs over by `over`.
 pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, over: f32, tile: Tint, seed: u64) {
     let mut r = Rng::new(seed);
+    let first = g.mesh.verts.len();
     // Nor are any two side by side of a height, by the thickness of a line.
     let y = y - 0.0029 * (seed % 2) as f32;
     let mid = (z0 + z1) * 0.5;
@@ -154,6 +155,10 @@ pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, ov
     for k in 0..n {
         let (xa, xb) = (a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32 + 0.02);
         g.loft(2, Vec3::Y, false, true, 9, |i| v3(if i == 0 { xa } else { xb }, y + up - 0.035, mid), |i, k| { let t = PI * k as f32 / 8.0; v2(0.125 * t.cos(), 0.115 * t.sin()) * if i == 0 { 1.0 } else { 1.06 } });
+    }
+    // Clay, and not glazed: with a sheen on it a low sun turns it to white grit.
+    for v in &mut g.mesh.verts[first..] {
+        v.mat |= DULL;
     }
 }
 
@@ -325,7 +330,7 @@ impl House {
     pub fn build(&self, g: &mut Geo) {
         let (low, high) = self.holes();
         let h = self.w * 0.5;
-        g.mat(Mat::Rubble, [0.86, 0.80, 0.68]);
+        g.mat(Mat::Ashlar, [0.62, 0.57, 0.48]);
         // The plinth, broken for the door.
         let (l, r) = (self.door - DOOR.w * 0.5, self.door + DOOR.w * 0.5);
         for (a, b) in [(-h - 0.05, l - 0.006), (r + 0.006, h + 0.05)] {
@@ -388,7 +393,7 @@ impl House {
         }
         // A chimney, with a pot.
         let c = v3(h * 0.55 * if self.seed % 2 == 0 { 1.0 } else { -1.0 }, 0.0, -self.d * 0.62);
-        g.mat(Mat::Rubble, [0.92, 0.62, 0.46]);
+        g.mat(Mat::Brick, [1.0, 0.95, 0.90]);
         let top = HIGH + up + 0.9;
         g.boxy(v3(c.x - 0.36, HIGH - 0.2, c.z - 0.28), v3(c.x + 0.36, top, c.z + 0.28));
         g.mat(Mat::Carved, [0.74, 0.62, 0.50]);

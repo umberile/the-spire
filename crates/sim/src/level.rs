@@ -902,15 +902,19 @@ pub struct Statue {
 }
 
 /// The same tree many times over, or one hedge: the only things that are drawn
-/// with holes in them. A detailed copy close to, plainer ones further off, and
-/// one of real leaves to throw the shadow.
+/// with holes in them. All of its leaves are drawn close to, and fewer and
+/// larger ones the further off they are, without any step in it anywhere.
 #[derive(Clone, Debug)]
 pub struct Grove {
     pub name: &'static str,
-    pub mesh: [usize; 3],
-    /// How far off the second and the third take over, for one of full size.
-    pub from: [f32; 2],
-    pub cast: Option<usize>,
+    /// What is wood of it: close to, and plainer from `bare` on.
+    pub wood: Option<[usize; 2]>,
+    pub bare: f32,
+    /// Which of the world's leaves: the first, and how many. They are in no
+    /// order, so that any number of them from the first on is all of it.
+    pub leaves: (usize, usize),
+    /// How near all of them are there, for one of full size.
+    pub reach: f32,
     /// Where each stands, how large it is and how light its green.
     pub inst: Vec<(Iso, f32, f32)>,
     /// Growing on this part, going where it goes and gone when it is gone.

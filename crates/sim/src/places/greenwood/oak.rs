@@ -85,7 +85,7 @@ fn rails(g: &mut Geo, half: f32, y0: f32, y1: f32) {
     }
 }
 
-pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) -> [Mesh; 4] {
+pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) -> Foliage {
     let (trunk, leaves) = trees::long_oak(&clear);
     b.solid("the long oak", Support::Shell, |g| g.at(AT, |g| g.add(&trunk)));
     // The limb he hung it from.

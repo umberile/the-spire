@@ -55,6 +55,10 @@ impl Quality {
             _ => Quality { msaa: 4, shadow: 2048, beams: 22, scale: 1.0, ao: true, grass: 1.0, coarse: false, mirrors: true },
         }
     }
+    /// How much further off than usual trees keep all of their leaves.
+    fn leaves(&self) -> f32 {
+        0.4 + 0.6 * self.grass
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -209,23 +213,60 @@ struct GpuMesh {
 }
 
 struct GpuGrove {
-    inst: Buffer,
-    /// Where each stands and how large it is.
-    at: Vec<(Vec3, f32)>,
-    mesh: [usize; 3],
-    from: [f32; 2],
-    cast: Option<usize>,
-    /// Where they stand on whatever carries them, if anything does.
+    /// Where each is, for its wood and for its leaves.
+    inst: [Buffer; 2],
+    /// How large each is, and the box all of it is in.
+    at: Vec<(f32, Vec3, Vec3)>,
+    wood: Option<[usize; 2]>,
+    bare: f32,
+    leaves: (u32, u32),
+    reach: f32,
+    /// The box one of full size is in.
+    lo: Vec3,
+    hi: Vec3,
+    /// Where they stand now, and on whatever carries them, if anything does.
+    now: Vec<(Iso, f32, f32)>,
     home: Vec<(Iso, f32, f32)>,
 }
 
+/// What share of a tree's leaves each slice of the sun's shadow is drawn with.
+const SHADING: [f32; 4] = [0.20, 0.15, 0.09, 0.06];
+
+impl GpuGrove {
+    /// Stand them here.
+    fn stand(&mut self, q: &Queue, all: Vec<(Iso, f32, f32)>) {
+        let wood: Vec<Inst> = all.iter().map(|(iso, k, tone)| inst(iso, *k, Vec4::new(*tone, *tone, *tone, 0.0))).collect();
+        let leaf: Vec<Inst> = all.iter().map(|(iso, k, tone)| inst(iso, *k, Vec4::new(*tone, self.leaves.0 as f32, self.leaves.1 as f32, self.reach))).collect();
+        for (b, v) in self.inst.iter().zip([wood, leaf]) {
+            q.write_buffer(b, 0, bytemuck::cast_slice(&v));
+        }
+        let corners: [Vec3; 8] = std::array::from_fn(|i| Vec3::select(glam::BVec3::new(i & 1 > 0, i & 2 > 0, i & 4 > 0), self.hi, self.lo));
+        self.at = all
+            .iter()
+            .map(|(iso, k, _)| {
+                let c = corners.map(|c| iso.point(c * *k));
+                (*k, c.iter().copied().fold(Vec3::MAX, Vec3::min), c.iter().copied().fold(Vec3::MIN, Vec3::max))
+            })
+            .collect();
+        self.now = all;
+    }
+    /// How many leaves there are to draw of one whose nearest is so far off.
+    fn left(&self, far: f32, reach: f32) -> u32 {
+        // The same as in `leaves.wgsl`.
+        let f = 1.25 * (self.reach * reach / far.max(1e-3)).powf(1.7);
+        (self.leaves.1 as f32 * f.clamp(0.12, 1.0)).ceil() as u32
+    }
+}
+
 struct GpuScatter {
-    inst: Buffer,
+    /// Which mesh it is, where each stands, and from how near to how far off
+    /// any of them is to be seen: the near copy and then the plainer one.
+    copies: Vec<(usize, Buffer, f32, f32)>,
+    /// First, how many, and the box they are in.
     cells: Vec<(u32, u32, Vec3, Vec3)>,
-    mesh: usize,
-    range: f32,
-    far: Option<(usize, f32)>,
     dense: bool,
+    /// All of it green, and drawn as that.
+    green: bool,
 }
 
 struct GpuArea {
@@ -321,11 +362,16 @@ struct ShadowJob {
     ball: Vec4,
     sun: bool,
     part: Part,
+    /// How much of a tree is drawn in it.
+    share: f32,
 }
 
 struct GpuWorld {
     areas: Vec<GpuArea>,
     meshes: Vec<GpuMesh>,
+    /// Every leaf there is, and corners enough for the most any tree has.
+    leaves: Buffer,
+    quads: Buffer,
     glyphs: TextureView,
     bytes: u64,
 }
@@ -352,8 +398,9 @@ struct Targets {
 struct Pipes {
     shape: RenderPipeline,
     shape_clip: RenderPipeline,
-    sprig: RenderPipeline,
-    sprig_clip: RenderPipeline,
+    bough: RenderPipeline,
+    bough_clip: RenderPipeline,
+    bough_lit: RenderPipeline,
     fern: RenderPipeline,
     fern_clip: RenderPipeline,
     fern_lit: RenderPipeline,
@@ -362,6 +409,8 @@ struct Pipes {
     burning: RenderPipeline,
     leaf: RenderPipeline,
     leaf_clip: RenderPipeline,
+    blade: RenderPipeline,
+    blade_clip: RenderPipeline,
     sky: RenderPipeline,
     open: RenderPipeline,
     brink: RenderPipeline,
@@ -440,6 +489,7 @@ pub struct Renderer {
     ui_tex: Texture,
     pipes: Pipes,
     shadow_pipe: RenderPipeline,
+    leaf_shadow_pipe: RenderPipeline,
     post_pipes: [RenderPipeline; 5],
     ui_pipe: RenderPipeline,
     targets: Option<Targets>,
@@ -465,7 +515,7 @@ fn vbl<'a>(stride: usize, mode: VertexStepMode, at: &'a [VertexAttribute]) -> Op
 
 /// What nearly everything is drawn with.
 pub fn world_shader() -> String {
-    format!("{}{}\n{}", textures::prelude(), include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"))
+    format!("{}{}\n{}\n{}", textures::prelude(), include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"), include_str!("shaders/leaves.wgsl"))
 }
 
 fn module(d: &Device, name: &str, src: String) -> ShaderModule {
@@ -571,18 +621,20 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: false,
         })
     };
-    let sprig = |name: &str, fs: &str| {
+    // Leaves have no corners of their own, only where their tree stands.
+    let lb = [None, vbl(size_of::<Inst>(), VertexStepMode::Instance, INST)];
+    let bough = |name: &str, fs: &str, lit: bool| {
         world_pipe(d, &pl, samples, PipeSpec {
             name,
-            vs: (&world, "vs_sprig"),
+            vs: (&world, "vs_leaf"),
             fs: Some((&world, fs)),
-            buffers: &vb,
+            buffers: &lb,
             cull: None,
-            write: true,
-            compare: CompareFunction::GreaterEqual,
+            write: !lit,
+            compare: if lit { CompareFunction::Equal } else { CompareFunction::GreaterEqual },
             pass: keep,
             blend: None,
-            color: false,
+            color: lit,
         })
     };
     let gate = |name: &str, vs: &str, fs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
@@ -632,8 +684,9 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
     Pipes {
         shape: deep("shapes", "fs_deep", Some(wgpu::Face::Back)),
         shape_clip: deep("shapes beyond", "fs_deep_clip", Some(wgpu::Face::Back)),
-        sprig: sprig("sprigs", "fs_sprig"),
-        sprig_clip: sprig("sprigs beyond", "fs_sprig_clip"),
+        bough: bough("boughs", "fs_leaf_deep", false),
+        bough_clip: bough("boughs beyond", "fs_leaf_deep_clip", false),
+        bough_lit: bough("boughs lit", "fs_leaf", true),
         fern: deep("ferns", "fs_deep", None),
         fern_clip: deep("ferns beyond", "fs_deep_clip", None),
         opaque: solid("opaque", "fs", Some(wgpu::Face::Back), CompareFunction::Equal),
@@ -642,6 +695,8 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         burning: solid("burning", "fs_clip", Some(wgpu::Face::Back), CompareFunction::GreaterEqual),
         leaf: solid("leaf", "fs", None, CompareFunction::GreaterEqual),
         leaf_clip: solid("leaf beyond", "fs_clip", None, CompareFunction::GreaterEqual),
+        blade: solid("blade", "fs_blade", None, CompareFunction::GreaterEqual),
+        blade_clip: solid("blade beyond", "fs_blade_clip", None, CompareFunction::GreaterEqual),
         sky: world_pipe(d, &pl, samples, PipeSpec {
             name: "sky",
             vs: (&sky, "vs_sky"),
@@ -722,6 +777,7 @@ impl Renderer {
                 entry(14, fr, tex(FLOAT, TextureViewDimension::D3, false)),
                 entry(15, fr, tex(FLOAT, TextureViewDimension::D2, false)),
                 entry(16, fr, tex(FLOAT, TextureViewDimension::D2, false)),
+                entry(17, ShaderStages::VERTEX, ro),
             ],
         });
         let post_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -827,28 +883,28 @@ impl Renderer {
         // Shadow drawing.
         let world = module(d, "world", world_shader());
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let shadow_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("shadow"),
-            layout: Some(&pl),
-            vertex: VertexState {
-                module: &world,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &[vbl(size_of::<Vertex>(), VertexStepMode::Vertex, VERT), vbl(size_of::<Inst>(), VertexStepMode::Instance, INST)],
-            },
-            primitive: PrimitiveState { cull_mode: None, ..Default::default() },
-            depth_stencil: Some(DepthStencilState {
-                format: TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(CompareFunction::Less),
-                stencil: Default::default(),
-                bias: DepthBiasState { constant: 2, slope_scale: 1.8, clamp: 0.0 },
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+        let shadow = |name: &str, vs: &str, fs: Option<&str>, buffers: &[Option<VertexBufferLayout>]| {
+            d.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some(name),
+                layout: Some(&pl),
+                vertex: VertexState { module: &world, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+                primitive: PrimitiveState { cull_mode: None, ..Default::default() },
+                depth_stencil: Some(DepthStencilState {
+                    format: TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: DepthBiasState { constant: 2, slope_scale: 1.8, clamp: 0.0 },
+                }),
+                multisample: Default::default(),
+                fragment: fs.map(|fs| FragmentState { module: &world, entry_point: Some(fs), compilation_options: Default::default(), targets: &[] }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let of = vbl(size_of::<Inst>(), VertexStepMode::Instance, INST);
+        let shadow_pipe = shadow("shadow", "vs_shadow", None, &[vbl(size_of::<Vertex>(), VertexStepMode::Vertex, VERT), of.clone()]);
+        let leaf_shadow_pipe = shadow("leaf shadow", "vs_leaf", Some("fs_leaf_shadow"), &[None, of]);
 
         // Finishing passes.
         let post = module(d, "post", include_str!("shaders/post.wgsl").into());
@@ -946,6 +1002,7 @@ impl Renderer {
             ui_layout,
             pipes,
             shadow_pipe,
+            leaf_shadow_pipe,
             post_pipes,
             ui_pipe,
             ui_tex,
@@ -1044,18 +1101,21 @@ impl Renderer {
                 .scatter
                 .iter()
                 .map(|s| {
-                    let mut cells: std::collections::BTreeMap<(i32, i32), Vec<Inst>> = Default::default();
-                    for [p, e] in &s.inst {
+                    // Each is changed for the plainer one at a distance of its own.
+                    let turn = |k: usize, d: f32| d * (0.80 + 0.45 * (k as f32 * 0.618_034).fract());
+                    let side = (s.range * 0.25).clamp(6.0, 14.0);
+                    let mut cells: std::collections::BTreeMap<(i32, i32), Vec<(Inst, f32)>> = Default::default();
+                    for (k, [p, e]) in s.inst.iter().enumerate() {
                         let q = glam::Quat::from_rotation_y(p.w) * glam::Quat::from_rotation_x(e.y) * glam::Quat::from_rotation_z(e.z);
-                        let i = inst(&Iso::new(p.truncate(), q), e.x, Vec4::new(e.w, e.w, e.w, s.range));
-                        cells.entry(((p.x / 14.0).floor() as i32, (p.z / 14.0).floor() as i32)).or_default().push(i);
+                        let i = inst(&Iso::new(p.truncate(), q), e.x, Vec4::new(e.w, 0.0, 1e9, s.range));
+                        cells.entry(((p.x / side).floor() as i32, (p.z / side).floor() as i32)).or_default().push((i, s.far.map_or(1e9, |f| turn(k, f.1))));
                     }
                     let r = w.meshes[s.mesh].verts.iter().map(|v| v.p().length()).fold(0.0, f32::max) * 2.0;
                     let mut all = vec![];
                     let mut out = vec![];
                     for (_, v) in cells {
                         let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
-                        for i in &v {
+                        for (i, _) in &v {
                             let p = Vec3::new(i.m[0].w, i.m[1].w, i.m[2].w);
                             lo = lo.min(p - r);
                             hi = hi.max(p + r);
@@ -1063,17 +1123,48 @@ impl Renderer {
                         out.push((all.len() as u32, v.len() as u32, lo, hi));
                         all.extend(v);
                     }
-                    bytes += (all.len() * size_of::<Inst>()) as u64;
-                    GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far, dense: s.dense }
+                    let mut copy = |mesh: usize, near: f32, far: f32, set: &dyn Fn(&mut Vec4, f32)| {
+                        let all: Vec<Inst> = all.iter().map(|(i, t)| { let mut i = *i; set(&mut i.extra, *t); i }).collect();
+                        bytes += (all.len() * size_of::<Inst>()) as u64;
+                        (mesh, self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), near, far)
+                    };
+                    let copies = match s.far {
+                        None => vec![copy(s.mesh, 0.0, s.range, &|_, _| {})],
+                        Some((plain, d)) => vec![copy(s.mesh, 0.0, d * 1.25, &|e, t| e.z = t), copy(plain, d * 0.80, s.range, &|e, t| e.y = t)],
+                    };
+                    let green = w.meshes[s.mesh].verts.iter().all(|v| v.mat == Mat::Grass as u32);
+                    GpuScatter { copies, cells: out, dense: s.dense, green }
                 })
                 .collect();
             let groves = a
                 .groves
                 .iter()
                 .map(|g| {
-                    let all: Vec<Inst> = g.inst.iter().map(|(iso, k, tint)| inst(iso, *k, Vec4::new(*tint, *tint, *tint, 0.0))).collect();
-                    let at = g.inst.iter().map(|(iso, k, _)| (iso.p, *k)).collect();
-                    GpuGrove { inst: self.gpu.buffer("grove", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), at, mesh: g.mesh, from: g.from, cast: g.cast, home: if g.on.is_some() { g.inst.clone() } else { vec![] } }
+                    let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+                    for l in &w.leaves[g.leaves.0..][..g.leaves.1] {
+                        // They grow a little, further off.
+                        lo = lo.min(l.foot().min(l.tip()) - l.l);
+                        hi = hi.max(l.foot().max(l.tip()) + l.l);
+                    }
+                    for v in g.wood.iter().flat_map(|m| &w.meshes[m[0]].verts) {
+                        lo = lo.min(v.p());
+                        hi = hi.max(v.p());
+                    }
+                    let room = vec![0u8; (g.inst.len().max(1)) * size_of::<Inst>()];
+                    let mut gg = GpuGrove {
+                        inst: [0, 1].map(|_| self.gpu.buffer("grove", BufferUsages::VERTEX, &room)),
+                        at: vec![],
+                        wood: g.wood,
+                        bare: g.bare,
+                        leaves: (g.leaves.0 as u32, g.leaves.1 as u32),
+                        reach: g.reach,
+                        lo,
+                        hi,
+                        now: vec![],
+                        home: if g.on.is_some() { g.inst.clone() } else { vec![] },
+                    };
+                    gg.stand(&self.gpu.queue, g.inst.clone());
+                    gg
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
@@ -1150,7 +1241,12 @@ impl Renderer {
         }
         let mut meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
         w.bright.iter().for_each(|&m| meshes[m].casts = false);
-        self.world = Some(GpuWorld { areas, meshes, glyphs: t.create_view(&Default::default()), bytes });
+        let most = w.areas.iter().flat_map(|a| &a.groves).map(|g| g.leaves.1).max().unwrap_or(1) as u32;
+        let quads: Vec<u32> = (0..most).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|c| i * 4 + c)).collect();
+        bytes += (w.leaves.len() * size_of::<spire_sim::geo::Leaf>() + quads.len() * 4) as u64;
+        let leaves = self.gpu.buffer("leaves", BufferUsages::STORAGE, if w.leaves.is_empty() { &[0; 32] } else { bytemuck::cast_slice(&w.leaves) });
+        let quads = self.gpu.buffer("quads", BufferUsages::INDEX, bytemuck::cast_slice(&quads));
+        self.world = Some(GpuWorld { areas, meshes, leaves, quads, glyphs: t.create_view(&Default::default()), bytes });
         self.bind = None;
     }
 
@@ -1184,6 +1280,7 @@ impl Renderer {
                     BindGroupEntry { binding: 14, resource: r(&pr[2]) },
                     BindGroupEntry { binding: 15, resource: r(&t.last_all) },
                     BindGroupEntry { binding: 16, resource: r(&t.last_deep) },
+                    BindGroupEntry { binding: 17, resource: w.leaves.as_entire_binding() },
                 ],
             })
         };
@@ -1304,10 +1401,8 @@ impl Renderer {
         for (area, i, at) in &f.borne {
             let g = &mut self.world.as_mut().unwrap().areas[*area].groves[*i];
             let all: Vec<(Iso, f32, f32)> = at.map_or(vec![], |at| g.home.iter().map(|(h, k, tone)| (h.then(&at), *k, *tone)).collect());
-            if all.iter().map(|a| (a.0.p, a.1)).ne(g.at.iter().copied()) || g.home.iter().any(|h| h.0.p == Vec3::ZERO) {
-                let new: Vec<Inst> = all.iter().map(|(iso, k, tone)| inst(iso, *k, Vec4::new(*tone, *tone, *tone, 0.0))).collect();
-                self.gpu.fill(&g.inst, bytemuck::cast_slice(&new));
-                g.at = all.iter().map(|a| (a.0.p, a.1)).collect();
+            if all.len() != g.now.len() || all.iter().zip(&g.now).any(|(a, b)| a.0.p != b.0.p || a.0.q != b.0.q) {
+                g.stand(&self.gpu.queue, all);
             }
         }
         let gw = self.world.as_ref().unwrap();
@@ -1660,7 +1755,7 @@ impl Renderer {
             u.mist = e.mist.extend(e.mist_density);
             u.air = Vec4::new(e.mist_height, e.air, e.air_pow, e.motes);
             u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, e.night);
-            u.deep = Vec4::new(e.under.unwrap_or(0.0), e.under.is_some() as u32 as f32, 0.0, 0.0);
+            u.deep = Vec4::new(e.under.unwrap_or(0.0), e.under.is_some() as u32 as f32, self.quality.leaves(), 0.0);
             for (i, (p, age, hard)) in f.rings.iter().take(4).enumerate() {
                 u.rings[i] = Vec4::new(p.x, p.z, *age, *hard);
             }
@@ -1877,8 +1972,11 @@ impl Renderer {
                 }
                 let mut u = slots[views.iter().position(|v| v.shadow == si as i32 * 4).unwrap()];
                 u.vp = *vp;
+                // The wider the slice, the less there is to be seen of any one leaf.
+                let share = SHADING[k];
+                (u.deep.z, u.deep.w) = (share, 1.0);
                 let view = layer(&self.sun_map, si * 4 + k);
-                let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part };
+                let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part, share };
                 // Only the two near ones follow what the wind does.
                 let sways = k < 2 && f.env(*area).wind > 0.0;
                 match (stale[si][k], &self.still_map) {
@@ -1899,13 +1997,15 @@ impl Renderer {
                 let p = cube_face(l.pos, d, up, 0.03, l.radius);
                 let mut u = slots[views.iter().position(|v| v.area == l.area).unwrap()];
                 u.vp = p;
+                let share = SHADING[1];
+                (u.deep.z, u.deep.w) = (share, 1.0);
                 let view = self.point_map.create_view(&TextureViewDescriptor {
                     dimension: Some(TextureViewDimension::D2),
                     base_array_layer: (ci * 6 + fi) as u32,
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push(ShadowJob { slot: slots.len(), view, area: l.area, planes: side_planes(&p), ball: l.pos.extend(l.radius), sun: false, part: Part::Whole });
+                shadow_jobs.push(ShadowJob { slot: slots.len(), view, area: l.area, planes: side_planes(&p), ball: l.pos.extend(l.radius), sun: false, part: Part::Whole, share });
                 slots.push(u);
             }
         }
@@ -1918,7 +2018,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for ShadowJob { slot, view, area, planes, ball, sun, part } in &shadow_jobs {
+        for ShadowJob { slot, view, area, planes, ball, sun, part, share } in &shadow_jobs {
             let mut load = LoadOp::Clear(1.0);
             if let (Part::Moving { from, to, .. }, Some(still)) = (part, &self.still_map) {
                 let at = |texture, z| TexelCopyTextureInfo { texture, mip_level: 0, origin: Origin3d { x: 0, y: 0, z }, aspect: TextureAspect::All };
@@ -1976,20 +2076,32 @@ impl Renderer {
                 p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..*n, 0, 0..1);
             }
-            for g in ga.groves.iter().filter(|_| !matches!(part, Part::Moving { .. })) {
-                let Some(c) = g.cast else { continue };
-                let gm = &gw.meshes[c];
-                p.set_vertex_buffer(0, gm.vb.slice(..));
-                p.set_vertex_buffer(1, g.inst.slice(..));
-                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
-                for (i, (at, k)) in g.at.iter().enumerate() {
-                    let r = gm.radius * k;
-                    if at.distance(ball.truncate()) < ball.w + r && sees(planes, at - r, at + r) {
+            if !matches!(part, Part::Moving { .. }) && !ga.groves.is_empty() {
+                let near = |lo: Vec3, hi: Vec3| ball.truncate().clamp(lo, hi).distance(ball.truncate()) < ball.w && sees(planes, lo, hi);
+                for g in &ga.groves {
+                    let Some([_, m]) = g.wood else { continue };
+                    let gm = &gw.meshes[m];
+                    p.set_vertex_buffer(0, gm.vb.slice(..));
+                    p.set_vertex_buffer(1, g.inst[0].slice(..));
+                    p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                    for (i, _) in g.at.iter().enumerate().filter(|(_, (_, lo, hi))| near(*lo, *hi)) {
                         p.draw_indexed(0..gm.count, 0, i as u32..i as u32 + 1);
                         st.shadow_draws += 1;
                         st.shadow_tris += gm.count as u64 / 3;
                     }
                 }
+                p.set_pipeline(&self.leaf_shadow_pipe);
+                p.set_index_buffer(gw.quads.slice(..), IndexFormat::Uint32);
+                for g in &ga.groves {
+                    p.set_vertex_buffer(1, g.inst[1].slice(..));
+                    let n = (g.leaves.1 as f32 * (share * 1.25).min(1.0)).ceil() as u32;
+                    for (i, _) in g.at.iter().enumerate().filter(|(_, (_, lo, hi))| near(*lo, *hi)) {
+                        p.draw_indexed(0..n * 6, g.leaves.0 as i32 * 4, i as u32..i as u32 + 1);
+                        st.shadow_draws += 1;
+                        st.shadow_tris += n as u64 * 2;
+                    }
+                }
+                p.set_pipeline(&self.shadow_pipe);
             }
             p.set_vertex_buffer(1, self.inst_buf.slice(..));
             for (i, Thing { area: ar, iso, mesh, burn, cast }) in movers.iter().enumerate() {
@@ -2270,72 +2382,79 @@ impl Draw<'_> {
                 st.tris += (gm.count / 3 * n) as u64;
             }
         };
-        let leaves = |p: &mut RenderPass<'_>, st: &mut Stats, dense: bool, whole: &RenderPipeline, parted: &RenderPipeline| {
+        let leaves = |p: &mut RenderPass<'_>, st: &mut Stats, dense: bool, green: bool, whole: &RenderPipeline, parted: &RenderPipeline| {
             let mut cut = beyond;
             p.set_pipeline(if beyond { parted } else { whole });
-            for s in ga.scatter.iter().filter(|s| s.dense == dense) {
-                let mut cells: Vec<_> = s.cells.iter().map(|c| (v.cam.p.clamp(c.2, c.3).distance(v.cam.p), c)).filter(|(d, c)| *d < s.range && sees(&v.planes, c.2, c.3)).collect();
+            for s in ga.scatter.iter().filter(|s| s.dense == dense && (dense || s.green == green)) {
+                let range = s.copies.last().unwrap().3;
+                let mut cells: Vec<_> = s.cells.iter().map(|c| (v.cam.p.clamp(c.2, c.3).distance(v.cam.p), c)).filter(|(d, c)| *d < range && sees(&v.planes, c.2, c.3)).collect();
                 cells.sort_by(|a, b| a.0.total_cmp(&b.0));
-                p.set_vertex_buffer(1, s.inst.slice(..));
-                for near in [true, false] {
-                    let (mesh, from) = match (near, s.far) {
-                        (true, _) => (s.mesh, 0.0),
-                        (false, Some(f)) => f,
-                        (false, None) => continue,
-                    };
-                    let to = if near { s.far.map_or(s.range, |f| f.1) } else { s.range };
-                    let gm = &self.gw.meshes[mesh];
+                for (mesh, inst, from, to) in &s.copies {
+                    let gm = &self.gw.meshes[*mesh];
                     p.set_vertex_buffer(0, gm.vb.slice(..));
+                    p.set_vertex_buffer(1, inst.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
                     for (d, (first, n, lo, hi)) in &cells {
-                        if *d >= from && *d < to {
-                            if beyond && cut == past(*lo, *hi) {
-                                cut = !cut;
-                                p.set_pipeline(if cut { parted } else { whole });
-                            }
-                            let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
-                            p.draw_indexed(0..gm.count, 0, *first..*first + n);
-                            st.draws += 1;
-                            st.tris += (gm.count / 3 * n) as u64;
+                        // The furthest of them may be far enough though the nearest is not.
+                        if (*lo - v.cam.p).abs().max((*hi - v.cam.p).abs()).length() < *from || d >= to {
+                            continue;
                         }
+                        if beyond && cut == past(*lo, *hi) {
+                            cut = !cut;
+                            p.set_pipeline(if cut { parted } else { whole });
+                        }
+                        let n = ((*n as f32 * self.r.quality.grass).ceil() as u32).max(1);
+                        p.draw_indexed(0..gm.count, 0, *first..*first + n);
+                        st.draws += 1;
+                        st.tris += (gm.count / 3 * n) as u64;
                     }
                 }
             }
             p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
         };
-        let groves = |p: &mut RenderPass<'_>, st: &mut Stats, whole: &RenderPipeline, parted: &RenderPipeline| {
+        // Wood is like anything else that is solid; leaves are not.
+        let groves = |p: &mut RenderPass<'_>, st: &mut Stats, wood: bool, whole: &RenderPipeline, parted: &RenderPipeline| {
             let mut cut = beyond;
             p.set_pipeline(if beyond { parted } else { whole });
-            for g in &ga.groves {
-                let r = self.gw.meshes[g.mesh[0]].radius;
+            if !wood {
+                p.set_index_buffer(self.gw.quads.slice(..), IndexFormat::Uint32);
+            }
+            for g in ga.groves.iter().filter(|g| !wood || g.wood.is_some()) {
                 let mut seen: Vec<(f32, u32, bool)> = vec![];
-                for (i, (at, k)) in g.at.iter().enumerate() {
-                    let (lo, hi) = (at - r * k, at + r * k);
-                    if sees(&v.planes, lo, hi) && (!beyond || past(lo, hi) || v.clip.truncate().dot(Vec3::select(v.clip.truncate().cmpge(Vec3::ZERO), hi, lo)) + v.clip.w > 0.0) {
-                        seen.push((at.distance(v.cam.p) / k, i as u32, beyond && !past(lo, hi)));
+                for (i, (k, lo, hi)) in g.at.iter().enumerate() {
+                    // None of it on this side of the doorway, all of it on the far side, or both.
+                    if sees(&v.planes, *lo, *hi) && (!beyond || v.clip.truncate().dot(Vec3::select(v.clip.truncate().cmpge(Vec3::ZERO), *hi, *lo)) + v.clip.w > 0.0) {
+                        seen.push((v.cam.p.clamp(*lo, *hi).distance(v.cam.p) / k, i as u32, beyond && !past(*lo, *hi)));
                     }
                 }
                 if seen.is_empty() {
                     continue;
                 }
                 seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-                p.set_vertex_buffer(1, g.inst.slice(..));
+                p.set_vertex_buffer(1, g.inst[!wood as usize].slice(..));
                 let mut laid = usize::MAX;
                 for (d, i, parts) in seen {
-                    let m = g.mesh[(d > g.from[0]) as usize + (d > g.from[1]) as usize];
-                    let gm = &self.gw.meshes[m];
-                    if m != laid {
-                        laid = m;
-                        p.set_vertex_buffer(0, gm.vb.slice(..));
-                        p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
-                    }
                     if cut != parts {
                         cut = parts;
                         p.set_pipeline(if cut { parted } else { whole });
                     }
-                    p.draw_indexed(0..gm.count, 0, i..i + 1);
+                    let n = if let (true, Some(w)) = (wood, g.wood) {
+                        let m = w[(d > g.bare) as usize];
+                        let gm = &self.gw.meshes[m];
+                        if m != laid {
+                            laid = m;
+                            p.set_vertex_buffer(0, gm.vb.slice(..));
+                            p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                        }
+                        p.draw_indexed(0..gm.count, 0, i..i + 1);
+                        gm.count
+                    } else {
+                        let n = g.left(d, self.r.quality.leaves()) * 6;
+                        p.draw_indexed(0..n, g.leaves.0 as i32 * 4, i..i + 1);
+                        n
+                    };
                     st.draws += 1;
-                    st.tris += gm.count as u64 / 3;
+                    st.tris += n as u64 / 3;
                 }
             }
             p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
@@ -2344,6 +2463,8 @@ impl Draw<'_> {
         // the shapes go down first and then only what shows is lit.
         for lit in [false, true] {
             let mut cut = beyond && !lit;
+            p.set_pipeline(if lit { &pipes.opaque } else if cut { &pipes.shape_clip } else { &pipes.shape });
+            groves(p, st, true, if lit { &pipes.opaque } else { &pipes.shape }, if lit { &pipes.opaque } else { &pipes.shape_clip });
             p.set_pipeline(if lit { &pipes.opaque } else if cut { &pipes.shape_clip } else { &pipes.shape });
             things(p, st, false, if lit { |m| 0..m.dry } else { |m| 0..m.count });
             fish(p, st);
@@ -2368,16 +2489,17 @@ impl Draw<'_> {
             if lit {
                 p.set_pipeline(&pipes.water);
                 things(p, st, false, |m| m.dry..m.count);
-                leaves(p, st, true, &pipes.fern_lit, &pipes.fern_lit);
-                groves(p, st, &pipes.fern_lit, &pipes.fern_lit);
+                leaves(p, st, true, true, &pipes.fern_lit, &pipes.fern_lit);
+                groves(p, st, false, &pipes.bough_lit, &pipes.bough_lit);
             } else {
-                leaves(p, st, true, &pipes.fern, &pipes.fern_clip);
-                groves(p, st, &pipes.sprig, &pipes.sprig_clip);
+                leaves(p, st, true, true, &pipes.fern, &pipes.fern_clip);
+                groves(p, st, false, &pipes.bough, &pipes.bough_clip);
             }
         }
         p.set_pipeline(&pipes.burning);
         things(p, st, true, |m| 0..m.count);
-        leaves(p, st, false, &pipes.leaf, &pipes.leaf_clip);
+        leaves(p, st, false, false, &pipes.leaf, &pipes.leaf_clip);
+        leaves(p, st, false, true, &pipes.blade, &pipes.blade_clip);
         p.set_pipeline(&pipes.sky);
         p.draw(0..3, 0..1);
         st.draws += 1;

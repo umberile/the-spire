@@ -58,7 +58,7 @@ jobs:
   tests:
     name: Tests (${{ matrix.what }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     # Three machines side by side: drawing pictures without a graphics card is most of the time.
     strategy:
       fail-fast: false

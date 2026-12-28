@@ -17,7 +17,7 @@ use crate::places::greenwood::houses::{casement, BEAM, DOOR};
 use crate::places::lodging::fittings::{self, plate_at};
 use crate::places::props::{self, BRASS};
 use crate::places::vestibule::part;
-use crate::rng::Rng;
+use crate::rng::{mix, Rng};
 use crate::world::World;
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -30,7 +30,7 @@ const WALLS: Tint = [0.86, 0.79, 0.66];
 /// Indoors, by the light of whatever hour it is outside.
 fn indoors(h: f32) -> Env {
     let e = sky(h);
-    Env { shadow_range: 20.0, shaft_range: 9.0, wind: 0.0, motes: 0.9, echo: 0.10, exposure: e.exposure * 1.25, ..e }
+    Env { shadow_range: 20.0, shaft_range: 9.0, wind: 0.0, motes: 0.9, echo: 0.10, exposure: mix(e.exposure * 0.80, 3.3, e.night), ..e }
 }
 
 /// The leaf of either door, hinge at the origin, reaching along +x, its
@@ -118,20 +118,20 @@ fn street_window(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static s
     g.quad(v3(-wide * 0.5, sill, -0.0740), v3(wide * 0.5, sill, -0.0740), v3(wide * 0.5, top, -0.0740), v3(-wide * 0.5, top, -0.0740));
     let me = part(w, if id == "lampman window" { "lampman-day" } else { "end-day" }, area, at, g.mesh, Motion::Here, Drive::While("", "green:dusk"), 1.0, Noise::None);
     w.parts[me].solid = false;
-    b.a.beacons.push(Beacon { flag: "house:day", pos: v3(x, (sill + top) * 0.5, 0.75), size: 0.0, color: v3(1.0, 0.82, 0.58) * 0.95, reach: 7.5 });
+    b.a.beacons.push(Beacon { flag: "house:day", pos: v3(x, (sill + top) * 0.5, 1.15), size: 0.0, color: v3(1.0, 0.84, 0.62) * 0.62, reach: 8.5 });
 }
 
 /// A hearth in the back wall at z = 0, facing -z, with a small fire in it, and
 /// its chimney up to a ceiling `high` off the floor.
 fn hearth(g: &mut Geo, high: f32) {
-    g.mat(Mat::Rubble, [0.80, 0.52, 0.40]);
+    g.mat(Mat::Brick, [0.92, 0.84, 0.76]);
     for s in [-1.0f32, 1.0] {
         g.boxy(v3(s * 0.70 - 0.20, 0.0, -0.52), v3(s * 0.70 + 0.20, 1.32, 0.02));
     }
     g.boxy(v3(-0.52, 0.0, -0.10), v3(0.52, 1.32, 0.02));
     g.mat(Mat::Slate, [0.05, 0.045, 0.04]);
     g.quad(v3(0.50, 0.02, -0.105), v3(-0.50, 0.02, -0.105), v3(-0.50, 1.10, -0.105), v3(0.50, 1.10, -0.105));
-    g.mat(Mat::Rubble, [0.80, 0.52, 0.40]);
+    g.mat(Mat::Brick, [0.92, 0.84, 0.76]);
     g.boxy(v3(-0.52, 1.08, -0.52), v3(0.52, 1.34, 0.02));
     g.mat(fittings::SMOOTH, shade(WALLS, 0.94));
     g.boxy(v3(-0.80, 1.45, -0.44), v3(0.80, high + 0.02, 0.02));
@@ -232,7 +232,7 @@ pub fn lampman(w: &mut World) -> usize {
     b.a.day = Some(("green", indoors));
     b.a.env = indoors(16.0);
     room(&mut b, LO, HI, &[], &[1.55, 4.75], false);
-    b.a.zones.push(Zone { name: "lampman indoors", center: (LO + HI) * 0.5, half: (HI - LO) * 0.5 + 0.1, yaw: 0.0, sky: 0.36, echo: 0.12, fill: v3(0.030, 0.022, 0.013), soft: 0.4, hush: 0.4 });
+    b.a.zones.push(Zone { name: "lampman indoors", center: (LO + HI) * 0.5, half: (HI - LO) * 0.5 + 0.1, yaw: 0.0, sky: 0.25, echo: 0.12, fill: v3(0.030, 0.022, 0.013), soft: 0.4, hush: 0.4 });
     b.portal("green", Iso::new(Vec3::ZERO, Quat::IDENTITY), FRONT);
     b.opening("in from the green", &[v3(0.0, 0.01, 0.1), v3(0.0, 0.01, 1.6), v3(3.4, 0.01, 1.6)]);
     street_window(w, &mut b, area, "lampman window", 2.95, 2.4, 0.95, 2.10);
@@ -502,7 +502,7 @@ pub fn end_house(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         g.boxy(v3(LO2.x - 0.5, HI2.y + 0.17, -0.5), v3(HI2.x + 0.5, HI2.y + 0.40, HI2.z + 0.55));
     });
     b.solid("hillside", Support::Shell, |g| land(g, 100.0, &hill, None));
-    b.a.zones.push(Zone { name: "end house indoors", center: (LO2 + HI2) * 0.5, half: (HI2 - LO2) * 0.5 + 0.09, yaw: 0.0, sky: 0.30, echo: 0.08, fill: v3(0.026, 0.018, 0.011), soft: 0.3, hush: 0.6 });
+    b.a.zones.push(Zone { name: "end house indoors", center: (LO2 + HI2) * 0.5, half: (HI2 - LO2) * 0.5 + 0.09, yaw: 0.0, sky: 0.21, echo: 0.08, fill: v3(0.026, 0.018, 0.011), soft: 0.3, hush: 0.6 });
     b.portal("green", Iso::new(Vec3::ZERO, Quat::IDENTITY), FRONT);
     b.opening("in from the green", &[v3(0.0, 0.01, 0.1), v3(0.0, 0.01, 1.8), v3(-3.1, 0.01, 2.6)]);
     street_window(w, &mut b, area, "end window", -4.35, 1.15, 0.92, 2.02);

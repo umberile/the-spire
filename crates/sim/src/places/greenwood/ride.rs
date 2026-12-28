@@ -484,13 +484,13 @@ fn ground(g: &mut Geo) {
         v
     };
     let (xs, zs) = (lines(-120.0, -18.0, 14.0, 120.0), lines(-120.0, -38.0, 25.0, 34.0));
-    g.mat(Mat::Grass, [1.0; 3]);
+    g.mat(Mat::Lawn, [1.0; 3]);
     let mut corner = |x: f32, z: f32| {
         let e = 0.3;
         let n = v3(lie_of(x - e, z) - lie_of(x + e, z), 2.0 * e, lie_of(x, z - e) - lie_of(x, z + e)).normalize();
         let up = lie_of(x, z) - WATER;
         // Wet sand, dry sand, and then grass.
-        let green = Vec3::from(shade(TURF, 0.74 + 0.16 * noise2(v2(x, z) * 0.2, 31)));
+        let green = Vec3::from(shade(TURF, 0.92 + 0.20 * noise2(v2(x, z) * 0.2, 31)));
         let sand = v3(0.52, 0.44, 0.29);
         let dry = smooth(0.10, 0.34, up + 0.10 * noise2(v2(x, z) * 0.9, 30));
         let c = (sand * mix(0.42, 1.0, smooth(0.0, 0.10, up))).lerp(green, dry);
@@ -510,25 +510,28 @@ fn ground(g: &mut Geo) {
 /// The path up the middle of it, in two ruts, going off into the grass.
 fn worn(g: &mut Geo) {
     let (z0, z1) = (STAGE.0 + 0.5, WALL + 2.35);
-    let (n, m) = (190usize, 12usize);
-    g.mat(Mat::Grass, [1.0; 3]);
+    let (n, m) = (210usize, 24usize);
+    g.mat(Mat::Lawn, [1.0; 3]);
     let at = |i: usize, j: usize| {
         let z = mix(z0, z1, i as f32 / n as f32);
         let s = j as f32 / m as f32 * 2.0 - 1.0;
-        let half = 1.12 + 0.26 * noise2(v2(z * 0.6, s.signum() * 3.0), 8) + 0.13 * noise2(v2(z * 2.3, s.signum() * 5.0), 9);
+        let half = 1.62;
         let x = way_at(z) + s * half;
         // Under the grass at the edges, and lower where the wheels go.
-        let rut = (1.0 - ((s.abs() - 0.50) / 0.20).powi(2)).max(0.0);
-        (v3(x, lie_of(x, z) + 0.030 - 0.075 * s.abs().powi(8) - 0.016 * rut, z), s, rut)
+        let rut = (1.0 - ((s.abs() - 0.36) / 0.15).powi(2)).max(0.0);
+        // How far in from the edge of what is worn, which wanders.
+        let bare = 0.70 + 0.11 * noise2(v2(z * 0.6, s.signum() * 3.0), 8) + 0.07 * noise2(v2(z * 2.3, s.signum() * 5.0), 9);
+        let worn = smooth(bare + 0.10, bare - 0.10, s.abs());
+        (v3(x, lie_of(x, z) + 0.030 - 0.075 * s.abs().powi(8) - 0.020 * rut, z), worn, s, rut)
     };
     let mut row: Vec<Vec<u32>> = vec![];
     for i in 0..=n {
         row.push((0..=m).map(|j| {
-            let (p, s, rut) = at(i, j);
+            let (p, worn, s, rut) = at(i, j);
             let dust = v3(0.50, 0.40, 0.265) * (0.90 + 0.22 * noise2(v2(p.x, p.z) * 0.8, 33));
             // A strip of grass has kept hold up the middle.
-            let mid = smooth(0.24, 0.05, s.abs()) * smooth(-0.35, 0.25, noise2(v2(p.x * 0.5, p.z) * 0.45, 34));
-            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.78)), (mid * 0.80).max(smooth(0.70, 1.0, s.abs())));
+            let mid = smooth(0.17, 0.04, s.abs()) * smooth(-0.35, 0.25, noise2(v2(p.x * 0.5, p.z) * 0.45, 34));
+            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.95)), (mid * 0.80).max(1.0 - worn));
             g.tint = c.into();
             g.vert(p, Vec3::Y, v2(p.x, p.z))
         }).collect());
@@ -622,17 +625,20 @@ fn landing(b: &mut AreaBuilder, gate: &Iso) {
 /// Among the trees, alight, with winter round the foot of it and nowhere else.
 fn lamp_post(b: &mut AreaBuilder, w: &mut World, area: usize) {
     let foot = v3(LAMP.x, lie_of(LAMP.x, LAMP.y), LAMP.y);
-    // How deep it lies: nothing at a ragged edge.
+    // How deep it lies. It thins to nothing between the blades and goes on
+    // down, so that where it stops is up to the ground.
     let deep = |x: f32, z: f32| {
-        let d = v2(x, z).distance(LAMP);
-        let rim = SNOW + 0.75 * noise2(v2(x, z) * 0.55, 40) + 0.25 * noise2(v2(x, z) * 1.9, 41);
-        0.15 * smooth(rim, rim - 1.1, d) + 0.03 * noise2(v2(x, z) * 1.3, 42) * smooth(rim, rim - 1.0, d)
+        let p = v2(x, z);
+        let rim = SNOW + 0.75 * noise2(p * 0.55, 40) + 0.30 * noise2(p * 1.9, 41);
+        let t = (rim - p.distance(LAMP)) / 1.5;
+        let bed = 0.17 * smooth(0.0, 1.0, t) + 0.05 * t.clamp(-1.0, 0.2);
+        bed + smooth(1.0, 0.0, t.abs()) * (0.022 * noise2(p * 4.6, 42) + 0.012 * noise2(p * 11.0, 43)) + 0.02 * noise2(p * 1.3, 44) * smooth(0.2, 1.0, t)
     };
-    let top = |x: f32, z: f32| { let d = deep(x, z); lie_of(x, z) + if d > 0.004 { d } else { -0.06 } };
+    let top = |x: f32, z: f32| lie_of(x, z) + deep(x, z).max(-0.06);
     b.solid("a little snow", Support::Shell, |g| {
         g.mat(Mat::Wax, [0.86, 0.90, 0.97]);
-        let n = 46;
-        let at = |i: usize| (i as f32 / n as f32 * 2.0 - 1.0) * (SNOW + 0.9);
+        let n = 72;
+        let at = |i: usize| (i as f32 / n as f32 * 2.0 - 1.0) * (SNOW + 1.5);
         g.sheet(n, n, |i, j| {
             let (x, z) = (LAMP.x + at(j), LAMP.y - at(i));
             let e = 0.10;

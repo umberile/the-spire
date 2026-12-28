@@ -1,7 +1,7 @@
 //! Several places at once, joined by doorways, and questions asked across them.
 
 use crate::bvh::{Bvh, Tri};
-use crate::geo::{Mat, Mesh};
+use crate::geo::{Foliage, Leaf, Mat, Mesh};
 use crate::level::*;
 use glam::{Quat, Vec3};
 
@@ -10,6 +10,8 @@ pub struct World {
     pub name: &'static str,
     pub areas: Vec<Area>,
     pub meshes: Vec<Mesh>,
+    /// Every leaf of every tree and hedge. See `Grove`.
+    pub leaves: Vec<Leaf>,
     pub bodies: Vec<BodyDef>,
     pub wicks: Vec<WickDef>,
     pub nodes: Vec<Node>,
@@ -133,15 +135,28 @@ impl World {
         open < 13
     }
 
+    /// Keep these leaves for a grove, in no order at all: see `Grove::leaves`.
+    pub fn grow(&mut self, f: Foliage, seed: u64) -> (usize, usize) {
+        let (first, n) = (self.leaves.len(), f.all.len());
+        let mut r = crate::rng::Rng::new(seed ^ 0x5eed_1eaf);
+        self.leaves.extend(f.all);
+        for i in (1..n).rev() {
+            self.leaves.swap(first + i, first + r.int(i + 1));
+        }
+        (first, n)
+    }
+
     /// Take in everything from another world. Its places keep their names.
     pub fn absorb(&mut self, mut o: World) {
         let (a0, m0, b0, n0, p0) = (self.areas.len(), self.meshes.len(), self.bodies.len(), self.nodes.len(), self.parts.len());
+        let l0 = self.leaves.len();
         for a in &mut o.areas {
             for p in a.portals.iter_mut().filter(|p| p.to_area != usize::MAX) {
                 p.to_area += a0;
             }
             for g in &mut a.groves {
-                g.mesh.iter_mut().chain(g.cast.iter_mut()).for_each(|m| *m += m0);
+                g.wood.iter_mut().flatten().for_each(|m| *m += m0);
+                g.leaves.0 += l0;
                 g.on = g.on.map(|p| p + p0);
             }
             for s in &mut a.scatter {
@@ -216,6 +231,7 @@ impl World {
         self.drones.append(&mut o.drones);
         self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
+        self.leaves.append(&mut o.leaves);
         self.bodies.append(&mut o.bodies);
         self.wicks.append(&mut o.wicks);
         self.nodes.append(&mut o.nodes);

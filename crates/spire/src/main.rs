@@ -42,6 +42,8 @@ const HELP: &str = "\
 spire                      play
 spire --graphics=dx12      play, using DirectX 12 (or =vulkan); works with the tools below too
 spire shots <world> <folder> <WxH> [q0|q1|q2] name:area:x,y,z:yaw:pitch[:fov[:roll]] ...
+spire film <world> <folder> <WxH> [q0|q1|q2] <pictures> view view ...
+                           a walk from view to view, a sixtieth of a second to a picture
 spire weigh <world>        list where the triangles go
 Worlds: lab, approach";
 
@@ -74,6 +76,7 @@ fn main() {
     oops::use_console();
     let r = match args[0].as_str() {
         "shots" => shot::run(&args[1..]),
+        "film" => shot::film(&args[1..]),
         "weigh" => weigh(&args[1..]),
         "help" | "--help" | "-h" => {
             println!("{HELP}");

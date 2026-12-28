@@ -39,20 +39,28 @@ pub enum Mat {
     Glass = 25,
     /// A painted night, for ceilings.
     Firmament = 26,
-    /// Sprigs, four to the sheet, cut out along their outlines. Only for what
-    /// stands in a grove: nothing else is drawn with holes. See `Geo::sprig`.
+    /// Sprigs, four to the sheet, cut out along their outlines. No mesh is made
+    /// of these: they are for what grows in a grove, see `Leaf`.
     Leaves = 27,
+    /// The same again, but whole boughs: lime, birch, oak and yew.
+    Boughs = 28,
+    /// Mown grass from straight above.
+    Lawn = 29,
+    /// Old garden brick.
+    Brick = 30,
+    /// The face of a clipped yew.
+    Hedge = 31,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 28,
+    Glow = 32,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 29,
+    Ground = 33,
 }
 
 impl Mat {
-    pub const COUNT: usize = 30;
+    pub const COUNT: usize = 34;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 28;
+    pub const LAYERS: usize = 32;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.
@@ -126,6 +134,79 @@ impl Mesh {
             hi = hi.max(v.p());
         }
         (lo, hi)
+    }
+}
+
+/// One sprig or bough: a flat square with its picture on it, stalk at the
+/// bottom, cut out along the outline. These are the only things in the game
+/// drawn with holes in them. The card makes its four corners out of this.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Leaf {
+    /// The foot of the stalk, and how long it is.
+    pub at: [f32; 3],
+    pub l: f32,
+    /// xyz: which way it grows. w: how far the wind moves it.
+    along: [i8; 4],
+    /// xyz: which way its broad side looks. w: how far its end droops.
+    face: [i8; 4],
+    /// xyz: which way what it is part of faces, which is how it is lit.
+    /// w: its picture, 0 to 3 a sprig and 4 to 7 a bough; less than 0 mirrored.
+    n: [i8; 4],
+    /// rgb: tint. a: how open to the sky's light.
+    pub tint: [u8; 4],
+}
+
+impl Leaf {
+    /// Pictures from here on are boughs and not sprigs.
+    pub const BOUGH: usize = 4;
+    fn dir(v: [i8; 4]) -> Vec3 {
+        Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32) / 127.0
+    }
+    pub fn foot(&self) -> Vec3 {
+        self.at.into()
+    }
+    pub fn tip(&self) -> Vec3 {
+        self.foot() + Leaf::dir(self.along) * self.l
+    }
+    pub fn lit(&self) -> Vec3 {
+        Leaf::dir(self.n)
+    }
+}
+
+/// Sprigs and boughs being hung on something.
+#[derive(Clone, Debug)]
+pub struct Foliage {
+    pub all: Vec<Leaf>,
+    pub tint: [f32; 3],
+    pub open: f32,
+    pub sway: f32,
+}
+
+impl Default for Foliage {
+    fn default() -> Foliage {
+        Foliage { all: vec![], tint: [1.0; 3], open: 1.0, sway: 0.0 }
+    }
+}
+
+impl Foliage {
+    /// One `l` long standing out from `at` along `along`, its broad side to
+    /// `face`, lit as if it were part of something facing `n`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hang(&mut self, at: Vec3, along: Vec3, face: Vec3, n: Vec3, l: f32, droop: f32, picture: usize) {
+        let q = |v: Vec3, w: f32| [v.x, v.y, v.z, w].map(|v| (v.clamp(-1.0, 1.0) * 127.0).round() as i8);
+        let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let mut n = q(n.normalize_or(Vec3::Y), 0.0);
+        // Every other one the other way round, so that there are twice as many.
+        n[3] = if self.all.len() % 2 == 0 { picture as i8 + 1 } else { -(picture as i8) - 1 };
+        self.all.push(Leaf {
+            at: at.into(),
+            l,
+            along: q(along.normalize_or(Vec3::Y), self.sway),
+            face: q(face.normalize_or(Vec3::Y), droop),
+            n,
+            tint: [b(self.tint[0]), b(self.tint[1]), b(self.tint[2]), b(self.open)],
+        });
     }
 }
 
@@ -280,24 +361,6 @@ impl Geo {
             mat: self.mat as u32,
         });
         i
-    }
-
-    /// A sprig `l` long standing out from `at` along `along`, its broad side
-    /// to `face`, lit as if it were part of something facing `n`. `sort`: two
-    /// of broad leaves, oak, box.
-    #[allow(clippy::too_many_arguments)]
-    pub fn sprig(&mut self, at: Vec3, along: Vec3, face: Vec3, n: Vec3, l: f32, droop: f32, sort: usize) {
-        let along = along.normalize_or(Vec3::Y);
-        let side = along.cross(face).normalize_or(along.any_orthonormal_vector());
-        let up = side.cross(along);
-        let (u, v) = ((sort % 2) as f32 * 0.5, (sort / 2) as f32 * 0.5);
-        let q = [(-0.5f32, 0.0f32), (0.5, 0.0), (0.5, 1.0), (-0.5, 1.0)].map(|(x, y)| {
-            // It droops, and its two sides lift.
-            let p = at + (side * x + along * y - up * droop * y * y) * l;
-            self.vert(p, n, v2(u + (x + 0.5) * 0.5, v + y * 0.5))
-        });
-        self.index3(q[0], q[1], q[2]);
-        self.index3(q[0], q[2], q[3]);
     }
 
     fn normal_matrix(&self) -> Mat3 {
@@ -727,10 +790,13 @@ impl Geo {
                 let (p, q, r, s) = (a[k], a[k2], b[k2], b[k]);
                 let w = p.distance(q);
                 if faces[i * m + k] != Vec3::ZERO {
-                    let i0 = self.vert(p, soft(i, k, -1, -1), v2(len, around));
-                    let i1 = self.vert(q, soft(i, k, -1, 1), v2(len, around + w));
-                    let i2 = self.vert(r, soft(i, k, 1, 1), v2(len + step, around + w));
-                    let i3 = self.vert(s, soft(i, k, 1, -1), v2(len + step, around));
+                    // Bark has its grain up its picture and not across.
+                    let bark = self.mat == Mat::Bark;
+                    let uv = |a: f32, b: f32| if bark { v2(b, a) } else { v2(a, b) };
+                    let i0 = self.vert(p, soft(i, k, -1, -1), uv(len, around));
+                    let i1 = self.vert(q, soft(i, k, -1, 1), uv(len, around + w));
+                    let i2 = self.vert(r, soft(i, k, 1, 1), uv(len + step, around + w));
+                    let i3 = self.vert(s, soft(i, k, 1, -1), uv(len + step, around));
                     self.index3(i0, i2, i1);
                     self.index3(i0, i3, i2);
                 }

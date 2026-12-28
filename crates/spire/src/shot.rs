@@ -151,6 +151,67 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `spire film <world> <folder> <WxH> [q0|q1|q2] <pictures> view view...`: a walk from
+/// each view to the next, that many pictures to a stretch and a sixtieth of a second apart,
+/// with everything kept from one picture to the next as it is in play. Shimmer, popping and
+/// shadows that jump are only to be seen like this.
+pub fn film(args: &[String]) -> Result<(), String> {
+    let [world, dir, size, rest @ ..] = args else {
+        return Err("usage: spire film <world> <folder> <WxH> [q0|q1|q2] <pictures> view view ...".into());
+    };
+    let (w, h) = size.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or("size must look like 1280x720")?;
+    let (q, rest) = match rest.first().map(|s| s.as_str()) {
+        Some("q0") => (0, &rest[1..]),
+        Some("q1") => (1, &rest[1..]),
+        Some("q2") => (2, &rest[1..]),
+        _ => (2, rest),
+    };
+    let n: usize = rest.first().and_then(|n| n.parse().ok()).ok_or("how many pictures to a stretch?")?;
+    let world = std::sync::Arc::new(spire_sim::places::by_name(world).ok_or_else(|| format!("no world called {world}"))?);
+    let mut r = renderer(Quality::level(q))?;
+    r.set_world(&world);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let views = rest[1..].iter().map(|v| parse(v, &world)).collect::<Result<Vec<_>, _>>()?;
+    let mut k = 0;
+    walk(&world, &mut r, (w, h), n, &views, |px| {
+        k += 1;
+        save_png(&Path::new(dir).join(format!("{:04}.png", k - 1)), w, h, &px)
+    })
+}
+
+/// The pictures of such a walk, one by one.
+fn walk(world: &std::sync::Arc<spire_sim::world::World>, r: &mut Renderer, (w, h): (u32, u32), n: usize, views: &[View], mut each: impl FnMut(Vec<u8>) -> Result<(), String>) -> Result<(), String> {
+    let mut sim = spire_sim::sim::Sim::new(world.clone());
+    for _ in 0..90 {
+        sim.tick(&Default::default());
+    }
+    let mut eyes = None;
+    for (a, b) in views.iter().zip(&views[1..]) {
+        for i in 0..n {
+            let t = i as f32 / n as f32;
+            sim.tick(&Default::default());
+            sim.shine();
+            let mix = |x: f32, y: f32| x + (y - x) * t;
+            let mut f = Frame::of(&sim, 1.0, mix(a.fov, b.fov).to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
+            let q = Quat::from_rotation_y(mix(a.yaw, b.yaw).to_radians()) * Quat::from_rotation_x(mix(a.pitch, b.pitch).to_radians());
+            f.seen_from(Camera { area: a.area, pose: Iso::new(a.pos.lerp(b.pos, t), q), fov: mix(a.fov, b.fov).to_radians() });
+            let first = eyes.is_none();
+            f.exposure = *eyes.get_or_insert_with(|| f.meter());
+            if first {
+                // What is kept from before, and what comes a little late, is all there.
+                for _ in 0..8 {
+                    r.snapshot(w, h, Some(&f));
+                }
+            }
+            let t = std::time::Instant::now();
+            each(r.snapshot(w, h, Some(&f)))?;
+            let s = r.stats;
+            println!("{}k triangles, {} shadow draws of {}k, {:.2} s", s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, t.elapsed().as_secs_f32());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +395,43 @@ mod tests {
 
     /// Two millimetres before a doorway and two after it the same picture is to be seen,
     /// whichever way one looks: no wall flashing up, and no light changing its mind.
+    /// Leaves and flowers are drawn plainer and fewer the further off they are.
+    /// Walking towards them, the picture may never jump from one to the next.
+    #[test]
+    fn leaves_do_not_pop_as_one_walks() {
+        listen();
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("greenwood").unwrap());
+        let mut r = match renderer(Quality::level(2)) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
+            Err(e) => panic!("{e} (set SPIRE_NO_GPU=1 to leave this check out)"),
+        };
+        r.set_world(&world);
+        let mut bad = vec![];
+        for (name, a, b) in [
+            ("the Green", "a:1:10,1.66,21:40:4", "b:1:9.4,1.66,20.3:40:4"),
+            ("the porter's garden", "a:0:0,1.66,9:0:0", "b:0:0,1.66,8:0:0"),
+            ("the ride", "a:9:-5.6,1.9,-9.5:-140:2", "b:9:-5.0,1.9,-8.7:-140:2"),
+        ] {
+            let views = [parse(a, &world).unwrap(), parse(b, &world).unwrap()];
+            let mut all: Vec<Vec<u8>> = vec![];
+            walk(&world, &mut r, (320, 180), 14, &views, |px| { all.push(px); Ok(()) }).unwrap();
+            // Of a hundred dots, how many are quite another colour in the next picture.
+            let step: Vec<f32> = all.windows(2).map(|w| {
+                let n = w[0].chunks_exact(4).zip(w[1].chunks_exact(4)).filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > 40)).count();
+                n as f32 * 100.0 / (320.0 * 180.0)
+            }).collect();
+            let mut by = step.clone();
+            by.sort_by(f32::total_cmp);
+            let usual = by[by.len() / 2];
+            println!("{name}: {usual:.2} in a hundred change at every step, {:.2} at most", by[by.len() - 1]);
+            assert!(usual > 0.05, "{name}: nothing moved");
+            bad.extend(step.iter().enumerate().filter(|(_, s)| **s > usual * 1.5 + 0.5).map(|(i, s)| format!("{name}: {s:.2} at step {i}, where {usual:.2} is usual")));
+        }
+        assert!(bad.is_empty(), "something pops:\n  {}", bad.join("\n  "));
+    }
+
     #[test]
     fn nothing_flashes_up_in_a_doorway() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());

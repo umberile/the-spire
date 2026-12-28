@@ -7,7 +7,11 @@ struct VIn {
     @location(5) m0: vec4f,
     @location(6) m1: vec4f,
     @location(7) m2: vec4f,
-    @location(8) extra: vec4f, // tint, reach at which it shrinks away (0: never)
+    // Its tint, and 0; or for what is on fire, from where, and less than 0; or
+    // for what is sown by the thousand, how light it is, how near and how far
+    // off this copy of it is the one to be seen, and the reach at which it
+    // shrinks away.
+    @location(8) extra: vec4f,
 }
 struct VOut {
     @builtin(position) @invariant clip: vec4f,
@@ -23,8 +27,11 @@ fn place(v: VIn) -> vec3f {
     var p = vec4f(v.pos, 1.0);
     let o = vec3f(v.m0.w, v.m1.w, v.m2.w);
     if (v.extra.w > 0.0) {
-        let k = 1.0 - smoothstep(v.extra.w * 0.65, v.extra.w, distance(o, V.cam.xyz));
-        p = vec4f(v.pos * k, 1.0);
+        let far = distance(o, V.cam.xyz);
+        let k = 1.0 - smoothstep(v.extra.w * 0.65, v.extra.w, far);
+        // Each has its own distance at which it is changed for a plainer one,
+        // so that they never change by the bedful.
+        p = vec4f(v.pos * k * f32(far >= v.extra.y && far < v.extra.z), 1.0);
     }
     if ((v.mat & 0x1000u) != 0u) {
         // Something that swims, nose along x: it bends more towards the tail.
@@ -50,7 +57,8 @@ fn place(v: VIn) -> vec3f {
     o.normal = vec3f(dot(v.m0.xyz, n), dot(v.m1.xyz, n), dot(v.m2.xyz, n));
     o.uv = v.uv;
     o.burn = vec4f(v.extra.xyz, max(-v.extra.w, 0.0));
-    o.color = vec4f(v.color.rgb * select(v.extra.rgb, vec3f(1.0), v.extra.w < 0.0), v.color.a);
+    let tone = select(select(v.extra.rgb, v.extra.xxx, v.extra.w > 0.0), vec3f(1.0), v.extra.w < 0.0);
+    o.color = vec4f(v.color.rgb * tone, v.color.a);
     o.mat = v.mat;
     return o;
 }
@@ -80,51 +88,6 @@ fn this_side(p: vec3f) -> bool {
     if (this_side(i.pos)) { discard; }
 }
 
-// Leaves are cut out along their outlines, as softly as the picture's own dots
-// allow: each dot is kept in as many parts as the leaf covers of it.
-struct Sprig {
-    @builtin(position) @invariant clip: vec4f,
-    @location(0) @interpolate(perspective, centroid) pos: vec3f,
-    @location(1) @interpolate(perspective) uv: vec2f,
-    @location(2) @interpolate(flat) mat: u32,
-}
-@vertex fn vs_sprig(v: VIn) -> Sprig {
-    var o: Sprig;
-    o.pos = place(v);
-    o.clip = V.vp * vec4f(o.pos - V.cam.xyz, 1.0);
-    o.uv = v.uv;
-    o.mat = v.mat;
-    return o;
-}
-fn covered(i: Sprig) -> u32 {
-    let dx = dpdx(i.uv); let dy = dpdy(i.uv);
-    if ((i.mat & 0xffu) != LEAVES) { return 0xfu; }
-    let a = textureSampleGrad(tex_albedo, samp, i.uv, LEAVES, dx, dy).a;
-    // Shrunk copies of the outline run together: far off, what counts is how
-    // much of the square was leaf.
-    let small = log2(max(length(dx), length(dy)) * 1024.0 + 1e-6);
-    let edge = 0.5 - 0.045 * clamp(small - 2.0, 0.0, 5.0);
-    let soft = clamp(max(length(dx), length(dy)) * 1024.0 * 0.08, 0.05, 0.5);
-    let n = u32(clamp((a - edge) / soft + 0.5, 0.0, 1.0) * 4.0 + 0.5);
-    let odd = (u32(i.clip.x) + u32(i.clip.y)) & 1u;
-    if (n == 0u) { return 0u; }
-    if (n == 1u) { return select(8u, 4u, odd == 1u); }
-    if (n == 2u) { return select(9u, 5u, odd == 1u); }
-    if (n == 3u) { return select(11u, 7u, odd == 1u); }
-    return 0xfu;
-}
-struct Kept { @builtin(sample_mask) mask: u32 }
-@fragment fn fs_sprig(i: Sprig) -> Kept {
-    let c = covered(i);
-    if (c == 0u) { discard; }
-    return Kept(c);
-}
-@fragment fn fs_sprig_clip(i: Sprig) -> Kept {
-    let c = covered(i);
-    if (this_side(i.pos) || c == 0u) { discard; }
-    return Kept(c);
-}
-
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
     return V.vp * vec4f(place(v), 1.0);
 }
@@ -137,23 +100,39 @@ struct Kept { @builtin(sample_mask) mask: u32 }
 
 
 
-struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32 }
+/// What a surface is made of. The second half follows from the first and is
+/// worked out once by `ready`, as `brdf` is asked again for every lamp.
+struct Surf {
+    base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, flat_n: vec3f,
+    a: f32, k: f32, nv: f32, f0: vec3f, edge: vec3f, diff: vec3f, keep: f32, lose: f32,
+}
+
+fn ready(s: ptr<function, Surf>) {
+    let nv = dot((*s).n, (*s).v);
+    (*s).nv = max(nv, 1e-3);
+    (*s).a = max((*s).rough * (*s).rough, 0.02);
+    (*s).k = (*s).a * 0.5;
+    (*s).f0 = mix(vec3f(0.035), (*s).base, (*s).metal);
+    // Nothing rough turns to a mirror for being looked along.
+    (*s).edge = max(vec3f(1.0 - (*s).rough), (*s).f0) - (*s).f0;
+    (*s).diff = (*s).base * (1.0 - (*s).metal) / PI;
+    // What is rough shades its own shine where the eye or the light comes along
+    // it. Without this a roof with a low sun in its plane is all white grit, as
+    // its shadow there comes and goes from one dot to the next.
+    let dull = smoothstep(0.35, 0.60, (*s).rough);
+    (*s).keep = 1.0 - dull;
+    (*s).lose = dull * saturate(nv * 4.5);
+}
 
 fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
-    let nl = dot(s.n, l);
-    if (nl <= 0.0) { return vec3f(0.0); }
+    let nl = max(dot(s.n, l), 0.0);
     let h = normalize(l + s.v);
-    let nv = max(dot(s.n, s.v), 1e-3);
     let nh = max(dot(s.n, h), 0.0);
-    let vh = max(dot(s.v, h), 0.0);
-    let a = max(s.rough * s.rough, 0.02);
-    let d = sq(a / (nh * nh * (a * a - 1.0) + 1.0)) / PI;
-    let k = a * 0.5;
-    let g = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
-    let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let f = f0 + (1.0 - f0) * pow(saturate(1.0 - vh), 5.0);
-    let diff = s.base * (1.0 - s.metal) / PI;
-    return (diff + min(d * g, 40.0) * f) * rad * nl;
+    let d = sq(s.a / (nh * nh * (s.a * s.a - 1.0) + 1.0)) / PI;
+    let g = 0.25 / ((nl * (1.0 - s.k) + s.k) * (s.nv * (1.0 - s.k) + s.k));
+    let f = s.f0 + s.edge * pow(saturate(1.0 - dot(s.v, h)), 5.0);
+    let faces = s.keep + s.lose * saturate(dot(s.flat_n, l) * 6.0);
+    return (s.diff + min(d * g, 40.0) * f * faces) * rad * nl;
 }
 
 fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
@@ -259,9 +238,15 @@ fn pond(p: vec3f, dir: vec3f, dist: f32, frag: vec2f) -> vec3f {
     var r = reflect(dir, n);
     r.y = max(abs(r.y), 0.008);
     r = normalize(r);
-    let trees = smoothstep(0.42, 0.20, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
+    let trees = smoothstep(0.62, 0.36, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
     var up = mix(sky_soft(r), V.amb_up.rgb * vec3f(0.20, 0.27, 0.09), trees * 0.85);
-    let seen = mirrored(p, r, 0.05, frag);
+    // Four dots share what they find, and it is a little blurred: leaves with
+    // sky between them would otherwise lie on the water as white grit.
+    var seen = mirrored(p, r, 0.09, frag);
+    let odd = floor(frag) - floor(frag * 0.5) * 2.0;
+    seen += dpdxFine(seen) * (0.5 - odd.x);
+    seen += dpdyFine(seen) * (0.5 - odd.y);
+    seen = clamp(seen, vec4f(0.0), vec4f(12.0, 12.0, 12.0, 1.0));
     up = up * (1.0 - seen.a) + seen.rgb;
     let bed = V.amb_up.rgb * mix(vec3f(0.045, 0.062, 0.026), vec3f(0.115, 0.120, 0.050), pow(c, 1.4));
     let s = max(dot(r, V.sun_dir.xyz), 0.0);
@@ -413,7 +398,7 @@ fn lay_on(uv: vec2f, m: u32, l: Lie) -> Laid {
     var one = uv;
     var two = uv;
     var f = 0.0;
-    if (m == PLASTER || m == RUBBLE) {
+    if (m == PLASTER || m == RUBBLE || m == LAWN) {
         let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
         let k = floor(u);
         f = u - k;
@@ -444,7 +429,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var n = normalize(i.normal);
     let dnx = dpdx(n); let dny = dpdy(n);
     // Blades of grass are lit alike from either side.
-    let blade = m == GRASS || m == LEAVES;
+    let blade = m == GRASS;
     if (!front && !blade) { n = -n; }
 
     // Every call is written out in full wherever it stands, and there is a limit
@@ -523,7 +508,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
     n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y + bend);
     // The litter's bumps on a blade would bend it in and out of a low sun.
     if (m == GRASS) { n = geo_n; }
-    if (m == LEAVES) { n = normalize(geo_n + (tt * im * sm.x + bb * im * sm.y) * 0.8); }
     // A last grain, for when a surface is right under the nose.
     let close = smoothstep(3.6, 0.8, dist);
     if (close > 0.0 && METAL[m] < 0.5) {
@@ -537,8 +521,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var base = al.rgb * tint;
     // A blade of grass is its own colour; the litter texture is for the ground.
     if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
-    // Pale on the sheet, so that one tint does for a blade and for a leaf.
-    if (m == LEAVES) { base *= 1.9; }
+    if (m == LAWN) {
+        // Its tint is the colour it comes out as. Where that is not green the
+        // turf is worn through, to earth or to sand.
+        let q = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.63, 0.0) - 0.5;
+        let k = smoothstep(1.02, 1.18, tint.g / max(tint.r, 1e-3) + (q.g * 0.6 + q.b * 0.7 + al.g - 0.215) * 0.55);
+        base = tint * mix(vec3f(1.0 + (q.r * 0.5 + q.a * 0.7) * smoothstep(30.0, 4.0, dist)), al.rgb * vec3f(7.0, 4.9, 16.8), k);
+        n = normalize(mix(geo_n, n, 0.55 * k));
+        su = vec4f(0.5, 0.5, 0.86, mix(1.0, su.w, k));
+    }
     var rough = select(su.z, 0.60 + 0.30 * su.z, (i.mat & 0x200u) != 0u);
     let stone = STONE[m];
     let weather = V.horizon.w;
@@ -575,12 +566,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var s: Surf;
     s.base = base;
     s.n = n;
-    s.v = -dir;
+    // A hair longer than one, so that no light can cancel it out to nothing.
+    s.v = dir * -1.000001;
+    s.flat_n = geo_n;
     s.rough = sqrt(sqrt(min(sq(sq(clamp(rough, 0.08, 1.0))) + turns, 1.0)));
     s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
     // Blown glass: hardly anything of its own to light, and very smooth.
     let blown = (i.mat & 0x2000u) != 0u;
     if (blown) { s.base = tint * 0.05; s.rough = 0.10; s.metal = 0.0; s.n = normalize(mix(geo_n, n, 0.15)); }
+    ready(&s);
 
     let z = zones_at(i.pos);
     let open = i.color.a;
@@ -605,16 +599,11 @@ fn shade(i: VOut, front: bool) -> vec4f {
     seen += dpdyFine(seen) * (0.5 - odd.y);
     seen = max(seen, vec4f(0.0));
     shine = shine * max(1.0 - seen.a, 0.0) + seen.rgb;
-    if (m == LEAVES) {
-        // Inside a tree the light has mostly been through other leaves, and
-        // there is little of the sky left in it to shine.
-        hemi = mix(hemi, dot(hemi, vec3f(0.33)) * vec3f(1.02, 1.12, 0.66), 0.7);
-        shine *= 0.22;
-    }
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
-    let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
+    let f0 = s.f0;
+    let facing = saturate(dot(n, -dir));
+    let fr = f0 + s.edge * pow(1.0 - facing, 5.0);
     ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
     ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
     if (blown) {
@@ -693,7 +682,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // A note washing over things as it passes.
     if (V.pulse.w >= 0.0) {
         let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
-        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
+        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - facing, 3.0)); }
     }
     hazy = true;
     var behind = soft;

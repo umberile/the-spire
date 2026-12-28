@@ -13,7 +13,7 @@ use crate::places::figures::ball;
 use crate::places::gothic::shade;
 use crate::places::props;
 use crate::places::vestibule::part;
-use crate::rng::Rng;
+use crate::rng::{smooth, Rng};
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -39,10 +39,23 @@ const BLADE: Vec3 = Vec3::new(0.0, 0.0905, -0.021);
 
 fn peach(g: &mut Geo, at: Vec3, tone: f32, bitten: bool) {
     g.mat(Mat::Plaster, [1.0 * tone, 0.50 * tone, 0.17 * tone]);
-    g.with(Affine3A::from_scale_rotation_translation(v3(0.056, 0.052, 0.056), Quat::IDENTITY, at), |g| ball(g, 8));
+    // Lopsided, as they are, with the seam down one side.
+    let q = Quat::from_rotation_y(tone * 40.0) * Quat::from_rotation_z(0.30 * (tone * 91.0).sin());
+    let first = g.mesh.verts.len();
+    g.with(Affine3A::from_scale_rotation_translation(v3(0.056, 0.053, 0.055), q, at), |g| ball(g, 14));
+    // Redder on the side the sun had.
+    for v in &mut g.mesh.verts[first..] {
+        let red = smooth(-0.2, 1.0, ((v.p() - at) / 0.055).dot(q * v3(0.75, 0.5, 0.4)));
+        v.color[1] = (v.color[1] as f32 * (1.0 - 0.52 * red)) as u8;
+        v.color[2] = (v.color[2] as f32 * (1.0 - 0.25 * red)) as u8;
+    }
+    g.mat(Mat::Wood, [0.26, 0.19, 0.10]);
+    g.bar(at + q * v3(0.0, 0.050, 0.0), at + q * v3(0.004, 0.068, 0.003), 0.0032, 0.0022, 5);
+    g.mat(Mat::Grass, [0.170, 0.250, 0.060]);
+    crate::places::ascent::leaf(g, at + q * v3(0.002, 0.060, 0.0), q * Vec3::Y, q * v3(0.92, 0.38, 0.0).normalize(), 0.085);
     if bitten {
         g.mat(Mat::Plaster, [0.97, 0.80, 0.42]);
-        g.with(Affine3A::from_scale_rotation_translation(v3(0.032, 0.032, 0.024), Quat::from_rotation_y(tone * 40.0), at + Quat::from_rotation_y(tone * 40.0) * v3(0.0, 0.007, 0.038)), |g| ball(g, 6));
+        g.with(Affine3A::from_scale_rotation_translation(v3(0.032, 0.032, 0.024), Quat::from_rotation_y(tone * 40.0), at + Quat::from_rotation_y(tone * 40.0) * v3(0.0, 0.007, 0.038)), |g| ball(g, 12));
     }
 }
 
@@ -172,16 +185,16 @@ fn fruiting(w: &World, kinds: &Kinds, b: &mut AreaBuilder, later: &mut Vec<(Vec3
         g.mat(Mat::Bark, [0.33, 0.27, 0.21]);
         g.at(at, |g| g.cylinder(Vec3::Y * -0.1, 0.17, 2.6, 8));
     });
-    // Each of them under a twig, wherever there is one to reach.
-    let twigs: Vec<Vec3> = kinds.twigs(w, 3, at - Vec3::Y * 0.05, turn, size).into_iter().filter(|p| {
+    // Each of them at the end of a bough, wherever there is one to reach.
+    let stalks: Vec<Vec3> = kinds.stalks(w, 3, at - Vec3::Y * 0.05, turn, size).into_iter().filter(|p| {
         let d = v2(p.x - at.x, p.z - at.z).length();
-        (1.78..3.1).contains(&p.y) && (0.7..2.2).contains(&d)
+        (1.78..3.1).contains(&p.y) && (0.6..2.4).contains(&d)
     }).collect();
     let mut hung: Vec<Vec3> = vec![];
     b.ghost(&format!("fruit {k}"), Support::Hangs, |g| {
         let want = if bitten { 30 } else { 26 };
         for _ in 0..want * 12 {
-            let p = twigs[r.int(twigs.len())] - Vec3::Y * 0.050;
+            let p = stalks[r.int(stalks.len())];
             if hung.len() < want && hung.iter().all(|q| q.distance(p) > 0.20) {
                 peach(g, p, r.range(0.85, 1.12), bitten);
                 hung.push(p);
@@ -476,14 +489,13 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.solid("walls", Support::Shell, |g| yard(g, &c, H, &[(3, Z)]));
     way(&mut b, "green", c[3], c[0], Z);
     b.solid("paths", Support::Rests, |g| {
-        path(g, v2(-X - 0.3, -1.25), v2(DIAL.x - 1.90, 1.25));
+        path(g, v2(-X - 0.3, -1.25), v2(DIAL.x - 1.55, 1.25));
         path(g, v2(DIAL.x + 1.90, -0.65), v2(BEAN.x - 1.0, 0.65));
         path(g, v2(BEAN.x - 1.0, -0.65), v2(BEAN.x + 0.3, BEAN.z - 1.45));
         path(g, v2(3.0, WAY.0), v2(4.3, -0.65));
         path(g, v2(1.6, WAY.0), v2(3.0, WAY.1));
         g.at(DIAL, |g| {
-            g.mat(Mat::Cobble, shade(PATH, 0.96));
-            g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 2.05, 0.120, 40));
+            plaza(g, Vec3::ZERO, 2.05);
             g.mat(Mat::Carved, COPING);
             g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
         });
@@ -503,8 +515,18 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     g.at(-BLADE, gnomon);
     // Not wiped.
     g.mat(Mat::Plaster, [0.46, 0.04, 0.05]);
-    for (y, z, r0) in [(0.120f32, -0.085f32, 0.014f32), (0.090, -0.070, 0.010), (0.150, -0.102, 0.009)] {
-        g.with(Affine3A::from_scale_rotation_translation(v3(0.0075, r0, r0 * 1.5), Quat::IDENTITY, v3(0.0, y, z) - BLADE), |g| ball(g, 7));
+    // Jam, along the edge that did the cutting, and crumbs in it.
+    let edge = |t: f32| v3(0.0, 0.030 + 0.135 * t, 0.043 - 0.142 * t);
+    let mut q = Rng::new(612);
+    for k in 0..16 {
+        let t = 0.16 + 0.70 * k as f32 / 15.0;
+        let p = edge(t) + v3(0.0, -0.006 - 0.010 * q.f(), -0.006 - 0.008 * q.f());
+        g.mat(Mat::Plaster, [0.42 + 0.10 * q.f(), 0.03, 0.04]);
+        g.with(Affine3A::from_scale_rotation_translation(v3(0.0068, 0.005 + 0.007 * q.f(), 0.010), Quat::from_rotation_x(-0.81), p - BLADE), |g| ball(g, 7));
+        if k % 3 == 1 {
+            g.mat(Mat::Plaster, [0.80, 0.60, 0.32]);
+            g.with(Affine3A::from_scale_rotation_translation(v3(0.0088, 0.0040, 0.0045), Quat::IDENTITY, p - BLADE + Vec3::Y * 0.004), |g| ball(g, 6));
+        }
     }
     w.meshes.push(g.mesh);
     let mesh = w.meshes.len() - 1;
@@ -520,8 +542,9 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     // Trees, in rows, or they were.
     let mut later = vec![];
     let rows = [(-11.2f32, -10.6f32), (-6.6, -11.4), (4.9, -11.3), (9.4, -11.2), (13.3, -9.4), (6.6, -6.9), (11.2, -5.4), (-9.6, 6.0), (-5.0, 7.4), (-0.6, 6.6), (3.6, 7.8), (-2.6, 11.2), (2.0, 11.6), (6.6, 11.4), (13.0, 0.4), (13.2, 11.2)];
+    let mut borne: Vec<Vec3> = vec![];
     for (k, (x, z)) in rows.iter().enumerate() {
-        fruiting(w, kinds, &mut b, &mut later, v3(*x, 0.0, *z), k, false);
+        borne.extend(fruiting(w, kinds, &mut b, &mut later, v3(*x, 0.0, *z), k, false));
     }
     // One of them behind bars, and somebody has been.
     let old = v3(-11.4, 0.0, 10.4);
@@ -570,10 +593,16 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     let mut r = Rng::new(6420);
     for (k, drop) in [0.42f32, 0.86, 1.22, 1.55, 1.90, 2.15].into_iter().enumerate() {
         let mut g = Geo::default();
-        for i in 0..22 {
-            let (x, z) = rows[(k * 5 + i * 3) % rows.len()];
-            let (a, d) = (r.f() * TAU, r.range(0.4, 2.0));
-            peach(&mut g, v3(x + a.cos() * d, 0.050 + drop, z + a.sin() * d), r.range(0.85, 1.12), false);
+        // Straight down from where they grew, and what came away with them.
+        for _ in 0..20 {
+            let p = borne[r.int(borne.len())];
+            peach(&mut g, v3(p.x + 0.06 * r.s(), 0.050 + drop, p.z + 0.06 * r.s()), r.range(0.85, 1.12), false);
+        }
+        for _ in 0..60 {
+            let p = borne[r.int(borne.len())];
+            let a = r.f() * TAU;
+            g.mat(Mat::Grass, shade([0.180, 0.250, 0.065], r.range(0.7, 1.5)));
+            crate::places::ascent::leaf(&mut g, v3(p.x + 0.5 * r.s(), 0.016 + drop, p.z + 0.5 * r.s()), v3(r.s() * 0.6, 1.0, r.s() * 0.6).normalize(), v3(a.cos(), r.s() * 0.5, a.sin()).normalize(), r.range(0.06, 0.10));
         }
         let me = part(w, ["peaches-0", "peaches-1", "peaches-2", "peaches-3", "peaches-4", "peaches-5"][k], area, Iso::ID, g.mesh, Motion::Slide(Vec3::NEG_Y * drop), Drive::Flag("orchard-blade"), 1.6 / drop.sqrt(), if k % 2 == 0 { Noise::Wood } else { Noise::None });
         w.parts[me].solid = false;

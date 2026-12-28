@@ -1,9 +1,7 @@
-//! Trees, each made once and stood about by the dozen, with a plainer copy
-//! for further off and a plainer one still for the horizon.
+//! Trees, each made once and stood about by the dozen.
 
 use crate::geo::*;
 use crate::level::*;
-use crate::places::ascent::leaf;
 use crate::places::gothic::Tint;
 use crate::rng::{mix, smooth, Rng};
 use crate::world::World;
@@ -20,8 +18,13 @@ struct Sort {
     limbs: usize,
     green: Tint,
     bark: Tint,
-    /// Which sprig.
+    /// Which bough.
     leaf: usize,
+    /// How long one is, and how many go to a round of them.
+    long: f32,
+    many: f32,
+    /// How far they turn up instead of out.
+    rise: f32,
 }
 
 /// A round of foliage: middle, size, and how far out from the trunk.
@@ -34,20 +37,15 @@ struct Clump {
 /// The one the town was built round. Nothing of it grows where `clear` says
 /// not: a middle, and how far round it. Returns the trunk and the limbs, which
 /// belong in the place itself, and the leaves for a grove.
-pub fn long_oak(clear: &dyn Fn(Vec3, f32) -> bool) -> (Mesh, [Mesh; 4]) {
-    let s = Sort { h: 25.5, r: 1.80, foot: 10.0, wide: 11.5, limbs: 26, green: [0.105, 0.170, 0.040], bark: [0.34, 0.285, 0.21], leaf: 2 };
+pub fn long_oak(clear: &dyn Fn(Vec3, f32) -> bool) -> (Mesh, Foliage) {
+    let s = Sort { h: 25.5, r: 1.80, foot: 10.0, wide: 11.5, limbs: 26, green: [0.108, 0.162, 0.050], bark: [0.34, 0.285, 0.21], leaf: 2, long: 1.25, many: 330.0, rise: 0.0 };
     let (mut limbs, mut clumps) = frame(&s, 6151);
     limbs.retain(|l| clear(l.0.lerp(l.1, 0.7), 0.5) && clear(l.1, 0.5));
     clumps.retain(|c| clear(c.c, c.r * 0.8));
-    let leaf = |n, l, solid, seed| {
-        let mut g = Geo::default();
-        leaves(&mut g, &s, &clumps, n, l, solid, seed);
-        g.mesh
-    };
     let mut g = Geo::default();
     // Turned so that the hollow between two roots is at +z.
     trunk(&mut g, &s, &limbs, 40, true, PI * 0.5);
-    (g.mesh, [leaf(330, 1.30, false, 6152), leaf(110, 2.1, false, 6153), leaf(40, 3.4, false, 6154), leaf(150, 1.05, true, 6155)])
+    (g.mesh, leaves(&s, &clumps, 6152))
 }
 
 fn frame(s: &Sort, seed: u64) -> (Vec<(Vec3, Vec3, f32)>, Vec<Clump>) {
@@ -99,75 +97,63 @@ fn trunk(g: &mut Geo, s: &Sort, limbs: &[(Vec3, Vec3, f32)], seg: usize, twigs: 
     }
 }
 
-/// Foliage: `n` sprigs to a round of it, each `l` long. `mesh` leaves are for
-/// throwing shadows with, since a shadow is drawn without holes.
-fn leaves(g: &mut Geo, s: &Sort, clumps: &[Clump], n: usize, l: f32, solid: bool, seed: u64) {
+/// What hangs on it: boughs standing out of each round of the crown.
+fn leaves(s: &Sort, clumps: &[Clump], seed: u64) -> Foliage {
     let mut r = Rng::new(seed);
-    g.mat(if solid { Mat::Grass } else { Mat::Leaves }, s.green);
+    let mut g = Foliage::default();
     let low = clumps.iter().map(|c| c.c.y - c.r).fold(f32::MAX, f32::min);
     let heart = v3(0.0, mix(s.foot, s.h, 0.45), 0.0);
     for c in clumps {
-        let tone = r.range(0.86, 1.14);
-        let many = (n as f32 * (c.r / (s.wide * 0.36)).powi(2)).max(5.0) as usize;
+        let tone = r.range(0.88, 1.12);
+        let many = (s.many * (c.r / (s.wide * 0.36)).powi(2)).max(8.0) as usize;
         for _ in 0..many {
             let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
-            let deep = r.f().powf(0.45);
-            let p = c.c + d * v3(1.0, 0.72, 1.0) * c.r * deep;
+            let deep = r.f().powf(0.42);
+            let p = c.c + d * v3(1.0, 0.74, 1.0) * c.r * deep;
             // Lit partly as its own round of leaves and partly as the whole crown.
-            let n = (d * 0.75 + (p - heart).normalize_or(Vec3::Y) * 0.55 + Vec3::Y * 0.30).normalize();
+            let n = (d * 0.70 + (p - heart).normalize_or(Vec3::Y) * 0.60 + Vec3::Y * 0.30).normalize();
             let up = 0.5 + 0.5 * d.y;
-            g.open = (0.22 + 0.33 * up * deep + 0.25 * c.out * deep + 0.22 * smooth(low, s.h, p.y)).clamp(0.15, 1.0);
+            g.open = (0.36 + 0.30 * up * deep + 0.20 * c.out * deep + 0.18 * smooth(low, s.h, p.y)).clamp(0.30, 1.0);
             g.sway = 0.05 + 0.10 * c.out;
-            let k = tone * mix(0.62, 1.12, up * deep) * r.range(0.88, 1.14);
-            g.tint = [s.green[0] * k * r.range(0.92, 1.18), s.green[1] * k, s.green[2] * k];
-            let along = (d + Vec3::Y * r.range(-0.55, 0.25) + v3(r.s(), r.s(), r.s()) * 0.55).normalize_or(Vec3::Y);
-            let size = l * r.range(0.78, 1.25);
-            if solid {
-                leaf(g, p - along * size * 0.5, n, along, size);
-            } else {
-                let face = (d + Vec3::Y * 0.5 + v3(r.s(), r.s(), r.s()) * 0.9).normalize_or(Vec3::Y);
-                g.sprig(p - along * size * 0.55, along, face, n, size, 0.16, s.leaf);
-            }
+            let k = tone * mix(0.70, 1.10, up * deep) * r.range(0.90, 1.12);
+            g.tint = [s.green[0] * k * r.range(0.92, 1.16), s.green[1] * k, s.green[2] * k];
+            let out = (d + v3(0.0, r.range(-0.60, 0.20), 0.0) + v3(r.s(), r.s(), r.s()) * 0.50).normalize_or(Vec3::Y);
+            let along = out.lerp(Vec3::Y, s.rise).normalize_or(Vec3::Y);
+            let size = s.long * r.range(0.72, 1.22);
+            let face = (d * 0.8 + Vec3::Y * 0.55 * (1.0 - s.rise) + v3(r.s(), r.s(), r.s()) * 0.8).normalize_or(Vec3::Y);
+            g.hang(p - along * size * 0.55, along, face, n, size, 0.16 * (1.0 - s.rise), Leaf::BOUGH + s.leaf);
         }
     }
-    g.open = 1.0;
-    g.sway = 0.0;
+    g
 }
 
-/// Tree meshes by sort: oak, lime, poplar and a young one.
+/// Trees by sort: oak, lime, poplar and a young one.
 #[derive(Clone, Copy, Debug)]
 pub struct Kinds {
-    first: usize,
+    wood: usize,
+    leaves: [(usize, usize); 4],
 }
 const SORTS: [Sort; 4] = [
-    Sort { h: 17.0, r: 0.62, foot: 4.4, wide: 7.6, limbs: 15, green: [0.115, 0.180, 0.042], bark: [0.36, 0.30, 0.22], leaf: 2 },
-    Sort { h: 21.0, r: 0.50, foot: 5.0, wide: 5.4, limbs: 17, green: [0.150, 0.220, 0.050], bark: [0.38, 0.35, 0.29], leaf: 0 },
-    Sort { h: 24.0, r: 0.42, foot: 2.6, wide: 2.5, limbs: 18, green: [0.110, 0.175, 0.055], bark: [0.40, 0.37, 0.30], leaf: 1 },
-    Sort { h: 7.5, r: 0.17, foot: 2.1, wide: 2.9, limbs: 9, green: [0.155, 0.230, 0.052], bark: [0.33, 0.27, 0.21], leaf: 1 },
+    Sort { h: 17.0, r: 0.62, foot: 4.4, wide: 7.6, limbs: 15, green: [0.118, 0.172, 0.055], bark: [0.36, 0.30, 0.22], leaf: 2, long: 1.15, many: 190.0, rise: 0.0 },
+    Sort { h: 21.0, r: 0.50, foot: 5.0, wide: 5.4, limbs: 17, green: [0.145, 0.205, 0.062], bark: [0.38, 0.35, 0.29], leaf: 0, long: 0.98, many: 175.0, rise: 0.0 },
+    Sort { h: 24.0, r: 0.42, foot: 2.6, wide: 2.5, limbs: 18, green: [0.110, 0.175, 0.055], bark: [0.40, 0.37, 0.30], leaf: 1, long: 0.90, many: 120.0, rise: 0.72 },
+    Sort { h: 7.5, r: 0.17, foot: 2.1, wide: 2.9, limbs: 9, green: [0.155, 0.230, 0.052], bark: [0.33, 0.27, 0.21], leaf: 1, long: 0.72, many: 110.0, rise: 0.15 },
 ];
 
 pub fn kinds(w: &mut World) -> Kinds {
-    let first = w.meshes.len();
-    for (i, s) in SORTS.iter().enumerate() {
+    let wood = w.meshes.len();
+    let leaves = std::array::from_fn(|i| {
+        let s = &SORTS[i];
         let seed = 4400 + 13 * i as u64;
         let (limbs, clumps) = frame(s, seed);
-        let k = s.wide / 7.6;
-        let k = k.sqrt();
-        let mut near = Geo::default();
-        trunk(&mut near, s, &limbs, 22, true, i as f32);
-        leaves(&mut near, s, &clumps, 105, 1.25 * k, false, seed + 1);
-        let mut mid = Geo::default();
-        trunk(&mut mid, s, &limbs, 9, false, i as f32);
-        leaves(&mut mid, s, &clumps, 42, 1.95 * k, false, seed + 2);
-        let mut far = Geo::default();
-        trunk(&mut far, s, &limbs[..5], 5, false, i as f32);
-        leaves(&mut far, s, &clumps, 14, 3.2 * k, false, seed + 3);
-        let mut cast = Geo::default();
-        trunk(&mut cast, s, &limbs, 9, false, i as f32);
-        leaves(&mut cast, s, &clumps, 46, 0.95 * k, true, seed + 4);
-        w.meshes.extend([near.mesh, mid.mesh, far.mesh, cast.mesh]);
-    }
-    Kinds { first }
+        for (seg, twigs) in [(22, true), (10, false)] {
+            let mut g = Geo::default();
+            trunk(&mut g, s, &limbs, seg, twigs, i as f32);
+            w.meshes.push(g.mesh);
+        }
+        w.grow(leaves(s, &clumps, seed + 1), seed)
+    });
+    Kinds { wood, leaves }
 }
 
 impl Kinds {
@@ -175,19 +161,21 @@ impl Kinds {
         self.plant_sized(w, area, sort, at, turn, 1.0, 1.0);
     }
     pub fn plant_sized(&self, w: &mut World, area: usize, sort: usize, at: Vec3, turn: f32, size: f32, tone: f32) {
-        let m = self.first + sort * 4;
         let all = &mut w.areas[area].groves;
-        let k = all.iter().position(|g| g.mesh[0] == m).unwrap_or_else(|| {
-            all.push(Grove { name: ["oaks", "limes", "poplars", "young trees"][sort], mesh: [m, m + 1, m + 2], from: [26.0, 62.0], cast: Some(m + 3), inst: vec![], on: None });
+        let k = all.iter().position(|g| g.leaves == self.leaves[sort]).unwrap_or_else(|| {
+            let m = self.wood + sort * 2;
+            all.push(Grove { name: ["oaks", "limes", "poplars", "young trees"][sort], wood: Some([m, m + 1]), bare: 45.0, leaves: self.leaves[sort], reach: 24.0, inst: vec![], on: None });
             all.len() - 1
         });
         all[k].inst.push((Iso::yaw(at, turn), size, tone));
     }
 
-    /// Where the bark of such a tree is, if it stands there.
-    pub fn twigs(&self, w: &World, sort: usize, at: Vec3, turn: f32, size: f32) -> Vec<Vec3> {
+    /// Where fruit could hang on such a tree, if it stands there: under the
+    /// ends of the lower boughs, in no particular order.
+    pub fn stalks(&self, w: &World, sort: usize, at: Vec3, turn: f32, size: f32) -> Vec<Vec3> {
         let to = Iso::yaw(at, turn);
-        w.meshes[self.first + sort * 4].verts.iter().filter(|v| v.mat & 0xff == Mat::Bark as u32).map(|v| to.point(v.p() * size)).collect()
+        let (first, n) = self.leaves[sort];
+        w.leaves[first..first + n].iter().filter(|l| l.tip().y < l.foot().y + 0.05).map(|l| to.point(l.foot().lerp(l.tip(), 0.66) * size)).collect()
     }
 
     /// A wood all round a place, clear of `keep`, out to `far`.
@@ -246,11 +234,11 @@ mod tests {
     #[test]
     fn trees_are_not_too_dear() {
         let mut w = crate::world::World::default();
-        super::kinds(&mut w);
-        for (i, m) in w.meshes.iter().enumerate() {
-            let limit = [14_000, 6_000, 2_500, 6_000][i % 4];
-            println!("tree {} copy {}: {} triangles", i / 4, i % 4, m.tris());
-            assert!(m.tris() < limit, "tree {} copy {} has {} triangles", i / 4, i % 4, m.tris());
+        let k = super::kinds(&mut w);
+        for (i, l) in k.leaves.iter().enumerate() {
+            let wood = [w.meshes[2 * i].tris(), w.meshes[2 * i + 1].tris()];
+            println!("tree {i}: {} boughs, {wood:?} triangles of wood", l.1);
+            assert!(l.1 < 7_000 && wood[0] < 4_500 && wood[1] < 1_600, "tree {i} has {} boughs and {wood:?} triangles of wood", l.1);
         }
     }
 }

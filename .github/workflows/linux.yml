@@ -16,7 +16,7 @@ jobs:
   tests:
     name: Test and play
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - name: Sound, a software graphics driver and its checker, and a screen to play on
