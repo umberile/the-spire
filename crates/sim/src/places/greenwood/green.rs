@@ -261,8 +261,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         for (lo, hi) in [(v2(-1.35, 3.2), v2(1.35, i)), (v2(-1.35, -i), v2(1.35, -3.2)), (v2(-i, -1.25), v2(-3.2, 1.25)), (v2(3.2, -1.25), v2(i, 1.25))] {
             path(g, lo, hi);
         }
-        g.mat(Mat::Cobble, shade(PATH, 0.95));
-        g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 3.55, 0.121, 48));
+        plaza(g, Vec3::ZERO, 3.55);
         // A kerb round the grass.
         g.mat(Mat::Carved, shade(COPING, 0.92));
         for k in 0..4 {

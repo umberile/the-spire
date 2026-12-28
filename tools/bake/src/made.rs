@@ -277,8 +277,36 @@ fn litter() -> Skin {
     grown("forest_ground_04", None, N)
 }
 
+/// An old oak's: long ridges that run up it, part, and run together again, with
+/// the splits between them as deep as a thumb. Up is along v.
 fn bark() -> Skin {
-    grown("pine_bark", None, N)
+    let m = 1.2;
+    Skin::paint(m, |u, v| {
+        let sway = fbm(u, v, 3, 3, 0.55, 991) * 0.030 + fbm(u, v, 11, 3, 0.6, 992) * 0.010;
+        let slip = fbm(u, v, 4, 3, 0.6, 993) * 0.09;
+        // Two nets of long meshes, one laid over the other.
+        let a = worley((u + sway) * 15.0, (v + slip) * 4.0, 15, 4, 1.0, 1.0, 0.95, 994);
+        let b = worley((u + sway * 1.3) * 26.0, (v - slip) * 9.0, 26, 9, 1.0, 1.0, 0.95, 995);
+        // Broad between two side by side, and narrow where one stands on another.
+        let over = |dx: f32, dy: f32| lerp(1.0, 0.22, (dy.abs() / (dx.abs() + dy.abs() + 1e-4)).powi(2));
+        let wide = smooth(0.0, 0.34 * over(a.dx as f32, a.dy as f32), a.f2 - a.f1);
+        let fine = smooth(0.0, 0.26 * over(b.dx as f32, b.dy as f32), b.f2 - b.f1);
+        let id = a.id as i32;
+        let grain = fbm(u * 5.0, v, 26, 4, 0.6, 996);
+        let grit = fbm(u, v, 90, 3, 0.6, 997);
+        // Each ridge is broken across here and there, and flakes at the break.
+        let y = v * 17.0 + 0.55 * fbm(u, v, 24, 3, 0.7, 998) + 9.0 * rnd(id, 1, 999);
+        let snap = smooth(0.09, 0.0, y.fract()) * smooth(0.45, 0.85, rnd(id, y.floor() as i32, 1000));
+        let h = wide * 0.021 * (0.8 + 0.4 * rnd(id, 2, 999)) + fine * 0.0065 * wide + grain * 0.0030 + grit * 0.0012 - snap * 0.006 * wide;
+        let up = (h / 0.030).clamp(0.0, 1.0);
+        let c = mix([0.16, 0.12, 0.09], [0.60, 0.54, 0.46], up.powf(0.8));
+        let c = mix(c, [0.74, 0.70, 0.62], smooth(0.72, 1.0, up) * 0.6);
+        // Weather has greyed some ridges more than others.
+        let c = mix(c, mul(c, 1.25), rnd(id, 3, 999) - 0.3);
+        let green = smooth(0.12, 0.42, fbm(u, v, 5, 4, 0.6, 1001)) * up * 0.35;
+        let c = mix(c, [0.50, 0.53, 0.37], green);
+        dot(h, mul(c, 0.86 + 0.30 * grain + 0.16 * grit), 0.90 - 0.05 * up)
+    })
 }
 
 fn rubble() -> Skin {

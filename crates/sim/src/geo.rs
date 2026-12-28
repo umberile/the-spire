@@ -790,10 +790,13 @@ impl Geo {
                 let (p, q, r, s) = (a[k], a[k2], b[k2], b[k]);
                 let w = p.distance(q);
                 if faces[i * m + k] != Vec3::ZERO {
-                    let i0 = self.vert(p, soft(i, k, -1, -1), v2(len, around));
-                    let i1 = self.vert(q, soft(i, k, -1, 1), v2(len, around + w));
-                    let i2 = self.vert(r, soft(i, k, 1, 1), v2(len + step, around + w));
-                    let i3 = self.vert(s, soft(i, k, 1, -1), v2(len + step, around));
+                    // Bark has its grain up its picture and not across.
+                    let bark = self.mat == Mat::Bark;
+                    let uv = |a: f32, b: f32| if bark { v2(b, a) } else { v2(a, b) };
+                    let i0 = self.vert(p, soft(i, k, -1, -1), uv(len, around));
+                    let i1 = self.vert(q, soft(i, k, -1, 1), uv(len, around + w));
+                    let i2 = self.vert(r, soft(i, k, 1, 1), uv(len + step, around + w));
+                    let i3 = self.vert(s, soft(i, k, 1, -1), uv(len + step, around));
                     self.index3(i0, i2, i1);
                     self.index3(i0, i3, i2);
                 }

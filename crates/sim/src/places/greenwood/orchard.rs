@@ -476,14 +476,13 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.solid("walls", Support::Shell, |g| yard(g, &c, H, &[(3, Z)]));
     way(&mut b, "green", c[3], c[0], Z);
     b.solid("paths", Support::Rests, |g| {
-        path(g, v2(-X - 0.3, -1.25), v2(DIAL.x - 1.90, 1.25));
+        path(g, v2(-X - 0.3, -1.25), v2(DIAL.x - 1.55, 1.25));
         path(g, v2(DIAL.x + 1.90, -0.65), v2(BEAN.x - 1.0, 0.65));
         path(g, v2(BEAN.x - 1.0, -0.65), v2(BEAN.x + 0.3, BEAN.z - 1.45));
         path(g, v2(3.0, WAY.0), v2(4.3, -0.65));
         path(g, v2(1.6, WAY.0), v2(3.0, WAY.1));
         g.at(DIAL, |g| {
-            g.mat(Mat::Cobble, shade(PATH, 0.96));
-            g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 2.05, 0.120, 40));
+            plaza(g, Vec3::ZERO, 2.05);
             g.mat(Mat::Carved, COPING);
             g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
         });

@@ -42,11 +42,10 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     });
     b.solid("gatehouse", Support::Shell, |g| g.at(v3(0.0, 0.0, -Z), |g| gatehouse(g, None)));
     b.solid("paths", Support::Rests, |g| {
-        for (lo, hi) in [(v2(-1.25, 1.95), v2(1.25, Z + 0.3)), (v2(-1.25, -Z - 1.3), v2(1.25, -1.95)), (v2(-X + 1.9, -0.75), v2(-1.95, 0.75)), (v2(1.95, -0.75), v2(X - 1.9, 0.75))] {
+        for (lo, hi) in [(v2(-1.25, 1.55), v2(1.25, Z + 0.3)), (v2(-1.25, -Z - 1.3), v2(1.25, -1.55)), (v2(-X + 1.9, -0.75), v2(-1.85, 0.75)), (v2(1.85, -0.75), v2(X - 1.9, 0.75))] {
             path(g, lo, hi);
         }
-        g.mat(Mat::Cobble, shade(PATH, 0.96));
-        g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 2.05, 0.120, 40));
+        plaza(g, Vec3::ZERO, 2.05);
         g.mat(Mat::Carved, COPING);
         g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
     });

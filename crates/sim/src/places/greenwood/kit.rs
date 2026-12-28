@@ -306,7 +306,21 @@ impl Hedges {
 /// Setts or bricks laid as a path: a slab a finger above the grass.
 pub fn path(g: &mut Geo, lo: Vec2, hi: Vec2) {
     g.mat(Mat::Cobble, PATH);
-    g.boxy(v3(lo.x, -0.10, lo.y), v3(hi.x, 0.022, hi.y));
+    paving(g, |g| g.boxy(v3(lo.x, -0.10, lo.y), v3(hi.x, 0.022, hi.y)));
+}
+
+/// A round of the same, a hair lower, for paths to run into.
+pub fn plaza(g: &mut Geo, at: Vec3, r: f32) {
+    g.mat(Mat::Cobble, PATH);
+    paving(g, |g| g.at(at - Vec3::Y * 0.10, |g| g.cylinder(Vec3::ZERO, r, 0.1205, 48)));
+}
+
+/// All of a garden's paving is one floor: stones do not change where one piece
+/// of it meets another.
+fn paving(g: &mut Geo, f: impl FnOnce(&mut Geo)) {
+    let from = g.mesh.verts.len();
+    f(g);
+    g.mesh.verts[from..].iter_mut().filter(|v| v.normal[1] > 30_000).for_each(|v| v.uv = [v.pos[0], v.pos[2]]);
 }
 
 /// Ground that goes on past the walls, level as far as `flat` and then
@@ -431,7 +445,7 @@ pub fn sown(w: &mut World) -> Sown {
         w.meshes.push(tuft(61, n(34.0), if near { 2 } else { 1 }, 0.26, (0.030, 0.070), 0.0036 * fat, [0.105, 0.150, 0.043], [0.200, 0.290, 0.086], false));
         w.meshes.push(tuft(62, n(30.0), rings, 0.34, (0.20, 0.55), 0.0068 * fat, [0.085, 0.120, 0.034], [0.290, 0.345, 0.115], false));
         w.meshes.push(flowers(63, n(46.0), 0.30, (0.38, 0.60), near, Bloom::Spike([0.36, 0.25, 0.62])));
-        w.meshes.push(flowers(64, n(12.0), 0.26, (0.10, 0.17), near, Bloom::Star([0.92, 0.90, 0.84])));
+        w.meshes.push(flowers(64, n(12.0), 0.26, (0.045, 0.095), near, Bloom::Star([0.92, 0.90, 0.84])));
         w.meshes.push(flowers(65, n(9.0), 0.20, (0.80, 1.45), near, Bloom::Bells([0.66, 0.27, 0.50])));
     }
     Sown { first }
@@ -496,15 +510,93 @@ fn flowers(seed: u64, n: usize, wide: f32, tall: (f32, f32), near: bool, sort: B
     g.mesh
 }
 
+/// What has been built on a piece of ground: how far each spot of it is from
+/// paving, and from what stands on it.
+struct Built {
+    lo: Vec2,
+    n: (usize, usize),
+    far: Vec<[f32; 2]>,
+}
+
+impl Built {
+    const STEP: f32 = 0.10;
+    /// Nothing is looked for further off than this.
+    const NEAR: f32 = 0.36;
+
+    fn round(w: &World, area: usize, lo: Vec2, hi: Vec2, y: &dyn Fn(f32, f32) -> f32) -> Built {
+        let n = ((hi - lo) / Built::STEP).ceil();
+        let n = (n.x as usize + 1, n.y as usize + 1);
+        let mut all = Built { lo, n, far: vec![[f32::MAX; 2]; n.0 * n.1] };
+        let a = &w.areas[area];
+        let mut of = |m: &Mesh, to: &Iso, k: f32| {
+            for t in m.idx.chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| &m.verts[i as usize]);
+                // Not the ground itself, nor what grows out of it.
+                if matches!(Mat::from_u32(v[0].mat & 0xff), Mat::Lawn | Mat::Grass | Mat::Earth | Mat::Ground) {
+                    continue;
+                }
+                all.put(v.map(|v| to.point(v.p() * k)), y);
+            }
+        };
+        of(&a.mesh, &Iso::ID, 1.0);
+        for p in w.parts.iter().filter(|p| p.area == area && p.on.is_none() && !p.flies) {
+            of(&w.meshes[p.mesh], &p.pose, 1.0);
+        }
+        for g in &a.groves {
+            let Some([_, wood]) = g.wood else { continue };
+            for (at, k, _) in g.inst.iter().filter(|i| i.0.p.x > lo.x - 3.0 && i.0.p.x < hi.x + 3.0 && i.0.p.z > lo.y - 3.0 && i.0.p.z < hi.y + 3.0) {
+                of(&w.meshes[wood], at, *k);
+            }
+        }
+        all
+    }
+
+    fn put(&mut self, t: [Vec3; 3], y: &dyn Fn(f32, f32) -> f32) {
+        let (low, high) = (t[0].y.min(t[1].y).min(t[2].y), t[0].y.max(t[1].y).max(t[2].y));
+        let q = t.map(|p| v2(p.x, p.z));
+        let (a, b) = (q[0].min(q[1]).min(q[2]) - Built::NEAR, q[0].max(q[1]).max(q[2]) + Built::NEAR);
+        let (a, b) = ((a - self.lo) / Built::STEP, (b - self.lo) / Built::STEP);
+        if b.x < 0.0 || b.y < 0.0 || a.x > self.n.0 as f32 || a.y > self.n.1 as f32 {
+            return;
+        }
+        let c = (t[0] + t[1] + t[2]) / 3.0;
+        let ground = y(c.x, c.z);
+        if high < ground + 0.012 || low > ground + 0.70 {
+            return;
+        }
+        let tall = (high > ground + 0.04) as usize;
+        let out = |p: Vec2, a: Vec2, b: Vec2| { let d = b - a; (a + d * ((p - a).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0) - p).length_squared() };
+        let turn = (q[1] - q[0]).perp_dot(q[2] - q[0]);
+        for j in a.y.max(0.0) as usize..=(b.y as usize).min(self.n.1 - 1) {
+            for i in a.x.max(0.0) as usize..=(b.x as usize).min(self.n.0 - 1) {
+                let p = self.lo + v2(i as f32, j as f32) * Built::STEP;
+                let side = |k: usize| (q[(k + 1) % 3] - q[k]).perp_dot(p - q[k]) * turn.signum() >= 0.0;
+                let d = if turn.abs() > 1e-7 && side(0) && side(1) && side(2) { 0.0 } else { (0..3).map(|k| out(p, q[k], q[(k + 1) % 3])).fold(f32::MAX, f32::min).sqrt() };
+                let f = &mut self.far[j * self.n.0 + i][tall];
+                *f = f.min(d);
+            }
+        }
+    }
+
+    fn clear(&self, p: Vec2, flat: f32, tall: f32) -> bool {
+        let q = ((p - self.lo) / Built::STEP).round();
+        let f = self.far[(q.y as usize).min(self.n.1 - 1) * self.n.0 + (q.x as usize).min(self.n.0 - 1)];
+        f[0] >= flat && f[1] >= tall
+    }
+}
+
 impl Sown {
     /// Sow a sort over a rectangle, so many to a square metre.
     pub fn sow(&self, w: &mut World, area: usize, sort: usize, seed: u64, (lo, hi): (Vec2, Vec2), thick: f32, y: &dyn Fn(f32, f32) -> f32, clear: &dyn Fn(Vec2) -> bool) {
         let mut r = Rng::new(seed);
         let n = ((hi.x - lo.x) * (hi.y - lo.y) * thick) as usize;
+        let built = Built::round(w, area, lo, hi, y);
+        // How near its middle may come to paving, and to anything that stands up.
+        let (flat, tall) = [(0.06, 0.20), (0.24, 0.16), (0.10, 0.24), (0.27, 0.30), (0.20, 0.24)][sort];
         let mut inst = vec![];
         for _ in 0..n {
             let p = v2(r.range(lo.x, hi.x), r.range(lo.y, hi.y));
-            if clear(p) {
+            if clear(p) && built.clear(p, flat, tall) {
                 inst.push([v3(p.x, y(p.x, p.y) - 0.005, p.y).extend(r.f() * TAU), Vec4::new(r.range(0.75, 1.25), r.s() * 0.06, r.s() * 0.06, r.range(0.8, 1.1))]);
             }
         }

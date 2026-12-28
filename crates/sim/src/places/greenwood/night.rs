@@ -217,8 +217,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         path(g, v2(1.95, -0.95), v2(W1 + 0.3, 0.95));
         // As wide as the arch, under the arch.
         path(g, v2(W1 - 0.42, -1.25), v2(W1 + 0.3, 1.25));
-        g.mat(Mat::Cobble, shade(PATH, 0.96));
-        g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 2.35, 0.120, 40));
+        plaza(g, Vec3::ZERO, 2.35);
         g.mat(Mat::Carved, COPING);
         g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
     });
