@@ -432,6 +432,17 @@ pub struct Part {
 }
 
 impl Part {
+    /// Whether it still fills the doorway it was made for, `x` of the way
+    /// along. One that is only there or not there has gone when it is at 0.
+    pub fn covers(&self, x: f32) -> bool {
+        if self.motion == Motion::Here { x >= 0.5 } else { x < 0.001 }
+    }
+
+    /// How far along it is when it is out of the way.
+    pub fn away(&self) -> f32 {
+        if self.motion == Motion::Here { 0.0 } else { 1.0 }
+    }
+
     pub fn pose_at(&self, x: f32) -> Iso {
         let ease = |x: f32| {
             let x = x.clamp(0.0, 1.0);

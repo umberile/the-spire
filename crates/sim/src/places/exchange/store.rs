@@ -574,7 +574,7 @@ fn upstairs(w: &mut World, b: &mut AreaBuilder, area: usize) {
             g.bevel(v3(0.0, 0.20, 0.0), v3(m * 0.72, h - 0.12, 0.035), 0.008);
             g.bevel(v3(m * 0.10, 0.32, 0.03), v3(m * 0.62, h - 0.24, 0.05), 0.012);
             g.mat(Mat::Gilt, BRASS);
-            g.at(v3(m * 0.67, 1.10, 0.06), |g| g.with(Affine3A::from_scale(Vec3::splat(0.022)), |g| ball(g, 8)));
+            g.at(v3(m * 0.67, 1.10, 0.052), |g| g.with(Affine3A::from_scale(Vec3::splat(0.022)), |g| ball(g, 8)));
         };
         g.at(v3(x - 0.05, 0.0, d - 0.035), |g| door(g, -1.0));
         g.place(v3(-x + 0.05, 0.0, d - 0.035), Quat::from_rotation_y(-0.62), |g| door(g, 1.0));

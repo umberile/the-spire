@@ -341,7 +341,8 @@ mod tests {
         r.set_world(&world);
         let mut sim = spire_sim::sim::Sim::new(world.clone());
         for p in world.areas.iter().flat_map(|a| &a.portals).filter(|p| !p.door.is_empty()) {
-            sim.put_part(world.part(p.door).unwrap(), 1.0);
+            let k = world.part(p.door).unwrap();
+            sim.put_part(k, world.parts[k].away());
         }
         sim.shine();
         let (w, h) = (192, 108);
@@ -533,7 +534,8 @@ mod tests {
         r.set_world(&world);
         let mut sim = spire_sim::sim::Sim::new(world.clone());
         for p in world.areas.iter().flat_map(|a| &a.portals).filter(|p| !p.door.is_empty()) {
-            sim.put_part(world.part(p.door).unwrap(), 1.0);
+            let k = world.part(p.door).unwrap();
+            sim.put_part(k, world.parts[k].away());
         }
         sim.shine();
         let mut n = 0;

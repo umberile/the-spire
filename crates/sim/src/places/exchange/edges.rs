@@ -8,7 +8,6 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
-use crate::places::props::BRASS;
 use crate::rng::Rng;
 use glam::{Affine3A, Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -157,8 +156,7 @@ fn net_loft(b: &mut AreaBuilder) {
         // A door on the quay, and the one the nets go in and out by.
         let one = leaf(door.w, door.spring - door.sill, paint, 3);
         g.at(v3(door.x - door.w * 0.5, door.sill, -0.10), |g| g.add(&one));
-        g.mat(Mat::Gilt, shade(BRASS, 0.7));
-        g.at(v3(door.x + 0.40, door.sill + 1.02, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.045)), |g| ball(g, 10)));
+        super::town::knob(g, v3(door.x + door.w * 0.5 - 0.067, door.sill + 1.02, -0.05));
         g.mat(Mat::Carved, shade(STONE, 1.05));
         g.bevel(v3(door.x - 0.80, UP - 0.05, -0.02), v3(door.x + 0.80, UP + 0.10, 0.42), 0.02);
         shut(g, &loft, -0.12, paint, 2);

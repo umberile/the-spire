@@ -384,7 +384,7 @@ impl<'a> Frame<'a> {
         }
         for (area, a) in world.areas.iter().enumerate() {
             for (i, p) in a.portals.iter().enumerate().filter(|(_, p)| !p.door.is_empty()) {
-                if world.parts.iter().zip(&sim.parts).any(|(d, m)| d.id == p.door && m.x < 0.001) {
+                if world.parts.iter().zip(&sim.parts).any(|(d, m)| d.id == p.door && d.covers(m.x)) {
                     f.shut.push((area, i));
                 }
             }
