@@ -1,7 +1,7 @@
 # TEMPORARY, with .github/workflows/hunt.yml. Starts the finished game over and over on Windows,
 # goes in, turns round, and asks for a picture, as tools/windows_hands.ps1 does. Twice that never
 # came. Says how long the first picture took the driver, and who was busy if it was never done.
-param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "", [switch]$Trap, [string]$Only = "")
+param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "", [switch]$Trap, [string]$Only = "", [string]$Count = "")
 $ErrorActionPreference = 'Stop'
 $here = Get-Content -Raw (Join-Path $PSScriptRoot 'windows_hands.ps1')
 Add-Type -TypeDefinition ([regex]::Match($here, "(?s)@'\r?\n(.*?)\r?\n'@").Groups[1].Value)
@@ -35,6 +35,24 @@ g
 .echo ENDED
 q
 '@ | Set-Content "$tmp\trap.txt"
+if ($Count) {
+    Get-Content "$tmp\trap.txt" | Where-Object { $_ -notmatch '^sxe' } | Set-Content "$tmp\count.txt"
+    foreach ($f in $Count -split ';') {
+        $env:SPIRE_WORLD = (Resolve-Path "tools\hunt_wgsl\$f.wgsl").Path
+        $data = Join-Path $tmp "count$f"; New-Item -ItemType Directory -Force $data | Out-Null
+        '{"display":"Windowed","quality":0}' | Set-Content -Encoding ascii (Join-Path $data 'settings.json')
+        $env:SPIRE_DATA = $data; $log = Join-Path $data 'logs\spire.log'; $t = Get-Date
+        $p = Start-Process $cdb -PassThru -NoNewWindow -RedirectStandardOutput "$tmp\out.txt" -RedirectStandardError "$tmp\err.txt" -ArgumentList "-cf `"$tmp\count.txt`" `"$Exe`""
+        $null = $p.Handle
+        while (-not $p.HasExited -and ((Get-Date) - $t).TotalSeconds -lt 200 -and -not ((Test-Path $log) -and (Get-Content -Raw $log) -match 'the card had drawn it')) { Start-Sleep 1 }
+        Start-Sleep 5
+        $drawn = (Test-Path $log) -and (Get-Content -Raw $log) -match 'the card had drawn it'
+        if (-not $p.HasExited) { Get-Process | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force; Start-Sleep 3; if (-not $p.HasExited) { $p.Kill() } }
+        $all = @(Get-Content "$tmp\out.txt" | Select-String '^(?:0:\d+> )?NUMBERED (\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+        "COUNT ${f}: highest $(($all | Measure-Object -Maximum).Maximum), of $($all.Count) lines, first picture drawn=$drawn, $([int]((Get-Date) - $t).TotalSeconds) s, ready $(((Get-Content $log) -match 'drawing ready') -replace '.*ready in ')"
+    }
+    exit 0
+}
 if ($Trap) {
     $k = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$(Split-Path $Exe -Leaf)"
     New-Item -Force $k | Out-Null
