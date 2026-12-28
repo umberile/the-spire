@@ -157,3 +157,12 @@ fn bees_let_nobody_in_by_day() {
         assert!(b.walk(v3(0.9, 0.0, -6.95), 0.3, 6.0, |_| false).is_err(), "walked in past the bees, blade {blade}: {}", b.place());
     }
 }
+
+/// Only the oak, for whoever has the crank.
+#[test]
+fn the_oak_can_be_climbed_to_the_sky() {
+    let mut b = at("the-green", v3(-11.0, 0.03, -20.0), 0.0);
+    b.sim.flags.insert("five".into());
+    let r = greenwood::lampman(&mut b).and_then(|_| greenwood::oak(&mut b));
+    ok(&b, "up the oak", r);
+}

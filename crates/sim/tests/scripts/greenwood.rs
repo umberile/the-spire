@@ -389,3 +389,42 @@ pub fn end_house(b: &mut Bot) -> Res {
     b.path(&[v3(0.0, 0.0, 1.5)])?;
     b.go_through("green")
 }
+
+/// Hang the crank on its shaft, let the stair down, and go up the oak by the
+/// trunk, along under the limb, and off the end on to the afternoon.
+pub fn oak(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    use spire_sim::places::greenwood::oak::{AT, HATCH, SHAFT};
+    b.path(&[v3(-8.0, 0.0, -14.5), v3(-1.6, 0.0, -8.6), v3(0.6, 0.0, SHAFT.z)])?;
+    b.look_at(SHAFT)?;
+    b.walk(SHAFT.with_y(0.0) + v3(-1.0, 0.0, 0.0), 0.15, 5.0, |s| s.flags.contains("crank-on"))?;
+    b.look_at(SHAFT)?;
+    b.wait(0.6);
+    if b.sim.held.is_some() {
+        b.press_use();
+        b.wait(1.5);
+    }
+    b.need("crank-on")?;
+    b.use_thing("wind")?;
+    b.need("oak-down")?;
+    b.wait(5.0);
+    let w = b.sim.world.clone();
+    let area = b.sim.player.area;
+    let on = |i: &usize| w.roses[*i].area == area;
+    let foot = (0..w.roses.len()).filter(on).find(|&i| w.roses[i].part == w.part("oak-stair")).unwrap();
+    let limb = (0..w.roses.len()).filter(on).find(|&i| w.roses[i].part.is_none() && b.sim.rose(i).p.y > 10.0).unwrap();
+    b.path(&[AT + v3(0.0, 0.0, 6.4)])?;
+    b.plumb_to(foot)?;
+    b.path(&[AT + v3(0.0, 5.0, 2.6), AT + v3(0.0, 9.4, 2.6)])?;
+    b.use_thing("oak-cord")?;
+    b.wait(1.6);
+    b.plumb_to(limb)?;
+    b.path(&[AT + v3(0.0, 11.35, 8.0), AT + v3(0.0, 11.35, 11.6)])?;
+    // Off the end of it, the way a Lampman went to work.
+    b.walk(AT + v3(0.0, 11.35, 14.0), 0.3, 12.0, |s| !s.player.grounded)?;
+    b.land()?;
+    if b.sim.player.pos.y < 31.0 {
+        return Err(format!("not on the sky: {}", b.place()));
+    }
+    b.path(&[HATCH.with_z(HATCH.z + 2.6)])
+}

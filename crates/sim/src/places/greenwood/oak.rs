@@ -161,15 +161,15 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) -> [Mesh; 4] {
     });
     b.interact(Interact::new("oak-cord", "Pull the cord", Verb::Set("oak-shutter-open"), cord + Vec3::Y * (G - 1.12), 0.26, 2.6).until("oak-shutter-open"));
     // At the end of the gallery, for whoever is standing on it.
-    let end = AT + v3(0.0, G - 1.22, OUT - 0.02);
-    b.solid("end bar", Support::Hangs, |g| {
+    let end = AT + v3(0.0, G - 2.32, OUT - 0.02);
+    b.solid("end of the walk", Support::Hangs, |g| {
         g.mat(Mat::Wood, shade(BOARDS, 0.78));
         for s in [-1.0f32, 1.0] {
-            g.bevel(AT + v3(s * 1.05 - 0.03, G - 1.60, OUT - 0.06), AT + v3(s * 1.05 + 0.03, G - 1.0, OUT), 0.006);
+            g.bevel(AT + v3(s * 1.05 - 0.035, G - 2.72, OUT - 0.07), AT + v3(s * 1.05 + 0.035, G + 0.02, OUT), 0.006);
         }
-        g.bevel(AT + v3(-1.08, G - 1.64, OUT - 0.06), AT + v3(1.08, G - 1.58, OUT), 0.006);
+        g.bevel(AT + v3(-1.18, G - 2.76, OUT - 0.07), AT + v3(1.18, G - 2.68, OUT), 0.006);
     });
-    board(b, "end of the gallery", Iso::new(end + v3(0.0, -0.24, -0.032), Quat::from_rotation_z(PI) * Quat::from_rotation_y(PI)), (1.30, 0.24), 0.078, "LAMPMAN ONLY PAST HERE\nMind the sky", [0.30, 0.22, 0.15], [3.4, 3.1, 2.4]);
+    board(b, "end of the gallery", Iso::new(end + v3(0.0, -0.24, -0.040), Quat::from_rotation_z(PI) * Quat::from_rotation_y(PI)), (1.30, 0.24), 0.078, "LAMPMAN ONLY PAST HERE\nMind the sky", [0.30, 0.22, 0.15], [3.4, 3.1, 2.4]);
 
     winch(w, b, area);
 
