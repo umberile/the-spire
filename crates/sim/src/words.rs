@@ -505,6 +505,16 @@ The bell goes again while you can still see the rail. It does not sound far off.
 Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
 
 You can smell hay, and something baking."),
+    d("inverted", "By the rail", Kind::Letter,
+"You take hold. It is cold, and worn thin along the top, where everybody has had hold of it.
+
+The gate is not locked. It is only heavy, and hung so that it falls shut upwards. Past it the street goes on, lamp after lamp, with the doorsteps scrubbed and the numbers polished, and under the lamps a great many stars.
+
+You look back once. The well is a round hole in the road with a railing by it, like any other hole in any other road. A small piece of evening is lying at the bottom, and a leaf comes up out of it, and goes on up.
+
+Somebody has chalked on the pavement, in capitals, where a person would see it who had just let go:
+
+I DID SAY."),
     d("directory", "The Lodging: directory", Kind::Letter,
 "UNDER YOUR FEET, the Well. Please do not.
 

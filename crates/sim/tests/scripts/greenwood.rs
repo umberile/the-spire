@@ -511,3 +511,26 @@ pub fn down(b: &mut Bot) -> Res {
     b.need("green:night")?;
     b.path(&[v3(1.0, 0.0, 5.0)])
 }
+
+/// Down the well, and out at the bottom of it into a street that is the wrong
+/// way up. Or somebody is.
+pub fn well(b: &mut Bot) -> Res {
+    use spire_sim::places::greenwood::well::{head, GATE, PLUMB};
+    until(b, "well-open", true, 20.0)?;
+    b.wait(3.0);
+    let at = |x: f32, y: f32, z: f32| head().point(v3(x, y, z));
+    b.path(&[at(0.0, 0.0, 2.9), at(0.0, 0.84, 1.15)])?;
+    b.walk(at(0.0, 0.84, 0.0), 0.05, 4.0, |s| s.world.areas[s.player.area].name == "under-the-well")?;
+    b.wait(2.0);
+    here(b, "under-the-well")?;
+    b.need("under-the-well")?;
+    b.path(&[v3(0.0, -4.4, -2.9)])?;
+    // The last rose there is.
+    let n = b.sim.world.areas.iter().position(|a| a.name == "under-the-well").unwrap();
+    let rose = b.sim.world.roses.iter().position(|r| r.area == n).unwrap();
+    b.plumb_to(rose)?;
+    b.wait(1.5);
+    b.need("in-the-quarter")?;
+    b.path(&[v3(0.0, -0.6, PLUMB - 2.6), v3(0.0, -0.6, GATE + 2.0)])?;
+    b.use_thing("the-rail")
+}

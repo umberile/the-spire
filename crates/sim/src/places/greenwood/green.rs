@@ -244,7 +244,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     spans(w, "green", &[("green:dusk", 17.6, 5.0), ("green:night", 19.4, 5.0)]);
 
     let ground = lie(40.0);
-    b.solid("ground", Support::Shell, |g| land(g, 130.0, &ground, None));
+    let (lo, hi) = super::well::hole();
+    b.solid("ground", Support::Shell, |g| land_round(g, 130.0, &ground, lo, hi));
     b.solid("setts", Support::Rests, |g| {
         let (o, i) = (S + 0.4, S - 4.6);
         for (lo, hi) in [(v2(-o, -o), v2(o, -i)), (v2(-o, i), v2(o, o)), (v2(-o, -i), v2(-i, i)), (v2(i, -i), v2(o, i))] {
@@ -362,7 +363,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     town_dial(w, &mut b, area);
     market(w, &mut b, area);
     let yews = tea(w, &mut b, area);
-    well(&mut b);
+    super::well::build(w, &mut b, area);
     trimmings(w, &mut b, area);
     let leaves = super::oak::build(w, &mut b, area);
 
@@ -383,7 +384,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
 
     let flat = |_: f32, _: f32| 0.0;
     let all = (v2(-S, -S), v2(S, S));
-    let lawn = |p: Vec2| !paved(p) && (p - v2(WELL.x, WELL.z)).length() > 1.7 && (p - v2(super::oak::AT.x, super::oak::AT.z)).length() > 3.0;
+    let lawn = |p: Vec2| !paved(p) && (p - v2(WELL.x, WELL.z)).length() > 2.3 && (p - v2(super::oak::AT.x, super::oak::AT.z)).length() > 3.0;
     sown.sow(w, area, LAWN, 400, all, 17.0, &flat, &lawn);
     sown.sow(w, area, DAISY, 401, all, 0.8, &flat, &lawn);
     let away = |p: Vec2| p.x.abs() > S + 11.5 || p.y.abs() > S + 11.5;
@@ -731,23 +732,6 @@ pub fn wedge(g: &mut Geo) {
     g.mat(Mat::Leather, [0.70, 0.60, 0.42]);
     let string: Vec<Vec3> = (0..16).map(|i| { let a = TAU * i as f32 / 16.0; v3(l + 0.055 - 0.060 * a.cos(), 0.035 - 0.028 * a.cos().abs(), 0.045 * a.sin()) }).collect();
     g.sweep(&ngon(5, 0.004, 0.0), &string, Vec3::Y, true, false);
-}
-
-/// The well, which is nobody's business until five.
-fn well(b: &mut AreaBuilder) {
-    let p = WELL;
-    b.solid("well", Support::Rests, |g| g.at(p, |g| {
-        g.mat(Mat::Rubble, [0.80, 0.74, 0.62]);
-        g.lathe(&[v2(1.02, -0.2), v2(1.0, 0.72), v2(0.72, 0.72), v2(0.72, -0.2)], 30);
-        g.mat(Mat::Carved, COPING);
-        g.lathe(&[v2(1.08, 0.70), v2(1.08, 0.80), v2(1.04, 0.84), v2(0.68, 0.84), v2(0.66, 0.80), v2(0.66, 0.70)], 30);
-        g.mat(Mat::Wood, BEAM);
-        for s in [-1.0f32, 1.0] {
-            g.bevel(v3(s * 1.0 - 0.08, 0.80, -0.08), v3(s * 1.0 + 0.08, 2.35, 0.08), 0.015);
-        }
-        g.bar(v3(-1.02, 1.62, 0.0), v3(1.02, 1.62, 0.0), 0.07, 0.07, 12);
-        g.at(Vec3::ZERO, |g| houses::roof(g, -1.05, 1.05, -0.85, 0.85, 2.30, 0.80, 0.22, TILE, 99));
-    }));
 }
 
 /// Smaller things that make it a town: lanterns for the evening, hats, lamps.

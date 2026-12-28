@@ -169,4 +169,6 @@ fn the_oak_can_be_climbed_to_the_sky() {
     ok(&b, "and the day put away", r);
     let r = greenwood::down(&mut b);
     ok(&b, "and down with the sun", r);
+    let r = greenwood::well(&mut b);
+    ok(&b, "and down the well", r);
 }

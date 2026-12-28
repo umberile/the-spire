@@ -12,6 +12,7 @@ pub mod orchard;
 pub mod porter;
 pub mod trees;
 pub mod water;
+pub mod well;
 
 use crate::dials::Dial;
 use crate::geo::*;
@@ -133,6 +134,8 @@ pub fn build() -> World {
     let loft = loft::build(&mut w);
     loft::cars(&mut w, loft, green);
     w.link((green, "sky"), (loft, "green"));
+    let street = well::street(&mut w);
+    w.link((green, "well"), (street, "green"));
     // To stay, and not only on the way past.
     w.rules.push(Rule {
         flag: "five",
