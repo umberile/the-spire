@@ -5,6 +5,7 @@ pub mod green;
 pub mod homes;
 pub mod houses;
 pub mod kit;
+pub mod loft;
 pub mod night;
 pub mod oak;
 pub mod orchard;
@@ -105,10 +106,10 @@ pub fn sky(h: f32) -> Env {
         zenith: c(a.1, b.1),
         horizon,
         glow: c(a.3, b.3),
-        ground: horizon * 0.22,
+        ground: horizon * 0.55,
         ambient_up: c(a.4, b.4),
         ambient_down: c(a.5, b.5),
-        mist: horizon * 0.80,
+        mist: horizon,
         // It lies thicker before the sun is on it.
         mist_density: mix(0.0011, 0.010, smooth(3.0, 5.5, h) * smooth(8.0, 6.2, h)),
         exposure: mix(a.6, b.6, t),
@@ -129,6 +130,9 @@ pub fn build() -> World {
     let night = night::build(&mut w, &kinds, &sown);
     let lampman = homes::lampman(&mut w);
     let end = homes::end_house(&mut w, &kinds, &sown);
+    let loft = loft::build(&mut w);
+    loft::cars(&mut w, loft, green);
+    w.link((green, "sky"), (loft, "green"));
     // To stay, and not only on the way past.
     w.rules.push(Rule {
         flag: "five",

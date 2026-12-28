@@ -1126,7 +1126,8 @@ impl Renderer {
         for (i, (n, px)) in atlas.shrunk().iter().enumerate() {
             write_r8(&self.gpu.queue, &t, i as u32, *n as u32, px);
         }
-        let meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
+        let mut meshes: Vec<GpuMesh> = w.meshes.iter().map(|m| self.upload_mesh(m)).collect();
+        w.bright.iter().for_each(|&m| meshes[m].casts = false);
         self.world = Some(GpuWorld { areas, meshes, glyphs: t.create_view(&Default::default()), bytes });
         self.bind = None;
     }

@@ -15,6 +15,11 @@ pub struct World {
     pub nodes: Vec<Node>,
     pub rules: Vec<Rule>,
     pub parts: Vec<Part>,
+    /// Those of them that are nowhere at all until they first stir: what comes
+    /// in by a hole in the sky, and would be seen waiting outside it.
+    pub shy: Vec<usize>,
+    /// Meshes that throw no shadow, such as whatever the light is coming from.
+    pub bright: Vec<usize>,
     pub plates: Vec<Plate>,
     pub lenses: Vec<Lens>,
     pub mirrors: Vec<Mirror>,
@@ -164,6 +169,8 @@ impl World {
             p.hull = p.hull.map(|m| m + m0);
             p.on = p.on.map(|k| k + p0);
         }
+        self.shy.extend(o.shy.iter().map(|k| k + p0));
+        self.bright.extend(o.bright.iter().map(|m| m + m0));
         o.plates.iter_mut().for_each(|x| x.area += a0);
         o.lenses.iter_mut().for_each(|x| (x.area, x.on) = (x.area + a0, x.on.map(|p| p + p0)));
         o.eyes.iter_mut().for_each(|x| x.area += a0);

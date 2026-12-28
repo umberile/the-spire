@@ -410,7 +410,7 @@ impl<'a> Frame<'a> {
             let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
             let iso = Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t));
             let m = &sim.parts[k];
-            if p.motion == Motion::Here && m.x < 0.5 {
+            if p.motion == Motion::Here && m.x < 0.5 || sim.nowhere(k) {
                 continue;
             }
             let mut burn = None;
@@ -467,6 +467,9 @@ impl<'a> Frame<'a> {
                 continue;
             }
             let d = &world.wicks[i];
+            if d.part.is_some_and(|k| sim.nowhere(k)) {
+                continue;
+            }
             let (area, pos) = match (d.body, d.part) {
                 (Some(b), _) => (sim.bodies[b].area, mix(b).point(d.pos)),
                 (_, Some(k)) => (d.area, sim.prev_poses[k].point(d.pos).lerp(sim.poses[k].point(d.pos), t)),

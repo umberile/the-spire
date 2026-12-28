@@ -165,4 +165,8 @@ fn the_oak_can_be_climbed_to_the_sky() {
     b.sim.flags.insert("five".into());
     let r = greenwood::lampman(&mut b).and_then(|_| greenwood::oak(&mut b));
     ok(&b, "up the oak", r);
+    let r = greenwood::loft(&mut b);
+    ok(&b, "and the day put away", r);
+    let r = greenwood::down(&mut b);
+    ok(&b, "and down with the sun", r);
 }

@@ -949,6 +949,32 @@ The boys have had the ladder. They wanted to see was there anything behind. I ha
 She could do with a rest. You can see it if you look at her sideways.
 
 ~If anybody has got up here for the crank: it is five o'clock at last, and I have gone to see about some tea."),
+    d("evenings-book", "Evenings, received", Kind::Ledger,
+"GREENWOOD. Evenings, one daily, delivered to the back door. C.V.
+
+1st. Read.
+
+2nd. Read.
+
+3rd. Sat in the window with it open. They come with everything still in. This one had swifts, and two people being called in to supper, who did not want to come.
+
+4th. Read.
+
+9th. Slept through it. They are very good for that.
+
+10th. The same.
+
+31st. Had three at once, to see. It does not last any longer. It is only thicker.
+
+40th. Rain. Sent it back. They sent it again.
+
+112th. I find I have not been opening them. They stack.
+
+~They are in the long cellar, on the left, behind the harvests. Must remember to use some.
+
+~Sir, that is the whole of my working life you have got down there. J. Tallow
+
+~So it is. You may have the 40th. C.V."),
     d("aske-book", "An exercise book", Kind::Ledger,
 "It is still this afternoon, and he is still here. I put that first every time.
 

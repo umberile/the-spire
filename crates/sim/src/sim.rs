@@ -928,6 +928,7 @@ impl Sim {
                     let to = self.poses[k].p - self.player.eye();
                     w.parts[k].area == self.player.area && to.length() < 16.0 && to.normalize_or_zero().dot(self.player.look()) < 0.1
                 }),
+                When::Away(id, far) => w.bodies.iter().zip(&self.bodies).any(|(d, b)| d.id == id && (b.area != d.area || b.pos.distance(d.pose.p) >= far)),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {

@@ -635,6 +635,8 @@ pub enum When {
     Since(&'static str, f32),
     /// The traveller is near this part and facing away from it.
     Unseen(&'static str),
+    /// This loose thing is at least so far from where it was put.
+    Away(&'static str, f32),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.

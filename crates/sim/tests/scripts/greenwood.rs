@@ -3,6 +3,7 @@ use glam::Vec3;
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 use spire_sim::level::Art;
+use spire_sim::player::Input;
 use spire_sim::sim::Focus;
 
 pub use super::exchange::here;
@@ -427,4 +428,86 @@ pub fn oak(b: &mut Bot) -> Res {
         return Err(format!("not on the sky: {}", b.place()));
     }
     b.path(&[HATCH.with_z(HATCH.z + 2.6)])
+}
+
+/// Behind the sky: put the day away in the right order, and go down with it.
+pub fn loft(b: &mut Bot) -> Res {
+    use spire_sim::places::greenwood::loft::{BAGS, CHOCK, CORD, DECK, KNOCK, TIP, TRAY};
+    use spire_sim::places::greenwood::oak::HATCH;
+    // In by the hatch, feet towards the rafters.
+    b.walk(HATCH.with_y(32.0), 0.3, 8.0, |s| !s.player.grounded || s.world.areas[s.player.area].name == "behind-the-sky")?;
+    b.land()?;
+    here(b, "behind-the-sky")?;
+    b.wait(1.0);
+    b.need("in-the-loft")?;
+    let over = b.sim.player.pos.y;
+    b.path(&[v3(1.0, over, 4.6), v3(-2.9, over, 4.6)])?;
+    b.upright()?;
+    b.path(&[v3(-2.9, DECK, 0.7)])?;
+    b.use_thing("evenings-book")?;
+    // The left half of the night, by fire.
+    b.path(&[v3(-4.6, DECK, -0.6)])?;
+    b.burn(CORD)?;
+    b.wait(4.0);
+    b.need("night-left")?;
+    // The right, by weight.
+    b.path(&[v3(-1.4, DECK, 4.6), v3(4.0, DECK, 4.6), v3(9.0, DECK, 1.8)])?;
+    b.move_to("sky-bag-1", TRAY + Vec3::Y * 0.55)?;
+    b.path(&[v3(12.0, DECK, 1.6)])?;
+    let _ = BAGS;
+    b.move_to("sky-bag-2", TRAY + v3(0.0, 0.25, 0.0))?;
+    b.wait(2.0);
+    b.need("night-right")?;
+    until(b, "night-down", true, 14.0)?;
+    // The stars, from where he stood to do them.
+    b.path(&[v3(6.0, DECK, 6.4)])?;
+    let w = b.sim.world.clone();
+    let area = b.sim.player.area;
+    let i = (0..w.roses.len()).find(|&i| w.roses[i].area == area).unwrap();
+    b.plumb_to(i)?;
+    b.path(&[v3(KNOCK.x, over, KNOCK.z + 0.8)])?;
+    b.use_thing("star-knocker")?;
+    b.wait(1.0);
+    b.sing()?;
+    b.wait(4.0);
+    b.need("stars-out")?;
+    b.path(&[v3(KNOCK.x, over, 5.4)])?;
+    b.upright()?;
+    // And the sun, from the end of the walk.
+    b.path(&[v3(4.4, DECK, 2.6), v3(2.9, DECK, 0.0), v3(1.0, DECK, -0.6), v3(1.0, DECK, TIP + 0.8)])?;
+    b.choose(Art::Manus)?;
+    b.look_at(CHOCK)?;
+    b.press_cast();
+    for _ in 0..50 {
+        b.tick(Input { wheel: -1, ..Default::default() });
+    }
+    if b.sim.held.is_some() {
+        b.press_cast();
+    }
+    b.wait(1.0);
+    b.need("chock-out")?;
+    b.path(&[v3(1.0, DECK, -0.4), v3(3.3, DECK, 0.2), v3(3.3, DECK, 4.8), v3(1.0, DECK, 5.0)])?;
+    b.wait(1.0);
+    b.walk(HATCH.with_y(DECK + 0.1), 0.25, 6.0, |s| s.flags.contains("evening"))?;
+    b.wait(0.6);
+    b.need("evening")
+}
+
+/// Down with the sun, and out on to a green that has got its evening.
+pub fn down(b: &mut Bot) -> Res {
+    let from = b.sim.player.pos.y;
+    for _ in 0..60 {
+        b.wait(0.7);
+        if b.sim.flags.contains("landed") {
+            break;
+        }
+    }
+    here(b, "the-green")?;
+    b.need("landed")?;
+    if from - b.sim.player.pos.y < 30.0 {
+        return Err(format!("did not come down: {}", b.place()));
+    }
+    b.wait(1.5);
+    b.need("green:night")?;
+    b.path(&[v3(1.0, 0.0, 5.0)])
 }

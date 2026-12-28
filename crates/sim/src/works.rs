@@ -171,13 +171,19 @@ impl Sim {
         p.on.map_or(own, |j| own.then(&self.world.parts[j].pose.inv()).then(&self.poses[j]))
     }
 
+    /// Not stirred yet, and not to be seen until it has: this part, or whatever
+    /// it is fixed to.
+    pub fn nowhere(&self, k: usize) -> bool {
+        self.parts[k].x == 0.0 && self.world.shy.contains(&k) || self.world.parts[k].on.is_some_and(|j| self.nowhere(j))
+    }
+
     /// Put a part's triangles where the part is.
     pub(crate) fn reshape(&mut self, k: usize) {
         let iso = self.poses[k];
         let gone = match self.world.parts[k].motion {
             Motion::Burn { .. } => self.parts[k].x > 0.5,
             Motion::Here => self.parts[k].x < 0.5,
-            _ => false,
+            _ => self.nowhere(k),
         };
         let s = &mut self.shapes[k];
         s.now.clear();

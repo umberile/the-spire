@@ -38,10 +38,11 @@ pub const WINCH: Vec3 = Vec3::new(AT.x - 3.95, 0.0, AT.z + 2.1);
 pub const SHAFT: Vec3 = Vec3::new(WINCH.x - 0.42, 0.92, WINCH.z);
 
 /// Whether anything of this size may grow here: not across the gallery, nor
-/// over the end of it.
+/// over the end of it, nor in the way of what comes down from the hatch.
 pub fn clear(c: Vec3, r: f32) -> bool {
     let p = v3(0.0, G - 0.7, c.z.clamp(F, OUT + 2.0));
-    (c - p).length() > r + 1.3
+    let d = AT + c - HATCH;
+    (c - p).length() > r + 1.3 && v2(d.x, d.z).length() > r + 1.7
 }
 
 pub fn hatch() -> Iso {
