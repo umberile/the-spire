@@ -434,6 +434,15 @@ mod tests {
             (16, [0.4, 1.64, 7.6], TWO), (17, [0.0, 1.64, 3.0], &[(180.0, -10.0)]),
         ]);
     }
+    #[test]
+    fn the_greenwood_draws_cleanly() {
+        const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
+        look_over("greenwood", 2, (640, 360), &[
+            (0, [0.0, 1.64, 9.0], TWO), (1, [-7.0, 1.64, 16.0], &[(-30.0, 4.0), (90.0, 0.0), (180.0, 20.0)]), (1, [5.5, 12.0, -1.0], &[(0.0, -10.0)]),
+            (2, [0.0, 1.64, 12.0], TWO), (3, [-10.0, 1.64, 1.0], &[(-90.0, 0.0)]), (4, [13.0, 1.64, 0.5], &[(90.0, 0.0)]),
+            (7, [1.0, 34.2, 6.6], TWO), (9, [-5.6, 1.9, -9.5], &[(-140.0, 2.0), (180.0, 0.0)]),
+        ]);
+    }
     /// Shadows are kept from one picture to the next. After walking, turning and
     /// moving things about they must be what they would be drawn from nothing.
     fn keeps_up(area: usize, eyes: f32, from: Vec3, to: Vec3, at: Vec3, crates: impl Fn(&spire_sim::sim::Sim, f32, usize) -> Vec3) {
