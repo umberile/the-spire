@@ -502,8 +502,18 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     g.at(-BLADE, gnomon);
     // Not wiped.
     g.mat(Mat::Plaster, [0.46, 0.04, 0.05]);
-    for (y, z, r0) in [(0.120f32, -0.085f32, 0.014f32), (0.090, -0.070, 0.010), (0.150, -0.102, 0.009)] {
-        g.with(Affine3A::from_scale_rotation_translation(v3(0.0075, r0, r0 * 1.5), Quat::IDENTITY, v3(0.0, y, z) - BLADE), |g| ball(g, 7));
+    // Jam, along the edge that did the cutting, and crumbs in it.
+    let edge = |t: f32| v3(0.0, 0.030 + 0.135 * t, 0.043 - 0.142 * t);
+    let mut q = Rng::new(612);
+    for k in 0..16 {
+        let t = 0.16 + 0.70 * k as f32 / 15.0;
+        let p = edge(t) + v3(0.0, -0.006 - 0.010 * q.f(), -0.006 - 0.008 * q.f());
+        g.mat(Mat::Plaster, [0.42 + 0.10 * q.f(), 0.03, 0.04]);
+        g.with(Affine3A::from_scale_rotation_translation(v3(0.0068, 0.005 + 0.007 * q.f(), 0.010), Quat::from_rotation_x(-0.81), p - BLADE), |g| ball(g, 7));
+        if k % 3 == 1 {
+            g.mat(Mat::Plaster, [0.80, 0.60, 0.32]);
+            g.with(Affine3A::from_scale_rotation_translation(v3(0.0088, 0.0040, 0.0045), Quat::IDENTITY, p - BLADE + Vec3::Y * 0.004), |g| ball(g, 6));
+        }
     }
     w.meshes.push(g.mesh);
     let mesh = w.meshes.len() - 1;

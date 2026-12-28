@@ -170,7 +170,9 @@ pub fn head(y: &mut Hedges, g: &mut Geo, hat: usize, seed: u64) {
 pub fn teacup(g: &mut Geo, full: bool) {
     g.mat(Mat::Marble, [0.90, 0.88, 0.82]);
     g.lathe(&[v2(0.0, 0.002), v2(0.030, 0.002), v2(0.070, 0.012), v2(0.072, 0.016), v2(0.030, 0.008), v2(0.0, 0.008)], 22);
-    g.at(Vec3::Y * 0.008, |g| g.lathe(&[v2(0.0, 0.0), v2(0.020, 0.0), v2(0.022, 0.006), v2(0.034, 0.024), v2(0.041, 0.052), v2(0.039, 0.052), v2(0.031, 0.026), v2(0.0, 0.012)], 22));
+    g.at(Vec3::Y * 0.008, |g| g.lathe(&[v2(0.0, 0.0), v2(0.020, 0.0), v2(0.022, 0.006)], 26));
+    g.at(Vec3::Y * 0.008, |g| g.lathe(&thrown(&[v2(0.022, 0.006), v2(0.030, 0.014), v2(0.036, 0.030), v2(0.041, 0.052)], 4), 26));
+    g.at(Vec3::Y * 0.008, |g| g.lathe(&[v2(0.041, 0.052), v2(0.039, 0.052), v2(0.034, 0.030), v2(0.0, 0.012)], 26));
     let ear: Vec<Vec3> = (0..=8).map(|i| { let a = -1.4 + 2.8 * i as f32 / 8.0; v3(0.036 + 0.018 * a.cos(), 0.036 + 0.017 * a.sin(), 0.0) }).collect();
     g.sweep(&ngon(5, 0.0035, 0.0), &ear, Vec3::Z, false, true);
     if full {
@@ -182,7 +184,9 @@ pub fn teacup(g: &mut Geo, full: bool) {
 /// Spout along +x.
 pub fn teapot(g: &mut Geo, glaze: Tint) {
     g.mat(Mat::Marble, glaze);
-    g.lathe(&[v2(0.0, 0.004), v2(0.062, 0.0), v2(0.064, 0.010), v2(0.095, 0.040), v2(0.112, 0.085), v2(0.100, 0.130), v2(0.062, 0.152), v2(0.058, 0.158), v2(0.050, 0.164), v2(0.020, 0.176), v2(0.012, 0.184), v2(0.018, 0.196), v2(0.010, 0.208), v2(0.0, 0.210)], 28);
+    g.lathe(&[v2(0.0, 0.004), v2(0.062, 0.0), v2(0.064, 0.010)], 36);
+    g.lathe(&thrown(&[v2(0.064, 0.010), v2(0.095, 0.036), v2(0.112, 0.082), v2(0.100, 0.128), v2(0.062, 0.152)], 5), 36);
+    g.lathe(&thrown(&[v2(0.060, 0.154), v2(0.050, 0.163), v2(0.020, 0.174), v2(0.012, 0.184), v2(0.019, 0.197), v2(0.010, 0.208), v2(0.0, 0.210)], 4), 28);
     let spout: Vec<Vec3> = (0..=8).map(|i| { let t = i as f32 / 8.0; v3(0.088 + 0.105 * t, 0.060 + 0.105 * t.powf(1.6), 0.0) }).collect();
     g.loft(spout.len(), Vec3::Z, false, true, 10, |i| spout[i], |i, k| Vec2::from_angle(TAU * k as f32 / 10.0) * mix2(0.026, 0.011, i as f32 / 8.0));
     let ear: Vec<Vec3> = (0..=12).map(|i| { let a = 1.15 + 3.98 * i as f32 / 12.0; v3(-0.108 + 0.055 * a.cos(), 0.085 + 0.052 * a.sin(), 0.0) }).collect();
@@ -586,7 +590,7 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
     let c = TEA;
     b.solid("tea table", Support::Rests, |g| g.at(c, |g| {
         g.mat(Mat::Wood, [0.42, 0.33, 0.22]);
-        g.bevel(v3(-hw, y - 0.05, -l), v3(hw, y - 0.004, l), 0.008);
+        g.bevel(v3(-hw + 0.02, y - 0.05, -l + 0.02), v3(hw - 0.02, y - 0.004, l - 0.02), 0.008);
         for z in [-l + 0.45, 0.0, l - 0.45] {
             for s in [-1.0f32, 1.0] {
                 g.bar(v3(s * 0.46, 0.0, z), v3(s * 0.20, y - 0.04, z), 0.030, 0.026, 7);
@@ -601,9 +605,10 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
             for front in [true, false] {
                 let f = |i: usize, j: usize| {
                     let (u, v) = (i as f32 / n as f32, j as f32 / 4.0);
+                    // Every fold dies out at the corners, where two sides meet.
                     let end = (u.min(1.0 - u) * d.length() / 0.25).min(1.0);
-                    let fold = ((u * d.length() * 9.0).sin() * 0.022 + (u * d.length() * 23.0).sin() * 0.006) * v * end + 0.012 * v;
-                    a + d * u + out * (0.004 + fold) - Vec3::Y * (0.29 + 0.012 * (u * d.length() * 5.0).sin()) * v
+                    let fold = ((u * d.length() * 9.0).sin() * 0.022 + (u * d.length() * 23.0).sin() * 0.006 + 0.012) * v * end;
+                    a + d * u + out * (fold - 0.002) - Vec3::Y * (0.001 + (0.29 + 0.012 * (u * d.length() * 5.0).sin()) * v)
                 };
                 for i in 0..n {
                     for j in 0..4 {
@@ -662,7 +667,8 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
             g.place(edge.with_y(0.0), q, |g| {
                 g.at(v3(0.05, 0.0, 0.0), |g| fittings::plate(g, 0.085));
                 g.at(v3(-0.17, 0.0, 0.07), |g| teacup(g, true));
-                g.at(v3(0.17, 0.004, 0.0), |g| fittings::cutlery(g, 1));
+                // Its points away from whoever is to use it.
+                g.place(v3(0.145, 0.004, -0.02), Quat::from_rotation_y(PI), |g| fittings::cutlery(g, 1));
             });
         }
         g.at(v3(-0.05, 0.0, 0.95), |g| g.turn(0.7, |g| teapot(g, [0.42, 0.26, 0.17])));
@@ -693,8 +699,16 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
         b.a.steam.push(Steam { pos: c + v3(0.04 * z, y + 0.22, z), size: 0.05, when: "", until: "" });
     }
     b.interact(Interact::new("teapot", "Lift the lid", Verb::Listen(&["Something small is asleep in it, with its tail round it. It has been drinking the tea.", "Still asleep. You put the lid back on quietly, the way one closes a nursery door."]), c + v3(0.08, y + 0.12, -0.95), 0.14, 2.2));
-    b.interact(Interact::new("place-card", "Read the card by the empty place", Verb::Read("green-card"), c + v3(hw - 0.12, y + 0.06, 1.75 + 0.28), 0.12, 2.2));
-    b.solid("place card", Support::Rests, |g| g.place(c + v3(hw - 0.12, y, 1.75 + 0.28), Quat::from_rotation_y(FRAC_PI_2), |g| fittings::card(g, 0.11, 0.07)));
+    b.interact(Interact::new("place-card", "Read the card by the empty place", Verb::Read("green-card"), c + v3(hw - 0.40, y + 0.04, 1.75), 0.12, 2.2));
+    // Folded, and stood up at the head of the plate.
+    let tent = Iso::yaw(c + v3(hw - 0.40, y, 1.75), FRAC_PI_2);
+    b.solid("place card", Support::Rests, |g| g.place(tent.p, tent.q, |g| {
+        g.mat(Mat::Paper, [0.90, 0.84, 0.66]);
+        for s in [0.0f32, PI] {
+            g.place(Vec3::ZERO, Quat::from_rotation_y(s) * Quat::from_rotation_x(-0.42), |g| g.boxy(v3(-0.065, 0.0, 0.0315), v3(0.065, 0.078, 0.0330)));
+        }
+    }));
+    b.a.signs.push(Sign { text: "CORIN", pose: Iso::new(tent.point(Quat::from_rotation_x(-0.42) * v3(0.0, 0.042, 0.0334)), tent.q * Quat::from_rotation_x(-0.42)), w: 0.11, h: 0.05, size: 0.026, ink: [0.20, 0.12, 0.10], ..Default::default() });
     // Somebody was in the middle of this.
     b.solid("shears", Support::Rests, |g| g.place(c + v3(-1.9, 0.012, 2.45), Quat::from_rotation_y(0.8), |g| {
         for s in [-1.0f32, 1.0] {
@@ -741,15 +755,22 @@ pub fn wedge(g: &mut Geo) {
     g.sweep(&ngon(5, 0.004, 0.0), &string, Vec3::Y, true, false);
 }
 
+/// How far a string between two hooks has come down, `t` of the way along it.
+fn strung(a: Vec3, c: Vec3, t: f32) -> Vec3 {
+    a.lerp(c, t) - Vec3::Y * a.distance(c) * 0.042 * 4.0 * t * (1.0 - t)
+}
+
 /// Smaller things that make it a town: lanterns for the evening, hats, lamps.
 fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
-    // Strung across for the evening, and never lit.
+    // Strung across for the evening, and never lit: over the corners, where
+    // they are in nobody's way and in front of nobody's clock.
     let h = hall();
     let ties = [
-        (h.point(v3(3.95, 4.9, 0.1)), side(2).point(v3(8.2, 5.1, 0.46))),
+        (h.point(v3(-3.95, 4.9, -2.5)), side(1).point(v3(8.6, 5.1, 0.46))),
         (h.point(v3(3.95, 4.9, -5.0)), side(0).point(v3(-6.4, 5.1, 0.46))),
         (side(3).point(v3(-9.8, 5.1, 0.46)), side(2).point(v3(-9.8, 5.1, 0.46))),
-        (side(1).point(v3(-9.6, 5.1, 0.46)), side(2).point(v3(16.2, 5.1, 0.46))),
+        (side(1).point(v3(-8.0, 5.1, 0.46)), side(2).point(v3(13.4, 5.1, 0.46))),
+        (side(0).point(v3(12.0, 5.1, 0.46)), side(3).point(v3(-12.0, 5.1, 0.46))),
     ];
     let dyes: [Tint; 5] = [[0.78, 0.26, 0.18], [0.86, 0.62, 0.20], [0.34, 0.50, 0.46], [0.84, 0.76, 0.58], [0.60, 0.30, 0.42]];
     let mut glow = Geo::default();
@@ -759,15 +780,14 @@ fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let hall = h.dir(Vec3::X);
         for (i, (a, c)) in ties.iter().enumerate() {
             let into = |k: usize| -side(k).dir(Vec3::Z);
-            let (p, q) = [(-hall, into(2)), (-hall, into(0)), (into(3), into(2)), (into(1), into(2))][i];
+            let (p, q) = [(hall, into(1)), (-hall, into(0)), (into(3), into(2)), (into(1), into(2)), (into(0), into(3))][i];
             for (e, d) in [(*a, p), (*c, q)] {
                 g.bar(e - d * 0.03, e + d * 0.62, 0.011, 0.011, 6);
             }
         }
         for (i, (a, c)) in ties.iter().enumerate() {
             let l = a.distance(*c);
-            let sag = l * 0.075;
-            let at = |t: f32| a.lerp(*c, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
+            let at = |t: f32| strung(*a, *c, t);
             g.mat(Mat::Leather, [0.16, 0.13, 0.10]);
             g.sweep(&ngon(4, 0.008, 0.0), &(0..=24).map(|k| at(k as f32 / 24.0)).collect::<Vec<_>>(), Vec3::Y, false, false);
             let n = (l / 1.9) as usize;
@@ -779,7 +799,7 @@ fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 g.bar(p, p - Vec3::Y * 0.10, 0.004, 0.004, 4);
                 g.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, dye, false));
                 // The same again, a hair larger, with a candle in it.
-glow.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, [dye[0] * 0.42, dye[1] * 0.28, dye[2] * 0.13], true));
+                glow.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, [dye[0] * 0.42, dye[1] * 0.28, dye[2] * 0.13], true));
             }
         }
     }).far = false;
@@ -787,7 +807,7 @@ glow.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, [dye[0] * 0.42, dye[1] * 0
     w.parts[me].solid = false;
     for (a, c) in ties {
         for t in [0.28f32, 0.72] {
-            let p = a.lerp(c, t) - Vec3::Y * a.distance(c) * 0.075 * 4.0 * t * (1.0 - t);
+            let p = strung(a, c, t);
             b.a.beacons.push(Beacon { flag: "green:dusk", pos: p - Vec3::Y * 0.3, size: 0.0, color: v3(1.0, 0.60, 0.26) * 1.3, reach: 10.0 });
         }
     }
@@ -797,7 +817,7 @@ glow.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, [dye[0] * 0.42, dye[1] * 0
     let at = Iso::new(f.point(v3(-21.2, 0.022, 1.25)), f.q);
     b.solid("hat stall", Support::Rests, |g| g.place(at.p, at.q, |g| {
         props::table(g, 1.5, 0.62, 0.78);
-        for (i, (x, z)) in [(-0.45f32, 0.02f32), (0.12, -0.05), (0.52, 0.10)].into_iter().enumerate() {
+        for (i, (x, z)) in [(-0.45f32, 0.02f32), (0.04, -0.05), (0.50, 0.06)].into_iter().enumerate() {
             g.at(v3(x, 0.78, z), |g| {
                 g.mat(Mat::Wood, [0.55, 0.42, 0.28]);
                 let hh = [0.23f32, 0.10, 0.12][i];

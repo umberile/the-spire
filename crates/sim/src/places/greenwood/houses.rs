@@ -325,7 +325,7 @@ impl House {
     pub fn build(&self, g: &mut Geo) {
         let (low, high) = self.holes();
         let h = self.w * 0.5;
-        g.mat(Mat::Rubble, [0.86, 0.80, 0.68]);
+        g.mat(Mat::Ashlar, [0.62, 0.57, 0.48]);
         // The plinth, broken for the door.
         let (l, r) = (self.door - DOOR.w * 0.5, self.door + DOOR.w * 0.5);
         for (a, b) in [(-h - 0.05, l - 0.006), (r + 0.006, h + 0.05)] {
@@ -388,7 +388,7 @@ impl House {
         }
         // A chimney, with a pot.
         let c = v3(h * 0.55 * if self.seed % 2 == 0 { 1.0 } else { -1.0 }, 0.0, -self.d * 0.62);
-        g.mat(Mat::Rubble, [0.92, 0.62, 0.46]);
+        g.mat(Mat::Brick, [1.0, 0.95, 0.90]);
         let top = HIGH + up + 0.9;
         g.boxy(v3(c.x - 0.36, HIGH - 0.2, c.z - 0.28), v3(c.x + 0.36, top, c.z + 0.28));
         g.mat(Mat::Carved, [0.74, 0.62, 0.50]);

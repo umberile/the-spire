@@ -124,14 +124,14 @@ fn street_window(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static s
 /// A hearth in the back wall at z = 0, facing -z, with a small fire in it, and
 /// its chimney up to a ceiling `high` off the floor.
 fn hearth(g: &mut Geo, high: f32) {
-    g.mat(Mat::Rubble, [0.80, 0.52, 0.40]);
+    g.mat(Mat::Brick, [0.92, 0.84, 0.76]);
     for s in [-1.0f32, 1.0] {
         g.boxy(v3(s * 0.70 - 0.20, 0.0, -0.52), v3(s * 0.70 + 0.20, 1.32, 0.02));
     }
     g.boxy(v3(-0.52, 0.0, -0.10), v3(0.52, 1.32, 0.02));
     g.mat(Mat::Slate, [0.05, 0.045, 0.04]);
     g.quad(v3(0.50, 0.02, -0.105), v3(-0.50, 0.02, -0.105), v3(-0.50, 1.10, -0.105), v3(0.50, 1.10, -0.105));
-    g.mat(Mat::Rubble, [0.80, 0.52, 0.40]);
+    g.mat(Mat::Brick, [0.92, 0.84, 0.76]);
     g.boxy(v3(-0.52, 1.08, -0.52), v3(0.52, 1.34, 0.02));
     g.mat(fittings::SMOOTH, shade(WALLS, 0.94));
     g.boxy(v3(-0.80, 1.45, -0.44), v3(0.80, high + 0.02, 0.02));

@@ -424,7 +424,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     let stake = v3(9.4, 0.0, -5.2);
     b.solid("stone and sword", Support::Rests, |g| g.at(stake, |g| {
         let mut r = Rng::new(8700);
-        g.mat(Mat::Rubble, [0.46, 0.45, 0.42]);
+        g.mat(Mat::Rock, [0.62, 0.61, 0.58]);
         g.with(Affine3A::from_scale_rotation_translation(v3(0.46, 0.30, 0.36), Quat::from_rotation_y(0.4), Vec3::Y * 0.12), |g| ball(g, 9));
         g.mat(Mat::Iron, [0.62, 0.63, 0.65]);
         g.place(v3(0.03, 0.30, 0.0), Quat::from_rotation_z(-0.10), |g| {

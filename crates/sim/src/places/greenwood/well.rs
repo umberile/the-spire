@@ -41,7 +41,7 @@ pub fn head() -> Iso {
 pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let at = head();
     b.solid("well", Support::Fixed, |g| g.place(at.p, at.q, |g| {
-        g.mat(Mat::Rubble, [0.80, 0.74, 0.62]);
+        g.mat(Mat::Ashlar, [0.62, 0.57, 0.48]);
         g.lathe(&[v2(1.02, -0.2), v2(1.0, 0.72), v2(0.72, 0.72), v2(0.72, -1.0)], 30);
         g.mat(Mat::Carved, COPING);
         g.lathe(&[v2(1.08, 0.70), v2(1.08, 0.80), v2(1.04, 0.84), v2(0.72, 0.84), v2(0.70, 0.80), v2(0.70, 0.70)], 30);
@@ -65,7 +65,7 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
         houses::roof(g, -1.05, 1.05, -0.85, 0.85, 3.02, 0.80, 0.22, houses::TILE, 99);
     }));
     b.solid("shaft", Support::Fixed, |g| g.place(at.p, at.q, |g| {
-        g.mat(Mat::Rubble, [0.46, 0.47, 0.42]);
+        g.mat(Mat::Ashlar, [0.36, 0.37, 0.33]);
         // Round as far as the mason's patience went, and square after that.
         let n = 32;
         for k in 0..n {

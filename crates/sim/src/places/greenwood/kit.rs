@@ -240,11 +240,11 @@ impl Hedges {
         });
         let mut g = Foliage { sway: 0.004, ..Default::default() };
         let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
-        let l = f32::min(0.13, half.min_element() * 1.2);
-        for _ in 0..(face * 200.0) as usize + 14 {
+        let l = f32::min(0.13, half.min_element() * 0.95).max(0.045);
+        for _ in 0..(face * 200.0 * (0.13 / l).powf(1.3)) as usize + 14 {
             let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
             let n = (d / half).normalize();
-            let p = c + d * (half - r.range(0.0, 0.035));
+            let p = c + d * (half - r.range(0.0, 0.25) * l);
             let tone = r.range(0.84, 1.20) * mix(0.80, 1.12, d.y * 0.5 + 0.5);
             g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
             g.open = mix(0.62, 1.0, d.y * 0.5 + 0.5);
@@ -254,7 +254,7 @@ impl Hedges {
             let l = l * r.range(0.8, 1.2);
             g.hang(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, Leaf::BOUGH + 3);
         }
-        self.all.push((mid, g, 5.0));
+        self.all.push((mid, g, 7.0));
     }
 
     /// Somebody clipped out of one bush: limbs that run together, each a string
@@ -387,6 +387,23 @@ pub fn turf(g: &mut Geo, lo: Vec2, hi: Vec2) {
             g.quad(at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j));
         }
     }
+}
+
+/// The outline of something thrown on a wheel, drawn smoothly through these
+/// points: `n` steps from each to the next.
+pub fn thrown(p: &[Vec2], n: usize) -> Vec<Vec2> {
+    let at = |i: isize| p[i.clamp(0, p.len() as isize - 1) as usize];
+    let mut out = vec![];
+    for i in 0..p.len() as isize - 1 {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        for k in 0..n {
+            let t = k as f32 / n as f32;
+            let q = 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+            out.push(q.max(Vec2::ZERO));
+        }
+    }
+    out.push(*p.last().unwrap());
+    out
 }
 
 /// A tortoise, going along +z, with a good many years on its back. Words on
@@ -674,7 +691,7 @@ pub fn sundial(w: &mut World, b: &mut AreaBuilder, area: usize, d: &'static str,
 
 /// The blade itself, standing on the plate with its slope to the north.
 pub fn gnomon(g: &mut Geo) {
-    g.mat(Mat::Bronze, [0.42, 0.36, 0.24]);
+    g.mat(Mat::Bronze, [0.74, 0.60, 0.36]);
     let t = 0.0055;
     // Foot, heel, tip; a leaf cut out of the middle would be a nicety.
     let p = [v2(0.075, -0.004), v2(-0.115, -0.004), v2(-0.115, 0.185)];
