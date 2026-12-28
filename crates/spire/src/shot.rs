@@ -203,7 +203,10 @@ fn walk(world: &std::sync::Arc<spire_sim::world::World>, r: &mut Renderer, (w, h
                     r.snapshot(w, h, Some(&f));
                 }
             }
+            let t = std::time::Instant::now();
             each(r.snapshot(w, h, Some(&f)))?;
+            let s = r.stats;
+            println!("{}k triangles, {} shadow draws of {}k, {:.2} s", s.tris / 1000, s.shadow_draws, s.shadow_tris / 1000, t.elapsed().as_secs_f32());
         }
     }
     Ok(())

@@ -230,7 +230,7 @@ struct GpuGrove {
 }
 
 /// What share of a tree's leaves each slice of the sun's shadow is drawn with.
-const SHADING: [f32; 4] = [0.75, 0.55, 0.32, 0.18];
+const SHADING: [f32; 4] = [0.55, 0.38, 0.22, 0.13];
 
 impl GpuGrove {
     /// Stand them here.

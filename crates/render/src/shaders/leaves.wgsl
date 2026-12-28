@@ -124,8 +124,15 @@ struct Kept { @builtin(sample_mask) mask: u32 }
     if (this_side(i.pos) || c == 0u) { discard; }
     return Kept(c);
 }
+/// In a shadow only whether there is leaf or not: one dot of the picture, read
+/// as it is from the copy of about the right size. The edge is softened later,
+/// and there are millions of these.
 @fragment fn fs_leaf_shadow(i: LeafOut) {
-    if (covered(i) < 0.5) { discard; }
+    let big = max(length(dpdx(i.uv)), length(dpdy(i.uv))) * f32(textureDimensions(tex_albedo).x);
+    let copy = clamp(log2(big + 1e-6), 0.0, 6.0);
+    let size = vec2f(textureDimensions(tex_albedo, i32(copy)));
+    let a = textureLoad(tex_albedo, clamp(vec2i(i.uv * size), vec2i(0), vec2i(size) - 1), i32(i.kind.x), i32(copy)).a;
+    if (a < 0.5 - 0.022 * max(copy - 1.0, 0.0)) { discard; }
 }
 
 /// Something thin and green at `p`: a leaf, or a blade of grass. Light goes
