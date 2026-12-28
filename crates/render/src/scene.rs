@@ -82,6 +82,9 @@ pub struct Frame<'a> {
     pub rings: Vec<(Vec3, f32, f32)>,
     /// Places where it is some hour or other: which, what hour, and the sky then.
     pub skies: Vec<(usize, f32, Env)>,
+    /// Leaves on things that move: which place, which grove, and where. Nowhere,
+    /// if what they grow on is not there.
+    pub borne: Vec<(usize, usize, Option<Iso>)>,
 }
 
 /// One shoal: where each of them is and how big, and the box they are all in.
@@ -181,7 +184,7 @@ fn exposure_at(world: &World, env: &Env, area: usize, p: Vec3) -> f32 {
 
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
-        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![], skies: vec![] };
+        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![], skies: vec![], borne: vec![] };
         f.things = world.statues.iter().map(|s| Thing { area: s.area, iso: s.pose, mesh: s.mesh, burn: None, cast: Some(s.cast) }).collect();
         f.shoals = world.shoals.iter().map(|s| swim(s, time, if s.area == cam.area { cam.pose.p } else { Vec3::splat(1e6) })).collect();
         for (area, a) in world.areas.iter().enumerate() {
@@ -446,6 +449,13 @@ impl<'a> Frame<'a> {
                 }
             }
             f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn, cast: None });
+        }
+        for (area, a) in world.areas.iter().enumerate() {
+            for (i, k) in a.groves.iter().enumerate().filter_map(|(i, g)| Some((i, g.on?))) {
+                let there = world.parts[k].motion != Motion::Here || sim.parts[k].x >= 0.5;
+                let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
+                f.borne.push((area, i, there.then(|| Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t)))));
+            }
         }
         for (d, w) in world.wicks.iter().zip(&sim.wicks) {
             if let (Some((mesh, iso)), false) = (d.mesh, w.spent) {

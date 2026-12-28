@@ -204,6 +204,8 @@ struct GpuGrove {
     mesh: [usize; 3],
     from: [f32; 2],
     cast: Option<usize>,
+    /// Where they stand on whatever carries them, if anything does.
+    home: Vec<(Iso, f32, f32)>,
 }
 
 struct GpuScatter {
@@ -1049,7 +1051,7 @@ impl Renderer {
                 .map(|g| {
                     let all: Vec<Inst> = g.inst.iter().map(|(iso, k, tint)| inst(iso, *k, Vec4::new(*tint, *tint, *tint, 0.0))).collect();
                     let at = g.inst.iter().map(|(iso, k, _)| (iso.p, *k)).collect();
-                    GpuGrove { inst: self.gpu.buffer("grove", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), at, mesh: g.mesh, from: g.from, cast: g.cast }
+                    GpuGrove { inst: self.gpu.buffer("grove", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), at, mesh: g.mesh, from: g.from, cast: g.cast, home: if g.on.is_some() { g.inst.clone() } else { vec![] } }
                 })
                 .collect();
             let mut sv: Vec<SignV> = vec![];
@@ -1276,6 +1278,15 @@ impl Renderer {
 
     fn world_passes(&mut self, enc: &mut CommandEncoder, f: &Frame) {
         let t = self.targets.as_ref().unwrap();
+        for (area, i, at) in &f.borne {
+            let g = &mut self.world.as_mut().unwrap().areas[*area].groves[*i];
+            let all: Vec<(Iso, f32, f32)> = at.map_or(vec![], |at| g.home.iter().map(|(h, k, tone)| (h.then(&at), *k, *tone)).collect());
+            if all.iter().map(|a| (a.0.p, a.1)).ne(g.at.iter().copied()) || g.home.iter().any(|h| h.0.p == Vec3::ZERO) {
+                let new: Vec<Inst> = all.iter().map(|(iso, k, tone)| inst(iso, *k, Vec4::new(*tone, *tone, *tone, 0.0))).collect();
+                self.gpu.fill(&g.inst, bytemuck::cast_slice(&new));
+                g.at = all.iter().map(|a| (a.0.p, a.1)).collect();
+            }
+        }
         let gw = self.world.as_ref().unwrap();
         let w = f.world;
         let aspect = t.w as f32 / t.h as f32;

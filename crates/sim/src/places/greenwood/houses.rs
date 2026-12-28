@@ -247,3 +247,150 @@ pub fn gatehouse(g: &mut Geo, lit: Option<Tint>) {
         });
     }
 }
+
+/// A plank door in an opening, shut, with its knob and a letter-slot.
+pub fn door(g: &mut Geo, o: Hole, t: f32, paint: Tint) {
+    let (l, r, z) = (o.x - o.w * 0.5, o.x + o.w * 0.5, -t * 0.45);
+    g.mat(Mat::Wood, paint);
+    let n = (o.w / 0.17).round() as usize;
+    for k in 0..n {
+        let (a, b) = (l + (r - l) * k as f32 / n as f32, l + (r - l) * (k + 1) as f32 / n as f32);
+        g.bevel(v3(a + 0.002, o.sill, z - 0.04), v3(b - 0.002, o.spring, z + 0.01), 0.006);
+    }
+    g.mat(Mat::Iron, [0.22, 0.22, 0.21]);
+    for y in [0.35f32, o.spring - o.sill - 0.35] {
+        g.bevel(v3(l + 0.02, o.sill + y - 0.03, z), v3(l + (r - l) * 0.7, o.sill + y + 0.03, z + 0.018), 0.003);
+    }
+    crate::places::exchange::town::knob(g, v3(r - 0.12, o.sill + 1.04, z + 0.01));
+}
+
+pub struct House {
+    pub w: f32,
+    pub d: f32,
+    /// Ends of the roof to the street, instead of its side.
+    pub gabled: bool,
+    pub shop: bool,
+    pub door: f32,
+    pub paint: Tint,
+    pub lime: Tint,
+    pub tile: Tint,
+    pub seed: u64,
+    /// The door is a real one, and somebody else hangs it.
+    pub open: bool,
+}
+
+pub const DOOR: Hole = Hole { x: 0.0, w: 1.12, sill: 0.16, spring: 2.24, rise: 0.0 };
+pub const LOW: f32 = 2.75;
+pub const HIGH: f32 = 5.35;
+pub const JETTY: f32 = 0.42;
+pub const T: f32 = 0.18;
+
+impl House {
+    /// The openings of the front, low and high.
+    pub fn holes(&self) -> (Vec<Hole>, Vec<Hole>) {
+        let mut low = vec![Hole { x: self.door, ..DOOR }];
+        let side = if self.door > 0.0 { -1.0 } else { 1.0 };
+        let room = self.w * 0.5 - 0.5 - (self.door * side + 0.9);
+        if self.shop {
+            low.push(Hole { x: side * (self.w * 0.5 - 0.55 - room * 0.5), w: room.min(3.3), sill: 0.86, spring: 2.22, rise: 0.0 });
+        } else {
+            for k in 0..(room / 2.2).floor().max(1.0) as usize {
+                low.push(Hole { x: side * (self.w * 0.5 - 1.25 - 2.1 * k as f32), w: 1.15, sill: 1.05, spring: 2.15, rise: 0.0 });
+            }
+        }
+        let n = (self.w / 2.7).floor() as usize;
+        let high = (0..n).map(|k| Hole { x: self.w * ((k as f32 + 0.5) / n as f32 - 0.5), w: 1.15, sill: 3.75, spring: 4.80, rise: 0.0 }).collect();
+        (low, high)
+    }
+    pub fn ridge(&self) -> f32 {
+        let half = if self.gabled { self.w } else { self.d + JETTY } * 0.5;
+        half * 0.98
+    }
+
+    /// Everything but the lights in the windows. Its front is z = 0, looking
+    /// at +z, and it goes back from there.
+    pub fn build(&self, g: &mut Geo) {
+        let (low, high) = self.holes();
+        let h = self.w * 0.5;
+        g.mat(Mat::Rubble, [0.86, 0.80, 0.68]);
+        // The plinth, broken for the door.
+        let (l, r) = (self.door - DOOR.w * 0.5, self.door + DOOR.w * 0.5);
+        for (a, b) in [(-h - 0.05, l), (r, h + 0.05)] {
+            g.boxy(v3(a, -0.4, -0.35), v3(b, 0.42, 0.06));
+        }
+        g.boxy(v3(-h - 0.05, -0.4, -self.d - 0.05), v3(-h + 0.3, 0.42, -0.35));
+        g.boxy(v3(h - 0.3, -0.4, -self.d - 0.05), v3(h + 0.05, 0.42, -0.35));
+        g.mat(Mat::Carved, [0.80, 0.74, 0.62]);
+        g.bevel(v3(l - 0.12, -0.3, -T - 0.10), v3(r + 0.12, 0.16, 0.34), 0.015);
+        timbered(g, -h, h, 0.40, LOW, T, &low, self.lime, self.seed);
+        for (k, o) in low.iter().enumerate().skip(1) {
+            casement(g, *o, T, None);
+            let _ = k;
+        }
+        if !self.open {
+            door(g, low[0], T, self.paint);
+        }
+        g.mat(Mat::Plaster, shade(self.lime, 0.9));
+        // Sides and back, a skin each.
+        for (y0, y1, z0) in [(0.40, LOW + 0.1, 0.0), (LOW + 0.1, HIGH, JETTY)] {
+            for s in [-1.0f32, 1.0] {
+                g.place(v3(s * h, 0.0, 0.0), Quat::from_rotation_y(s * PI * 0.5), |g| {
+                    let (a, b) = if s > 0.0 { (-z0, self.d) } else { (-self.d, z0) };
+                    timbered(g, a, b, y0, y1, T, &[], shade(self.lime, 0.95), self.seed + 3);
+                });
+            }
+            g.mat(Mat::Plaster, shade(self.lime, 0.9));
+            g.quad(v3(h, y0, -self.d), v3(-h, y0, -self.d), v3(-h, y1, -self.d), v3(h, y1, -self.d));
+        }
+        // The floor above looks out over the one below, on the ends of its joists.
+        g.mat(Mat::Wood, shade(BEAM, 1.05));
+        let n = (self.w / 0.62).round() as usize;
+        for k in 0..=n {
+            let x = -h + 0.10 + (self.w - 0.2) * k as f32 / n as f32;
+            g.bevel(v3(x - 0.075, LOW - 0.10, -0.3), v3(x + 0.075, LOW + 0.08, JETTY + 0.07), 0.012);
+        }
+        g.quad(v3(-h, LOW + 0.081, 0.0), v3(-h, LOW + 0.081, JETTY), v3(h, LOW + 0.081, JETTY), v3(h, LOW + 0.081, 0.0));
+        g.bevel(v3(-h - 0.03, LOW + 0.08, JETTY - 0.20), v3(h + 0.03, LOW + 0.30, JETTY + 0.06), 0.012);
+        g.at(v3(0.0, 0.0, JETTY), |g| {
+            timbered(g, -h, h, LOW + 0.1, HIGH, T, &high, self.lime, self.seed + 1);
+            for o in &high {
+                casement(g, *o, T, None);
+            }
+        });
+        let up = self.ridge();
+        if self.gabled {
+            g.at(v3(0.0, 0.0, JETTY), |g| gable(g, self.w, HIGH, up, self.lime));
+            g.place(v3(0.0, 0.0, -self.d), Quat::from_rotation_y(PI), |g| gable(g, self.w, HIGH, up, self.lime));
+            g.with(Affine3A::from_rotation_y(PI * 0.5), |g| roof(g, -JETTY, self.d, -h, h, HIGH, up, 0.38, self.tile, self.seed + 5));
+        } else {
+            for s in [-1.0f32, 1.0] {
+                g.place(v3(s * h, 0.0, (JETTY - self.d) * 0.5), Quat::from_rotation_y(s * PI * 0.5), |g| gable(g, self.d + JETTY, HIGH, up, self.lime));
+            }
+            roof(g, -h, h, -self.d, JETTY, HIGH, up, 0.38, self.tile, self.seed + 5);
+        }
+        // A chimney, with a pot.
+        let c = v3(h * 0.55 * if self.seed % 2 == 0 { 1.0 } else { -1.0 }, 0.0, -self.d * 0.62);
+        g.mat(Mat::Rubble, [0.92, 0.62, 0.46]);
+        let top = HIGH + up + 0.9;
+        g.boxy(v3(c.x - 0.36, HIGH - 0.2, c.z - 0.28), v3(c.x + 0.36, top, c.z + 0.28));
+        g.mat(Mat::Carved, [0.74, 0.62, 0.50]);
+        g.bevel(v3(c.x - 0.43, top - 0.02, c.z - 0.35), v3(c.x + 0.43, top + 0.12, c.z + 0.35), 0.02);
+        g.mat(Mat::Tile, [0.72, 0.42, 0.28]);
+        for x in [-0.17f32, 0.17] {
+            g.at(v3(c.x + x, top + 0.11, c.z), |g| g.lathe(&[v2(0.12, 0.0), v2(0.10, 0.10), v2(0.10, 0.34), v2(0.13, 0.38), v2(0.12, 0.42), v2(0.08, 0.42), v2(0.08, 0.30)], 12));
+        }
+    }
+
+    /// Its windows as they are with somebody at home, a finger in front of the glass.
+    pub fn lights(&self, g: &mut Geo, r: &mut Rng) {
+        let (low, high) = self.holes();
+        for (o, z) in low.iter().skip(1).map(|o| (o, 0.0)).chain(high.iter().map(|o| (o, JETTY))) {
+            if r.chance(0.72) {
+                let k = r.range(0.55, 1.15);
+                g.mat(Mat::Glow, [0.155 * k, 0.088 * k, 0.032 * k]);
+                let z = z - T * 0.55 + 0.004;
+                g.quad(v3(o.x - o.w * 0.5, o.sill, z), v3(o.x + o.w * 0.5, o.sill, z), v3(o.x + o.w * 0.5, o.spring, z), v3(o.x - o.w * 0.5, o.spring, z));
+            }
+        }
+    }
+}

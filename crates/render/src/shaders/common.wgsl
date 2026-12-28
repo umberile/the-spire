@@ -270,6 +270,9 @@ fn within(d: vec3f) -> Within {
 }
 
 /// The sky in a direction, without mist. Distant things fade to exactly this.
+/// Set while working out haze: what is in front of the sun hides it, however
+/// far off it is.
+var<private> hazy: bool = false;
 fn sky(d: vec3f) -> vec3f {
     if (V.heaven.z < 0.5) { return sky_over(d); }
     let w = within(d);
@@ -308,7 +311,8 @@ fn sky_over(d: vec3f) -> vec3f {
         let clear = smoothstep(0.02, 0.35, y) * (1.0 - 0.85 * pow(s, 60.0));
         c += starlight(d) * night * clear;
     }
-    if (night < 0.5) {
+    if (hazy) {
+    } else if (night < 0.5) {
         let disc = smoothstep(0.99985, 0.99994, dot(d, V.sun_dir.xyz));
         c += V.sun_col.rgb * disc * 2.2 * smoothstep(-0.01, 0.02, y);
     } else if (s > 0.999) {

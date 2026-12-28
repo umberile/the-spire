@@ -31,6 +31,25 @@ struct Clump {
     out: f32,
 }
 
+/// The one the town was built round. Nothing of it grows where `clear` says
+/// not: a middle, and how far round it. Returns the trunk and the limbs, which
+/// belong in the place itself, and the leaves for a grove.
+pub fn long_oak(clear: &dyn Fn(Vec3, f32) -> bool) -> (Mesh, [Mesh; 4]) {
+    let s = Sort { h: 25.5, r: 1.80, foot: 10.0, wide: 11.5, limbs: 26, green: [0.105, 0.170, 0.040], bark: [0.34, 0.285, 0.21], leaf: 2 };
+    let (mut limbs, mut clumps) = frame(&s, 6151);
+    limbs.retain(|l| clear(l.0.lerp(l.1, 0.7), 0.5) && clear(l.1, 0.5));
+    clumps.retain(|c| clear(c.c, c.r * 0.8));
+    let leaf = |n, l, solid, seed| {
+        let mut g = Geo::default();
+        leaves(&mut g, &s, &clumps, n, l, solid, seed);
+        g.mesh
+    };
+    let mut g = Geo::default();
+    // Turned so that the hollow between two roots is at +z.
+    trunk(&mut g, &s, &limbs, 40, true, PI * 0.5);
+    (g.mesh, [leaf(330, 1.30, false, 6152), leaf(110, 2.1, false, 6153), leaf(40, 3.4, false, 6154), leaf(150, 1.05, true, 6155)])
+}
+
 fn frame(s: &Sort, seed: u64) -> (Vec<(Vec3, Vec3, f32)>, Vec<Clump>) {
     let mut r = Rng::new(seed);
     let (mut limbs, mut clumps) = (vec![], vec![]);
@@ -159,7 +178,7 @@ impl Kinds {
         let m = self.first + sort * 4;
         let all = &mut w.areas[area].groves;
         let k = all.iter().position(|g| g.mesh[0] == m).unwrap_or_else(|| {
-            all.push(Grove { name: ["oaks", "limes", "poplars", "young trees"][sort], mesh: [m, m + 1, m + 2], from: [26.0, 62.0], cast: Some(m + 3), inst: vec![] });
+            all.push(Grove { name: ["oaks", "limes", "poplars", "young trees"][sort], mesh: [m, m + 1, m + 2], from: [26.0, 62.0], cast: Some(m + 3), inst: vec![], on: None });
             all.len() - 1
         });
         all[k].inst.push((Iso::yaw(at, turn), size, tone));

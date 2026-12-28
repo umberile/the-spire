@@ -18,8 +18,6 @@ use std::f32::consts::{FRAC_PI_2, PI};
 const X: f32 = 10.5;
 const Z: f32 = 11.5;
 const H: f32 = 3.3;
-/// In from the ride.
-pub const ARCH: Hole = Hole { x: 0.0, w: 2.5, sill: 0.0, spring: 1.75, rise: 0.72 };
 
 pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     let area = w.areas.len();
@@ -85,7 +83,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     }
     b.portal("green", Iso::new(v3(0.0, 0.022, -Z), Quat::IDENTITY), GATE);
     b.door("town-gate-l");
-    b.portal("ride", Iso::new(v3(0.0, 0.022, Z + THICK * 0.5 + 0.01), Quat::from_rotation_y(PI)), ARCH);
+    b.portal("ride", Iso::new(v3(0.0, 0.022, Z), Quat::from_rotation_y(PI)), ARCH);
     b.opening("in from the ride", &[v3(0.0, 0.03, Z - 0.1), v3(0.0, 0.03, 3.2), v3(-2.4, 0.03, 1.8), v3(-2.4, 0.03, -1.8), v3(0.0, 0.03, -3.0), v3(0.0, 0.03, -Z + 2.2)]);
 
     let board = Iso::yaw(v3(2.62, 1.78, -Z + THICK * 0.5 + 0.012), 0.0);

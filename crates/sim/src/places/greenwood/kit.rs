@@ -33,6 +33,36 @@ pub fn run(a: Vec2, b: Vec2) -> (Iso, f32) {
 
 pub const THICK: f32 = 0.42;
 
+/// Every way from one garden to another is an arch like this in a wall.
+pub const ARCH: Hole = Hole { x: 0.0, w: 2.5, sill: 0.0, spring: 1.75, rise: 0.72 };
+
+/// A wall round a yard from corner to corner, in the order that keeps `+z` of
+/// each run indoors, with arches where `gaps` says: which side, and how far
+/// along it.
+pub fn yard(g: &mut Geo, corners: &[Vec2], h: f32, gaps: &[(usize, f32)]) {
+    let n = corners.len();
+    for i in 0..n {
+        let holes: Vec<Hole> = gaps.iter().filter(|s| s.0 == i).map(|s| Hole { x: s.1, ..ARCH }).collect();
+        wall(g, corners[i], corners[(i + 1) % n], h, &holes);
+        let (at, _) = run(corners[i], corners[(i + 1) % n]);
+        for o in holes {
+            surround(g, &at, o, THICK);
+        }
+    }
+    for c in corners {
+        g.mat(Mat::Carved, COPING);
+        g.bevel(v3(c.x - 0.34, -0.4, c.y - 0.34), v3(c.x + 0.34, h + 0.12, c.y + 0.34), 0.03);
+        g.bevel(v3(c.x - 0.42, h + 0.11, c.y - 0.42), v3(c.x + 0.42, h + 0.24, c.y + 0.42), 0.04);
+        g.at(v3(c.x, h + 0.23, c.y), |g| g.lathe(&[v2(0.16, 0.0), v2(0.10, 0.05), v2(0.11, 0.09), v2(0.20, 0.17), v2(0.24, 0.28), v2(0.20, 0.40), v2(0.10, 0.48), v2(0.0, 0.50)], 18));
+    }
+}
+
+/// The doorway in such an arch: `x` along the run from `a` to `b`.
+pub fn way(b: &mut AreaBuilder, name: &str, from: Vec2, to: Vec2, x: f32) {
+    let (at, _) = run(from, to);
+    b.portal(name, Iso::new(at.point(v3(x, 0.022, 0.0)), at.q), ARCH);
+}
+
 /// A garden wall with a coping, and a pier every so often.
 pub fn wall(g: &mut Geo, a: Vec2, b: Vec2, h: f32, holes: &[Hole]) {
     let (at, l) = run(a, b);
@@ -174,11 +204,46 @@ impl Hedges {
     }
 
     pub fn plant(self, w: &mut World, area: usize) {
+        self.plant_on(w, area, None);
+    }
+
+    /// All of it on one part, in that part's own terms.
+    pub fn plant_on(self, w: &mut World, area: usize, on: Option<usize>) {
         for (c, fine, plain) in self.near {
             let m = w.meshes.len();
             w.meshes.extend([fine.mesh, plain.mesh]);
-            w.areas[area].groves.push(Grove { name: "yew", mesh: [m, m + 1, m + 1], from: [13.0, 1e9], cast: None, inst: vec![(Iso::new(c, Quat::IDENTITY), 1.0, 1.0)] });
+            w.areas[area].groves.push(Grove { name: "yew", mesh: [m, m + 1, m + 1], from: [13.0, 1e9], cast: None, inst: vec![(Iso::new(c, Quat::IDENTITY), 1.0, 1.0)], on });
         }
+    }
+
+    /// A lump of yew, clipped round: middle and half-sizes, turned by `at`.
+    pub fn lump(&mut self, g: &mut Geo, at: &Iso, c: Vec3, half: Vec3, seed: u64) {
+        let mut r = Rng::new(seed);
+        let mid = at.point(c);
+        g.place(at.p, at.q, |g| {
+            g.mat(Mat::Grass, shade(YEW, 0.42));
+            g.with(Affine3A::from_scale_rotation_translation((half - 0.055).max(Vec3::splat(0.02)), Quat::IDENTITY, c), |g| ball(g, 12));
+        });
+        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
+        for (g, thick, l) in [(&mut fine, 210.0, 0.17f32), (&mut plain, 60.0, 0.30)] {
+            let l = l.min(half.min_element() * 1.5);
+            for _ in 0..(face * thick) as usize + 14 {
+                let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
+                let n = (d / half).normalize();
+                let p = c + d * half * r.range(0.86, 1.0);
+                let tone = r.range(0.80, 1.28) * mix(0.72, 1.14, d.y * 0.5 + 0.5);
+                g.tint = [YEW[0] * tone * r.range(0.9, 1.35), YEW[1] * tone, YEW[2] * tone];
+                g.open = mix(0.55, 1.0, d.y * 0.5 + 0.5);
+                g.sway = 0.004;
+                let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
+                let along = (along - n * along.dot(n) * 0.80).normalize_or(Vec3::Y);
+                let up = (n + v3(r.s(), r.s(), r.s()) * 0.30).normalize();
+                let l = l * r.range(0.8, 1.2);
+                g.sprig(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, 3);
+            }
+        }
+        self.near.push((mid, fine, plain));
     }
 }
 

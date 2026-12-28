@@ -883,6 +883,8 @@ pub struct Grove {
     pub cast: Option<usize>,
     /// Where each stands, how large it is and how light its green.
     pub inst: Vec<(Iso, f32, f32)>,
+    /// Growing on this part, going where it goes and gone when it is gone.
+    pub on: Option<usize>,
 }
 
 /// A mesh repeated many times and never collided with: grass, papers, birds.

@@ -360,6 +360,11 @@ impl Sim {
             if !carried && me.area == p.area && ((me.grounded && me.on == PART | k as u32) || aboard(me.area, me.pos + Vec3::Y * 0.02)) {
                 let from = me.eye();
                 let d = step(me.pos);
+                // Somebody whose floor a plumb plate is leans as it leans.
+                let turn = (new.q * old.q.inverse()).normalize();
+                if p.plumb && me.on == PART | k as u32 && me.tip >= 1.0 && (turn * me.up()).dot(me.up()) < 0.999_999_9 && self.stands_on_plate(k, &old) {
+                    self.player.frame = (turn * self.player.frame).normalize();
+                }
                 self.player.pos += d;
                 carried = true;
                 if let Some((_, i)) = w.first_crossing(p.area, from, from + d) {
@@ -390,6 +395,11 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// Whether the traveller's up is the way a plumb plate on this part faces.
+    fn stands_on_plate(&self, k: usize, at: &Iso) -> bool {
+        self.world.roses.iter().any(|r| r.part == Some(k) && at.dir(r.pose.dir(Vec3::Z)).dot(self.player.up()) > 0.995)
     }
 
     /// Whether it waits on a plate that has all it needs and is a moment from

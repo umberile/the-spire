@@ -1,8 +1,10 @@
 //! The Greenwood: a town in a wood that sold its time, and has been at four in
 //! the afternoon ever since. `docs/GREENWOOD.md` says what is meant to be here.
 
+pub mod green;
 pub mod houses;
 pub mod kit;
+pub mod oak;
 pub mod porter;
 pub mod trees;
 
@@ -115,6 +117,8 @@ pub fn build() -> World {
     let mut w = World { name: "greenwood", ..Default::default() };
     let kinds = trees::kinds(&mut w);
     let sown = kit::sown(&mut w);
-    porter::build(&mut w, &kinds, &sown);
+    let porter = porter::build(&mut w, &kinds, &sown);
+    let green = green::build(&mut w, &kinds, &sown);
+    w.link((porter, "green"), (green, "porter"));
     w
 }

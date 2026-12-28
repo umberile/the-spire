@@ -577,6 +577,12 @@ fn shade(i: VOut, front: bool) -> vec4f {
     seen += dpdyFine(seen) * (0.5 - odd.y);
     seen = max(seen, vec4f(0.0));
     shine = shine * max(1.0 - seen.a, 0.0) + seen.rgb;
+    if (m == LEAVES) {
+        // Inside a tree the light has mostly been through other leaves, and
+        // there is little of the sky left in it to shine.
+        hemi = mix(hemi, dot(hemi, vec3f(0.33)) * vec3f(1.02, 1.12, 0.66), 0.7);
+        shine *= 0.22;
+    }
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
     let f0 = mix(vec3f(0.035), s.base, s.metal);
@@ -661,6 +667,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
         if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
     }
+    hazy = true;
     let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
     let a = air(i.pos, dir, dist, near_sky);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;

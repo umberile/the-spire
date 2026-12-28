@@ -201,6 +201,7 @@ impl Sim {
             match p.by {
                 Drive::Hours(d, table) if d == dial => self.put_part(k, read(table, hour)),
                 Drive::Shadow(d) if d == dial => self.put_part(k, hour),
+                Drive::Flag(f) if w.spans.iter().any(|s| s.dial == dial && s.flag == f) => self.put_part(k, self.flags.contains(f) as u8 as f32),
                 Drive::Any(fs) if w.spans.iter().any(|s| s.dial == dial && fs.contains(&s.flag)) => {
                     self.put_part(k, fs.iter().any(|f| self.flags.contains(*f)) as u8 as f32);
                 }

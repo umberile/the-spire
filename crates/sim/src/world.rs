@@ -134,6 +134,7 @@ impl World {
             }
             for g in &mut a.groves {
                 g.mesh.iter_mut().chain(g.cast.iter_mut()).for_each(|m| *m += m0);
+                g.on = g.on.map(|p| p + p0);
             }
             for s in &mut a.scatter {
                 s.mesh += m0;
