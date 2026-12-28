@@ -229,16 +229,15 @@ fn stained(p: vec3f) -> vec3f {
 /// How clear a spot of the last picture is of anything nearer that hides what
 /// lies beside it: 0 at such an edge, 1 well away from one.
 fn clear_of(at: vec2f, size: vec2f, far: f32, j: f32) -> f32 {
+    let ways = array<vec2f, 4>(vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0));
     let top = vec2i(size) - 1;
     var least = 1.0;
     for (var w = 0; w < 4; w++) {
-        // Right, left, down, up. Worked out and not looked up: see `no_shader_keeps_a_table`.
-        let way = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), w < 2) * f32(1 - 2 * (w & 1));
         var from0 = far;
         var fell = 0.0;
         for (var k = 0; k < 5; k++) {
             let r = (f32(k) + 0.4 + 0.6 * j) / 5.0;
-            let q = clamp(vec2i(at * size + way * r * size.y * 0.045), vec2i(0), top);
+            let q = clamp(vec2i(at * size + ways[w] * r * size.y * 0.045), vec2i(0), top);
             let z = textureLoad(last_depth, q, 0).r;
             // A floor comes nearer too, but by even steps.
             if (from0 - z > 0.05 + from0 * 0.10 + fell * 2.0) { least = min(least, r); break; }
@@ -409,18 +408,28 @@ fn lay(uv: vec2f, m: u32, l: Lie) -> Laid {
     if (V.sun_col.w >= 0.0 && l.dist < 12.0) { sunk = relief_shade(at, m, l.sun, depth, l.dx, l.dy); }
     return Laid(plain(at.xy, m, l.dx, l.dy), sunk);
 }
-/// The same with no two stretches of wall alike, by the means `loose` has.
-fn lay_loose(uv: vec2f, m: u32, l: Lie) -> Laid {
-    let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
-    let k = floor(u);
-    let f = u - k;
-    var o: Laid;
-    if (f < 0.68) {
-        o = lay(uv + sin(vec2f(3.1, 7.7) * k) * 3.0, m, l);
-        if (f < 0.32) { return o; }
+/// Plaster and rubble the same with no two stretches of wall alike, by the means `loose` has.
+fn lay_on(uv: vec2f, m: u32, l: Lie) -> Laid {
+    var one = uv;
+    var two = uv;
+    var f = 0.0;
+    if (m == PLASTER || m == RUBBLE) {
+        let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
+        let k = floor(u);
+        f = u - k;
+        one = uv + sin(vec2f(3.1, 7.7) * k) * 3.0;
+        two = uv + sin(vec2f(3.1, 7.7) * (k + 1.0)) * 3.0;
     }
-    let q = lay(uv + sin(vec2f(3.1, 7.7) * (k + 1.0)) * 3.0, m, l);
-    if (f >= 0.68) { return q; }
+    // The one, the other, or both where they trade places.
+    let first = select(0, 1, f >= 0.68);
+    let last = select(1, 0, f < 0.32);
+    var o: Laid;
+    var q: Laid;
+    for (var i = first; i <= last; i++) {
+        q = lay(select(one, two, i == 1), m, l);
+        if (i == 0) { o = q; }
+    }
+    if (first == last) { return q; }
     let w = smoothstep(0.40, 0.60, f + (q.t.al.a - o.t.al.a) * 0.22);
     return Laid(Look(mix(o.t.al, q.t.al, w), mix(o.t.su, q.t.su, w)), mix(o.sunk, q.sunk, w));
 }
@@ -438,21 +447,26 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let blade = m == GRASS || m == LEAVES;
     if (!front && !blade) { n = -n; }
 
-    if (m == GLOW && (i.mat & 0x4000u) != 0u) {
-        let g = air(i.pos, dir, dist, sky_soft(dir));
-        return vec4f(pond(i.pos, dir, dist, i.clip.xy) * i.color.rgb * g.through + g.add, 0.0);
-    }
-    if (m == GLOW && (i.mat & 0x800u) != 0u) {
-        if (dir.y < 0.0) {
-            let g = air(i.pos, dir, dist, sky_soft(dir));
-            return vec4f(open_water(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
-        }
-        let g = air(i.pos, dir, dist * 0.55, sky_soft(dir));
-        return vec4f(overhead(i.pos, dir, dist) * i.color.rgb * g.through + g.add, 0.0);
-    }
+    // Every call is written out in full wherever it stands, and there is a limit
+    // to how long this may get (`no_shader_outgrows_the_software_driver`). So
+    // whatever is long is called from as few places as will do.
+    let soft = sky_soft(dir);
     if (m == GLOW) {
-        let g = air(i.pos, dir, dist, sky_soft(dir));
-        return vec4f(i.color.rgb * 6.0 * g.through + g.add, 0.0);
+        // What is not lit by anything: lamps, ponds, and the sea from above and from below.
+        var c = i.color.rgb * 6.0;
+        var thick = dist;
+        if ((i.mat & 0x4000u) != 0u) {
+            c = pond(i.pos, dir, dist, i.clip.xy) * i.color.rgb;
+        } else if ((i.mat & 0x800u) != 0u) {
+            if (dir.y < 0.0) {
+                c = open_water(i.pos, dir, dist) * i.color.rgb;
+            } else {
+                c = overhead(i.pos, dir, dist) * i.color.rgb;
+                thick = dist * 0.55;
+            }
+        }
+        let g = air(i.pos, dir, thick, soft);
+        return vec4f(c * g.through + g.add, 0.0);
     }
 
     var uv = i.uv / SCALE[m];
@@ -470,6 +484,11 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var su: vec4f;
     var tint = i.color.rgb;
     var sunk = 1.0;
+    var t = Tex(vec4f(0.0), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
+    if ((sides && m != GROUND) || (m == GROUND && i.color.g > 0.02)) {
+        let what = select(m, ROCK, m == GROUND);
+        t = from_sides(i.pos, n, what, SCALE[what] * select(1.0, 1.35, m == GROUND), px, py);
+    }
     if (m == GROUND) {
         // Ground: earth, grass, rock and paving, each showing through where
         // the one above it is thin.
@@ -484,34 +503,30 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let e = loose(ue, EARTH, dx * ka, dy * ka);
         var g = Look(vec4f(0.0), vec4f(0.0));
         if (i.color.r > 0.02) { g = loose(ug, GRASS, dx * kg, dy * kg); }
-        var r = Tex(vec4f(0.0), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
-        if (i.color.g > 0.02) { r = from_sides(i.pos, n, ROCK, SCALE[ROCK] * 1.35, px, py); }
         let nz = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.021, 0.0);
         let wob = (nz.b - 0.5) * 0.7 + (nz.a - 0.5) * 0.4;
-        var w = vec4f(0.35 + e.al.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.al.a * 0.35 - 0.25, i.color.g * 2.4 + r.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.al.a * 0.9 - 0.75);
+        var w = vec4f(0.35 + e.al.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.al.a * 0.35 - 0.25, i.color.g * 2.4 + t.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.al.a * 0.9 - 0.75);
         w = max(w - (max(max(w.x, w.y), max(w.z, w.w)) - 0.22), vec4f(0.0));
         w *= vec4f(1.0, f32(i.color.r > 0.02), f32(i.color.g > 0.02), f32(i.color.b > 0.02));
         w /= w.x + w.y + w.z + w.w;
-        al = e.al * w.x + g.al * w.y + r.al * w.z + c.al * w.w;
-        bend = r.bend * w.z;
-        su = e.su * w.x + g.su * w.y + vec4f(0.5, 0.5, r.su.z, r.su.w) * w.z + c.su * w.w;
+        al = e.al * w.x + g.al * w.y + t.al * w.z + c.al * w.w;
+        bend = t.bend * w.z;
+        su = e.su * w.x + g.su * w.y + vec4f(0.5, 0.5, t.su.z, t.su.w) * w.z + c.su * w.w;
         tint = vec3f(0.80, 0.70, 0.60) * w.x + vec3f(1.25, 1.08, 0.80) * w.y + beds(i.pos) * w.z + vec3f(0.70, 0.66, 0.60) * w.w;
         let patches = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.0045, 0.0);
         tint *= 0.72 + 0.56 * mix(patches.g, nz.r, 0.4);
         tint = mix(tint, tint * vec3f(0.85, 0.95, 0.80), patches.b);
     } else if (sides) {
-        let t = from_sides(i.pos, n, m, SCALE[m], px, py);
         al = t.al;
         su = vec4f(0.5, 0.5, t.su.zw);
         bend = t.bend;
     } else {
         let l = V.sun_dir.xyz;
         let lie = Lie(dx, dy, vt, vec3f(dot(l, tt) * im, dot(l, bb) * im, dot(l, n)), dist, im > 0.0);
-        var t: Laid;
-        if (m == PLASTER || m == RUBBLE) { t = lay_loose(uv, m, lie); } else { t = lay(uv, m, lie); }
-        al = t.t.al;
-        su = t.t.su;
-        sunk = t.sunk;
+        let laid = lay_on(uv, m, lie);
+        al = laid.t.al;
+        su = laid.t.su;
+        sunk = laid.sunk;
     }
     let sm = su.xy * 2.0 - 1.0;
     // Where the shape itself turns within a dot, as thin rails do, a sharp
@@ -629,7 +644,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         ambient += shine * 0.9 * pow(1.0 - nv, 3.0);
     }
     // Glass is lit from behind.
-    if (m == GLASS) { ambient += pow(al.rgb, vec3f(1.2)) * (sky_soft(dir) * 2.6 + V.sun_col.rgb * 0.035 + V.sun_col.rgb * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 24.0) * 0.6) * V.ground.w; }
+    if (m == GLASS) { ambient += pow(al.rgb, vec3f(1.2)) * (soft * 2.6 + V.sun_col.rgb * 0.035 + V.sun_col.rgb * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 24.0) * 0.6) * V.ground.w; }
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
@@ -694,8 +709,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
         if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
     }
     hazy = true;
-    let near_sky = select(sky_soft(dir), sky(dir), dist > V.air.y * 0.04);
-    let a = air(i.pos, dir, dist, near_sky);
+    var behind = soft;
+    if (dist > V.air.y * 0.04) { behind = sky(dir); }
+    let a = air(i.pos, dir, dist, behind);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
     lit = lit * a.through + a.add + beams_calm(dir, dist, i.clip.xy, V.screen.z);
     return vec4f(lit, clamp(share, 0.0, 1.0) * f32(dist < 120.0));

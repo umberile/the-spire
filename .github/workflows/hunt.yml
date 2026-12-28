@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: "hunt-${{ matrix.of }}", path: target/release/spire.exe, retention-days: 1 }
   hunt:
-    name: One at a time ${{ matrix.n }}
+    name: After ${{ matrix.how }} ${{ matrix.n }}
     needs: build
     runs-on: windows-latest
     timeout-minutes: 50
@@ -36,10 +36,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { of: branch, warp: "", n: 1, how: "-Trap -Only 'none;world.fs;world.fs_clip;world.fs_sprig;world.fs_sprig_clip;world.fs_deep_clip'" }
-          - { of: branch, warp: "", n: 2, how: "-Trap -Only 'sky.fs_sky;sky.fs_gate,sky.fs_brink;fx.fs_fx;fx.fs_mote;fx.fs_sign,fx.fs_sung;ui.fs_ui'" }
-          - { of: branch, warp: "", n: 3, how: "-Trap -Only 'post.fs_first;post.fs_down;post.fs_up;post.fs_calm;post.fs_final;ao.fs_deep;ao.fs_ao;beams.fs_beams'" }
-          - { of: branch, warp: "", n: 4, how: "-Trap -Only 'none;world.fs;world.fs_clip;sky.fs_sky;fx.fs_fx;beams.fs_beams;post.fs_final;ui.fs_ui'" }
+          - { of: branch, warp: "", n: 1, how: "-Trap -Tries 5" }
+          - { of: branch, warp: "", n: 2, how: "-Trap -Tries 5" }
+          - { of: branch, warp: "", n: 3, how: "-Tries 14" }
+          - { of: branch, warp: "", n: 4, how: "-Tries 14" }
+          - { of: branch, warp: "", n: 5, how: "-Tries 14" }
+          - { of: branch, warp: "", n: 6, how: "-Tries 14" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

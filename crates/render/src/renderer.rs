@@ -453,27 +453,12 @@ fn vbl<'a>(stride: usize, mode: VertexStepMode, at: &'a [VertexAttribute]) -> Op
     Some(VertexBufferLayout { array_stride: stride as u64, step_mode: mode, attributes: at })
 }
 
-// TEMPORARY, with .github/workflows/hunt.yml: SPIRE_ONLY=world.fs,sky.fs_sky leaves
-// every other pixel shader blank.
-fn alone(name: &str, src: String) -> String {
-    let Ok(only) = std::env::var("SPIRE_ONLY") else { return src };
-    src.lines()
-        .map(|l| {
-            let Some(rest) = l.strip_prefix("@fragment fn ") else { return l.to_string() };
-            let entry = format!("{name}.{}", rest.split('(').next().unwrap());
-            if only.split(',').any(|o| o == entry) || l.ends_with("{}") {
-                return l.to_string();
-            }
-            let plain = if l.contains("-> Kept") { "Kept(0xfu)" } else if l.contains("f32 {") && l.contains("frag_depth) f32") { "0.5" } else if l.contains("-> @location(0) vec4f") { "vec4f(0.25)" } else { "" };
-            let at = l.rfind(" {").filter(|_| l.ends_with('{')).or_else(|| l.find(" { ")).unwrap() + 2;
-            format!("{} if (true) {{ return {plain}; }} {}", &l[..at], &l[at..])
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+/// What nearly everything is drawn with.
+pub fn world_shader() -> String {
+    format!("{}{}\n{}", textures::prelude(), include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"))
 }
 
 fn module(d: &Device, name: &str, src: String) -> ShaderModule {
-    let src = alone(name, src);
     d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(src.into()) })
 }
 
@@ -527,7 +512,7 @@ fn world_pipe(d: &Device, layout: &PipelineLayout, samples: u32, s: PipeSpec) ->
 
 fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout, samples: u32) -> Pipes {
     let common = include_str!("shaders/common.wgsl");
-    let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
+    let world = module(d, "world", world_shader());
     let sky = module(d, "sky", format!("{common}\n{}", include_str!("shaders/sky.wgsl")));
     let fx = module(d, "fx", format!("{common}\n{}", include_str!("shaders/fx.wgsl")));
     let dep = if samples > 1 { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
@@ -830,7 +815,7 @@ impl Renderer {
 
         // Shadow drawing.
         let common = include_str!("shaders/common.wgsl");
-        let world = module(d, "world", format!("{}{common}\n{}", textures::prelude(), include_str!("shaders/world.wgsl")));
+        let world = module(d, "world", world_shader());
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let shadow_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("shadow"),

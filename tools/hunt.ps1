@@ -30,6 +30,7 @@ q
 .sympath srv*D:\symbols*https://msdl.microsoft.com/download/symbols
 sxn eh
 sxe -c ".echo CAUGHT; .exr -1; r; ub @rip L6; u @rip L3; .echo MEMORY; !heap -p -a @$exr_param1; .echo STACK; kn 30; .echo DRIVER; lmvm d3d10warp; q" av
+bu d3d10warp!ShaderJIT::ReadPointerOperand+0x18d ".if (@rcx > @$t0) { r $t0 = @rcx; .printf \"NUMBERED %d\\n\", @rcx }; gc"
 g
 .echo ENDED
 q
@@ -54,6 +55,7 @@ if ($Trap) {
         $drawn = (Test-Path $log) -and (Get-Content -Raw $log) -match 'the card had drawn it'
         if (-not $p.HasExited) { Get-Process | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force; Start-Sleep 3; if (-not $p.HasExited) { $p.Kill() } }
         $said = Get-Content "$tmp\out.txt"
+        "highest number the driver gave: $(@($said -match 'NUMBERED')[-1])"
         $hit = [bool]($said -match '^CAUGHT'); if ($hit) { $caught++ }
         "try ${n}: $($each[$n - 1]) caught=$hit, first picture drawn=$drawn, $([int]((Get-Date) - $t).TotalSeconds) s"
         if (-not $Only -and ($n -eq 1 -or ($hit -and $caught -le 2))) { $said | Where-Object { $_ -notmatch '^ModLoad|^\s*$|NatVis' } | Select-Object -Last 90 }

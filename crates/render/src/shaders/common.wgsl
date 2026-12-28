@@ -275,14 +275,19 @@ fn within(d: vec3f) -> Within {
 /// far off it is.
 var<private> hazy: bool = false;
 fn sky(d: vec3f) -> vec3f {
-    if (V.heaven.z < 0.5) { return sky_over(d); }
-    let w = within(d);
-    if (w.over <= 0.0) { return w.white; }
+    var w = Within(vec3f(0.0), 1.0);
+    if (V.heaven.z >= 0.5) {
+        w = within(d);
+        if (w.over <= 0.0) { return w.white; }
+    }
     return mix(w.white, sky_over(d), w.over);
 }
 fn sky_over(d: vec3f) -> vec3f {
     let y = d.y;
-    if (V.heaven.x > 0.0) { return starlight(d) * V.heaven.x + mix(V.horizon.rgb, V.zenith.rgb, abs(y)); }
+    let night = V.heaven.w;
+    var stars = vec3f(0.0);
+    if (V.heaven.x > 0.0 || (night > 0.0 && y > 0.0)) { stars = starlight(d); }
+    if (V.heaven.x > 0.0) { return stars * V.heaven.x + mix(V.horizon.rgb, V.zenith.rgb, abs(y)); }
     if (V.heaven.z > 0.5 && y < -0.002) { return sea_of_cloud(d).col; }
     let up = clamp(y, 0.0, 1.0);
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
@@ -306,11 +311,10 @@ fn sky_over(d: vec3f) -> vec3f {
         cc *= 0.80 + 0.45 * (1.0 - smoothstep(edge, edge + 0.35, n));
         c = mix(c, cc, m * smoothstep(0.0, 0.16, y) * 0.94);
     }
-    let night = V.heaven.w;
     if (night > 0.0 && y > 0.0) {
         // Stars go out towards the horizon and round the moon.
         let clear = smoothstep(0.02, 0.35, y) * (1.0 - 0.85 * pow(s, 60.0));
-        c += starlight(d) * night * clear;
+        c += stars * night * clear;
     }
     if (hazy) {
     } else if (night < 0.5) {
