@@ -766,11 +766,11 @@ fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
     // they are in nobody's way and in front of nobody's clock.
     let h = hall();
     let ties = [
-        (h.point(v3(-3.95, 4.9, -2.5)), side(1).point(v3(8.6, 5.1, 0.46))),
-        (h.point(v3(3.95, 4.9, -5.0)), side(0).point(v3(-6.4, 5.1, 0.46))),
-        (side(3).point(v3(-9.8, 5.1, 0.46)), side(2).point(v3(-9.8, 5.1, 0.46))),
-        (side(1).point(v3(-8.0, 5.1, 0.46)), side(2).point(v3(13.4, 5.1, 0.46))),
-        (side(0).point(v3(12.0, 5.1, 0.46)), side(3).point(v3(-12.0, 5.1, 0.46))),
+        (h.point(v3(-3.95, 4.9, -2.5)), side(1).point(v3(8.6, 5.1, 0.80))),
+        (h.point(v3(3.95, 4.9, -5.0)), side(0).point(v3(-6.4, 5.1, 0.80))),
+        (side(3).point(v3(-8.6, 5.1, 0.80)), side(2).point(v3(-9.8, 5.1, 0.80))),
+        (side(1).point(v3(-8.0, 5.1, 0.80)), side(2).point(v3(13.4, 5.1, 0.80))),
+        (side(0).point(v3(12.0, 5.1, 0.80)), side(3).point(v3(-12.0, 5.1, 0.80))),
     ];
     let dyes: [Tint; 5] = [[0.78, 0.26, 0.18], [0.86, 0.62, 0.20], [0.34, 0.50, 0.46], [0.84, 0.76, 0.58], [0.60, 0.30, 0.42]];
     let mut glow = Geo::default();
@@ -782,7 +782,7 @@ fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
             let into = |k: usize| -side(k).dir(Vec3::Z);
             let (p, q) = [(hall, into(1)), (-hall, into(0)), (into(3), into(2)), (into(1), into(2)), (into(0), into(3))][i];
             for (e, d) in [(*a, p), (*c, q)] {
-                g.bar(e - d * 0.03, e + d * 0.62, 0.011, 0.011, 6);
+                g.bar(e - d * 0.03, e + d * 0.96, 0.011, 0.011, 6);
             }
         }
         for (i, (a, c)) in ties.iter().enumerate() {

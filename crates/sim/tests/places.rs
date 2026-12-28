@@ -170,7 +170,8 @@ fn everything_rests_hangs_or_is_fixed() {
     report("things touch nothing that stands", bad);
 }
 
-/// The wood of whichever trees have something hanging inside their reach.
+/// The wood and the boughs of whichever trees have something hanging inside
+/// their reach.
 fn bark(w: &World, a: &Area, hung: &[(Vec3, Vec3)]) -> Bvh {
     let mut all = vec![];
     for g in a.groves.iter().filter(|g| g.on.is_none()) {
@@ -185,6 +186,12 @@ fn bark(w: &World, a: &Area, hung: &[(Vec3, Vec3)]) -> Bvh {
             for t in m.idx.chunks_exact(3) {
                 let [x, y, z] = [t[0], t[1], t[2]].map(|i| at.point(m.verts[i as usize].p() * *size));
                 all.extend(Tri::new(x, y, z, 0, 0, false));
+            }
+            // And its boughs, as far out as they are more wood than leaf.
+            for l in &w.leaves[g.leaves.0..g.leaves.0 + g.leaves.1] {
+                let (p, q) = (at.point(l.foot() * *size), at.point(l.foot().lerp(l.tip(), 0.8) * *size));
+                let side = (q - p).normalize_or(Vec3::Y).any_orthonormal_vector() * 0.02;
+                all.extend(Tri::new(p - side, p + side, q, 0, 0, false));
             }
         }
     }

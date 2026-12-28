@@ -625,7 +625,9 @@ impl Built {
                 if matches!(Mat::from_u32(v[0].mat & 0xff), Mat::Lawn | Mat::Grass | Mat::Earth | Mat::Ground) {
                     continue;
                 }
-                all.put(v.map(|v| to.point(v.p() * k)), y);
+                // The top of a wall, a hedge or a trunk has all of it underneath.
+                let lid = matches!(Mat::from_u32(v[0].mat & 0xff), Mat::Hedge | Mat::Brick | Mat::Carved | Mat::Ashlar | Mat::Bark);
+                all.put(v.map(|v| to.point(v.p() * k)), lid, y);
             }
         };
         of(&a.mesh, &Iso::ID, 1.0);
@@ -641,7 +643,7 @@ impl Built {
         all
     }
 
-    fn put(&mut self, t: [Vec3; 3], y: &dyn Fn(f32, f32) -> f32) {
+    fn put(&mut self, t: [Vec3; 3], lid: bool, y: &dyn Fn(f32, f32) -> f32) {
         let (low, high) = (t[0].y.min(t[1].y).min(t[2].y), t[0].y.max(t[1].y).max(t[2].y));
         let q = t.map(|p| v2(p.x, p.z));
         let (a, b) = (q[0].min(q[1]).min(q[2]) - Built::NEAR, q[0].max(q[1]).max(q[2]) + Built::NEAR);
@@ -651,7 +653,8 @@ impl Built {
         }
         let c = (t[0] + t[1] + t[2]) / 3.0;
         let ground = y(c.x, c.z);
-        if high < ground + 0.012 || low > ground + 0.70 {
+        let over = low > ground + 0.70;
+        if high < ground + 0.012 || over && (!lid || low > ground + 3.4) {
             return;
         }
         let tall = (high > ground + 0.04) as usize;
@@ -661,7 +664,11 @@ impl Built {
             for i in a.x.max(0.0) as usize..=(b.x as usize).min(self.n.0 - 1) {
                 let p = self.lo + v2(i as f32, j as f32) * Built::STEP;
                 let side = |k: usize| (q[(k + 1) % 3] - q[k]).perp_dot(p - q[k]) * turn.signum() >= 0.0;
-                let d = if turn.abs() > 1e-7 && side(0) && side(1) && side(2) { 0.0 } else { (0..3).map(|k| out(p, q[k], q[(k + 1) % 3])).fold(f32::MAX, f32::min).sqrt() };
+                let inside = turn.abs() > 1e-7 && side(0) && side(1) && side(2);
+                if over && !inside {
+                    continue;
+                }
+                let d = if inside { 0.0 } else { (0..3).map(|k| out(p, q[k], q[(k + 1) % 3])).fold(f32::MAX, f32::min).sqrt() };
                 let f = &mut self.far[j * self.n.0 + i][tall];
                 *f = f.min(d);
             }
