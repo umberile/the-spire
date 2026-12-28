@@ -197,6 +197,15 @@ struct GpuMesh {
     casts: bool,
 }
 
+struct GpuGrove {
+    inst: Buffer,
+    /// Where each stands and how large it is.
+    at: Vec<(Vec3, f32)>,
+    mesh: [usize; 3],
+    from: [f32; 2],
+    cast: Option<usize>,
+}
+
 struct GpuScatter {
     inst: Buffer,
     cells: Vec<(u32, u32, Vec3, Vec3)>,
@@ -211,12 +220,14 @@ struct GpuArea {
     ib: Buffer,
     chunks: Vec<Chunk>,
     scatter: Vec<GpuScatter>,
+    groves: Vec<GpuGrove>,
     signs: Option<(Buffer, u32)>,
     /// Writing that has to be sung to, kept back until it is.
     sung: Vec<(usize, Vec<SignV>)>,
     /// For each doorway, how much sun stands in it on this side: 0..1, and how
     /// far below its sill that sun gets in the place beyond.
-    gate_sun: Vec<(f32, f32)>,
+    /// Once for a place that never changes, else for every half-hour.
+    gate_sun: Vec<Vec<(f32, f32)>>,
     /// What stands in the doorways to keep the sun out where there is a roof
     /// beyond. Only the sun ever meets it.
     lids: Option<(Buffer, Buffer, u32)>,
@@ -227,6 +238,8 @@ struct GpuArea {
 #[derive(Clone, Copy)]
 struct Kept {
     area: usize,
+    /// Where the sun was.
+    sun: Vec3,
     /// Where the eye was, and how far it may stray.
     at: Vec3,
     slack: f32,
@@ -326,6 +339,8 @@ struct Targets {
 struct Pipes {
     shape: RenderPipeline,
     shape_clip: RenderPipeline,
+    sprig: RenderPipeline,
+    sprig_clip: RenderPipeline,
     fern: RenderPipeline,
     fern_clip: RenderPipeline,
     fern_lit: RenderPipeline,
@@ -537,6 +552,20 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
             color: false,
         })
     };
+    let sprig = |name: &str, fs: &str| {
+        world_pipe(d, &pl, samples, PipeSpec {
+            name,
+            vs: (&world, "vs_sprig"),
+            fs: Some((&world, fs)),
+            buffers: &vb,
+            cull: None,
+            write: true,
+            compare: CompareFunction::GreaterEqual,
+            pass: keep,
+            blend: None,
+            color: false,
+        })
+    };
     let gate = |name: &str, vs: &str, fs: &str, bufs: &[Option<VertexBufferLayout>], write, compare, pass| {
         world_pipe(d, &pl, samples, PipeSpec {
             name,
@@ -584,6 +613,8 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
     Pipes {
         shape: deep("shapes", "fs_deep", Some(wgpu::Face::Back)),
         shape_clip: deep("shapes beyond", "fs_deep_clip", Some(wgpu::Face::Back)),
+        sprig: sprig("sprigs", "fs_sprig"),
+        sprig_clip: sprig("sprigs beyond", "fs_sprig_clip"),
         fern: deep("ferns", "fs_deep", None),
         fern_clip: deep("ferns beyond", "fs_deep_clip", None),
         opaque: solid("opaque", "fs", Some(wgpu::Face::Back), CompareFunction::Equal),
@@ -1012,6 +1043,15 @@ impl Renderer {
                     GpuScatter { inst: self.gpu.buffer("scatter", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), cells: out, mesh: s.mesh, range: s.range, far: s.far, dense: s.dense }
                 })
                 .collect();
+            let groves = a
+                .groves
+                .iter()
+                .map(|g| {
+                    let all: Vec<Inst> = g.inst.iter().map(|(iso, k, tint)| inst(iso, *k, Vec4::new(*tint, *tint, *tint, 0.0))).collect();
+                    let at = g.inst.iter().map(|(iso, k, _)| (iso.p, *k)).collect();
+                    GpuGrove { inst: self.gpu.buffer("grove", BufferUsages::VERTEX, bytemuck::cast_slice(&all)), at, mesh: g.mesh, from: g.from, cast: g.cast }
+                })
+                .collect();
             let mut sv: Vec<SignV> = vec![];
             let mut sung = vec![];
             for (si, s) in a.signs.iter().enumerate() {
@@ -1038,27 +1078,12 @@ impl Renderer {
                 .portals
                 .iter()
                 .map(|p| {
-                    if a.env.sun == Vec3::ZERO || p.normal().dot(a.env.sun_dir) <= 0.0 {
-                        return (0.0, 0.0);
+                    let far = w.areas.get(p.to_area);
+                    match a.day {
+                        // Every half-hour, and nobody will see it step.
+                        Some((_, day)) => (0..48).map(|h| sun_in(a, p, far, &day(h as f32 * 0.5 + 0.25))).collect(),
+                        None => vec![sun_in(a, p, far, &a.env)],
                     }
-                    let mut lit = 0;
-                    let mut down = 0.0f32;
-                    for i in 0..5 {
-                        for j in 0..5 {
-                            let l = Vec3::new((i as f32 / 4.0 - 0.5) * p.w * 0.9, p.h * (0.05 + 0.9 * j as f32 / 4.0), 0.05);
-                            if a.bvh.ray(p.pose.point(l), a.env.sun_dir, 800.0, true).is_none() {
-                                lit += 1;
-                                // Followed on in, to the first thing it meets there.
-                                if let Some(o) = w.areas.get(p.to_area) {
-                                    let (from, way) = (p.xf.point(p.pose.point(l.with_z(-0.05))), p.xf.dir(-a.env.sun_dir));
-                                    let far = o.bvh.ray(from, way, 60.0, true).map_or(60.0, |h| h.0);
-                                    let sill = &o.portals[p.to_portal].pose;
-                                    down = down.max(-sill.inv().point(from + way * far).y);
-                                }
-                            }
-                        }
-                    }
-                    (lit as f32 / 25.0, down)
                 })
                 .collect();
             let mut g = Geo::default();
@@ -1078,6 +1103,7 @@ impl Renderer {
                 ib: self.gpu.buffer("area", BufferUsages::INDEX, bytemuck::cast_slice(&idx)),
                 chunks,
                 scatter,
+                groves,
                 signs: (!sv.is_empty()).then(|| (self.gpu.buffer("signs", BufferUsages::VERTEX, bytemuck::cast_slice(&sv)), sv.len() as u32)),
                 sung,
                 gate_sun,
@@ -1393,7 +1419,7 @@ impl Renderer {
         let wants: Vec<usize> = order.iter().map(|i| views[*i].area).collect();
         for (n, i) in order.into_iter().enumerate() {
             let v = &mut views[i];
-            let env = &w.areas[v.area].env;
+            let env = f.env(v.area);
             if env.sun == Vec3::ZERO || env.sun_dir.y <= 0.0 {
                 continue;
             }
@@ -1420,7 +1446,7 @@ impl Renderer {
                     let mut movers = f.things.iter().filter(|t| t.area == v.area && t.cast.is_none() && gw.meshes[t.mesh].casts && aside(t.iso.p) < r + slack + gw.meshes[t.mesh].radius).peekable();
                     let any = movers.peek().is_some();
                     let things = lie_of(movers);
-                    let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.at.distance(c) < k.slack);
+                    let old = self.kept[si][i].filter(|k| k.area == v.area && k.reach == r && k.at.distance(c) < k.slack && k.sun.distance(env.sun_dir) < 0.002);
                     let stirs = |vp: &Mat4| {
                         let planes = box_planes(vp);
                         env.wind > 0.0 && gw.areas[v.area].chunks.iter().any(|c| c.sways && c.casts && sees(&planes, c.lo, c.hi))
@@ -1436,7 +1462,7 @@ impl Renderer {
                         let (vp, t) = slice(c, r + slack, env.sun_dir, self.quality.shadow);
                         let still = any || stirs(&vp);
                         stale[si][i] = if still { Fresh::Movers(true) } else { Fresh::All };
-                        self.kept[si][i] = Some(Kept { area: v.area, at: c, slack, reach: r, vp, texel: t, things, drawn: self.frame, still });
+                        self.kept[si][i] = Some(Kept { area: v.area, sun: env.sun_dir, at: c, slack, reach: r, vp, texel: t, things, drawn: self.frame, still });
                     }
                     let k = self.kept[si][i].unwrap();
                     m[i] = k.vp;
@@ -1453,7 +1479,7 @@ impl Renderer {
                         h.wrapping_mul(31).wrapping_add((q.x ^ q.y << 9 ^ q.z << 18) as u32)
                     }) };
                     let old = self.kept[si][i];
-                    let fits = old.is_some_and(|k| k.area == v.area && k.reach == need && k.at.distance(v.cam.p) < k.slack);
+                    let fits = old.is_some_and(|k| k.area == v.area && k.reach == need && k.at.distance(v.cam.p) < k.slack && k.sun.distance(env.sun_dir) < 0.006);
                     let tired = old.is_some_and(|k| k.things != things && self.frame.wrapping_sub(k.drawn) > 4);
                     // Look ahead a little so that both never fall due at once.
                     let soon = old.is_some_and(|k| k.at.distance(v.cam.p) > k.slack * 0.7) && !busy;
@@ -1461,7 +1487,7 @@ impl Renderer {
                         let (vp, t) = slice(v.cam.p, need + slack, env.sun_dir, self.quality.shadow);
                         let still = things != 0;
                         stale[si][i] = if still { Fresh::Movers(true) } else { Fresh::All };
-                        self.kept[si][i] = Some(Kept { area: v.area, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame, still });
+                        self.kept[si][i] = Some(Kept { area: v.area, sun: env.sun_dir, at: v.cam.p, slack, reach: need, vp, texel: t, things, drawn: self.frame, still });
                         busy = true;
                     } else if let (Some(k), true) = (old, tired) {
                         stale[si][i] = Fresh::Movers(!k.still);
@@ -1564,7 +1590,7 @@ impl Renderer {
         let many = views.len();
         for (vi, v) in views.iter_mut().enumerate() {
             let a = &w.areas[v.area];
-            let e = &a.env;
+            let e = f.env(v.area);
             let cam = v.cam;
             let (rx, ry, rz) = (cam.q * Vec3::X, cam.q * Vec3::Y, cam.q * Vec3::Z);
             let rot = Mat4::from_quat(cam.q.inverse());
@@ -1595,7 +1621,7 @@ impl Renderer {
             u.amb_down = e.ambient_down.extend(0.0);
             u.mist = e.mist.extend(e.mist_density);
             u.air = Vec4::new(e.mist_height, e.air, e.air_pow, e.motes);
-            u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, 0.0);
+            u.heaven = Vec4::new(e.stars, e.sea.unwrap_or(0.0), e.sea.is_some() as u32 as f32, e.night);
             u.deep = Vec4::new(e.under.unwrap_or(0.0), e.under.is_some() as u32 as f32, 0.0, 0.0);
             for (i, (p, age, hard)) in f.rings.iter().take(4).enumerate() {
                 u.rings[i] = Vec4::new(p.x, p.z, *age, *hard);
@@ -1644,16 +1670,17 @@ impl Renderer {
                 if ng >= 4 || p.pose.p.distance(cam.p) > 90.0 {
                     continue;
                 }
-                let o = &w.areas[p.to_area];
+                let (o, oe) = (&w.areas[p.to_area], f.env(p.to_area));
                 let back = o.portals[p.to_portal].xf;
-                let (lit, down) = gw.areas[p.to_area].gate_sun[p.to_portal];
+                let suns = &gw.areas[p.to_area].gate_sun[p.to_portal];
+                let (lit, down) = suns[f.hour(p.to_area).map_or(0, |h| (h * suns.len() as f32 / 24.0) as usize % suns.len())];
                 let g = GateU {
                     r: (p.pose.q * Vec3::X).extend(p.w * 0.5),
                     u: (p.pose.q * Vec3::Y).extend(p.h),
                     n: p.normal().extend(if p.rise > 0.9 { p.spring } else { 0.0 }),
                     o: p.pose.p.extend(p.w * 0.25 * (1.0 + p.rise * p.rise)),
-                    sun_dir: back.dir(o.env.sun_dir).extend((p.to_area == v.area) as u8 as f32),
-                    sun_col: (o.env.sun * lit).extend(if lit > 0.0 { down + 0.3 } else { 0.0 }),
+                    sun_dir: back.dir(oe.sun_dir).extend((p.to_area == v.area) as u8 as f32),
+                    sun_col: (oe.sun * lit).extend(if lit > 0.0 { down + 0.3 } else { 0.0 }),
                 };
                 // Rays towards the far sun leave through the front of the door
                 // from this side's floor: flip the test plane to match.
@@ -1664,7 +1691,7 @@ impl Renderer {
                         push(LightU { pos: back.point(l.pos).extend(l.radius), col: l.color.extend(-1.0), gate: Vec4::new(ng as f32, 0.0, breadth(l.color), l.shade as u8 as f32) });
                     }
                 }
-                let sky = (o.env.ambient_up * 0.7 + o.env.ambient_down * 0.3) * if o.open_sky || o.env.sky { 1.0 } else { 0.6 };
+                let sky = (oe.ambient_up * 0.7 + oe.ambient_down * 0.3) * if o.open_sky || oe.sky { 1.0 } else { 0.6 };
                 let mid = p.pose.point(Vec3::new(0.0, p.h * 0.55, -0.35));
                 // A place joined to itself already has all of its own light.
                 if !shut && p.to_area != v.area {
@@ -1812,7 +1839,7 @@ impl Renderer {
                 let view = layer(&self.sun_map, si * 4 + k);
                 let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part };
                 // Only the two near ones follow what the wind does.
-                let sways = k < 2 && w.areas[*area].env.wind > 0.0;
+                let sways = k < 2 && f.env(*area).wind > 0.0;
                 match (stale[si][k], &self.still_map) {
                     (Fresh::Movers(first), Some(still)) => {
                         if first {
@@ -1908,6 +1935,22 @@ impl Renderer {
                 p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
                 p.draw_indexed(0..*n, 0, 0..1);
             }
+            for g in ga.groves.iter().filter(|_| !matches!(part, Part::Moving { .. })) {
+                let Some(c) = g.cast else { continue };
+                let gm = &gw.meshes[c];
+                p.set_vertex_buffer(0, gm.vb.slice(..));
+                p.set_vertex_buffer(1, g.inst.slice(..));
+                p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                for (i, (at, k)) in g.at.iter().enumerate() {
+                    let r = gm.radius * k;
+                    if at.distance(ball.truncate()) < ball.w + r && sees(planes, at - r, at + r) {
+                        p.draw_indexed(0..gm.count, 0, i as u32..i as u32 + 1);
+                        st.shadow_draws += 1;
+                        st.shadow_tris += gm.count as u64 / 3;
+                    }
+                }
+            }
+            p.set_vertex_buffer(1, self.inst_buf.slice(..));
             for (i, Thing { area: ar, iso, mesh, burn, cast }) in f.things.iter().enumerate().take(511) {
                 let gm = &gw.meshes[cast.unwrap_or(*mesh)];
                 let turn = match part {
@@ -1960,7 +2003,7 @@ impl Renderer {
         let tx = ty * t.w as f32 / t.h as f32;
         let proj = Vec4::new(tx, ty, NEAR, f.time);
         let look = Vec4::new(f.exposure, 0.085, if self.quality.ao { 1.0 } else { 0.0 }, 0.42);
-        let e = &f.world.areas[f.cam.area].env;
+        let e = f.env(f.cam.area);
         let shafts = self.quality.beams > 0 && e.shafts > 0.0 && e.sun != Vec3::ZERO;
         let misc = Vec4::new(f.fade, 0.0, shafts as u32 as f32, self.quality.beams as f32);
         let mut us: Vec<PostU> = vec![];
@@ -2216,6 +2259,43 @@ impl Draw<'_> {
             }
             p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
         };
+        let groves = |p: &mut RenderPass<'_>, st: &mut Stats, whole: &RenderPipeline, parted: &RenderPipeline| {
+            let mut cut = beyond;
+            p.set_pipeline(if beyond { parted } else { whole });
+            for g in &ga.groves {
+                let r = self.gw.meshes[g.mesh[0]].radius;
+                let mut seen: Vec<(f32, u32, bool)> = vec![];
+                for (i, (at, k)) in g.at.iter().enumerate() {
+                    let (lo, hi) = (at - r * k, at + r * k);
+                    if sees(&v.planes, lo, hi) && (!beyond || past(lo, hi) || v.clip.truncate().dot(Vec3::select(v.clip.truncate().cmpge(Vec3::ZERO), hi, lo)) + v.clip.w > 0.0) {
+                        seen.push((at.distance(v.cam.p) / k, i as u32, beyond && !past(lo, hi)));
+                    }
+                }
+                if seen.is_empty() {
+                    continue;
+                }
+                seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+                p.set_vertex_buffer(1, g.inst.slice(..));
+                let mut laid = usize::MAX;
+                for (d, i, parts) in seen {
+                    let m = g.mesh[(d > g.from[0]) as usize + (d > g.from[1]) as usize];
+                    let gm = &self.gw.meshes[m];
+                    if m != laid {
+                        laid = m;
+                        p.set_vertex_buffer(0, gm.vb.slice(..));
+                        p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
+                    }
+                    if cut != parts {
+                        cut = parts;
+                        p.set_pipeline(if cut { parted } else { whole });
+                    }
+                    p.draw_indexed(0..gm.count, 0, i..i + 1);
+                    st.draws += 1;
+                    st.tris += gm.count as u64 / 3;
+                }
+            }
+            p.set_vertex_buffer(1, self.r.inst_buf.slice(..));
+        };
         // Lighting a surface is dear and most of them are behind another, so
         // the shapes go down first and then only what shows is lit.
         for lit in [false, true] {
@@ -2237,8 +2317,10 @@ impl Draw<'_> {
             }
             if lit {
                 leaves(p, st, true, &pipes.fern_lit, &pipes.fern_lit);
+                groves(p, st, &pipes.fern_lit, &pipes.fern_lit);
             } else {
                 leaves(p, st, true, &pipes.fern, &pipes.fern_clip);
+                groves(p, st, &pipes.sprig, &pipes.sprig_clip);
             }
         }
         p.set_pipeline(&pipes.burning);
@@ -2296,7 +2378,7 @@ impl Draw<'_> {
             p.draw(0..6, v.fx.0..v.fx.1);
             st.draws += 1;
         }
-        if self.f.world.areas[v.area].env.motes > 0.0 && v.level < 2 {
+        if self.f.env(v.area).motes > 0.0 && v.level < 2 {
             p.set_pipeline(&pipes.mote);
             p.draw(0..6, 0..420);
             st.draws += 1;
@@ -2397,6 +2479,31 @@ fn screen_box(cam: &Iso, tx: f32, ty: f32, c: &[Vec3; 4], w: u32, h: u32, within
 }
 
 /// The sun's view of a ball of the world.
+/// How much of a doorway the sun of its own place falls through, and how far
+/// down in the next it gets.
+fn sun_in(a: &Area, p: &Portal, next: Option<&Area>, e: &Env) -> (f32, f32) {
+    if e.sun == Vec3::ZERO || p.normal().dot(e.sun_dir) <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let (mut lit, mut down) = (0, 0.0f32);
+    for i in 0..5 {
+        for j in 0..5 {
+            let l = Vec3::new((i as f32 / 4.0 - 0.5) * p.w * 0.9, p.h * (0.05 + 0.9 * j as f32 / 4.0), 0.05);
+            if a.bvh.ray(p.pose.point(l), e.sun_dir, 800.0, true).is_none() {
+                lit += 1;
+                // Followed on in, to the first thing it meets there.
+                if let Some(o) = next {
+                    let (from, way) = (p.xf.point(p.pose.point(l.with_z(-0.05))), p.xf.dir(-e.sun_dir));
+                    let far = o.bvh.ray(from, way, 60.0, true).map_or(60.0, |h| h.0);
+                    let sill = &o.portals[p.to_portal].pose;
+                    down = down.max(-sill.inv().point(from + way * far).y);
+                }
+            }
+        }
+    }
+    (lit as f32 / 25.0, down)
+}
+
 fn slice(c: Vec3, r: f32, sun: Vec3, res: u32) -> (Mat4, f32) {
     let up = if sun.y.abs() > 0.98 { Vec3::X } else { Vec3::Y };
     let side = (-sun).cross(up).normalize();

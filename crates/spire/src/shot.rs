@@ -105,7 +105,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
         // `name@candle` brings a movable thing along, `name@some-wick` lights it,
-        // `name@some-part=0.4` puts a part there, and `name@some-flag` sets a flag.
+        // `name@some-part=0.4` puts a part there, `name@some-dial=21` makes it nine
+        // at night by that dial, and `name@some-flag` sets a flag.
         for with in v.name.split('@').skip(1) {
             if let Some(i) = world.bodies.iter().position(|b| b.id == with) {
                 let q = Quat::from_rotation_y(v.yaw.to_radians());
@@ -117,8 +118,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sim.wicks[i].lit = true;
                 sim.wicks[i].age = 3f32.min(world.wicks[i].fuel.life() * 0.4);
             } else if let Some((id, x)) = with.split_once('=') {
-                let k = world.part(id).ok_or_else(|| format!("no part called {id}"))?;
-                sim.put_part(k, n(x)?);
+                if world.dials.iter().any(|d| d.id == id) {
+                    sim.set_hour(id, n(x)?);
+                } else {
+                    let k = world.part(id).ok_or_else(|| format!("no part or dial called {id}"))?;
+                    sim.put_part(k, n(x)?);
+                }
             } else {
                 sim.flags.insert(with.to_string());
                 // Long enough for what waits on it to notice.

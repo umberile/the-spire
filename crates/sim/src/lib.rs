@@ -4,6 +4,7 @@
 pub mod body;
 pub mod bot;
 pub mod bvh;
+pub mod dials;
 pub mod geo;
 pub mod harbour;
 pub mod level;

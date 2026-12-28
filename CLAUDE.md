@@ -15,7 +15,7 @@ The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DE
 ## Standing rules for places
 Everything rests on something, hangs from something, or is meant to float. Every room is sealed. Every opening is clear. Every solid thing is solid. Text always fits. Silhouette first, surface detail second. Never answer the questions listed in the brief under "Leave these open".
 
-Each floor is longer and more layered than the one before, and its puzzles need the earlier disciplines used together. This starts with the Drowned Exchange. The Lodging stays as it is: the user likes it as "a strange intermediary floor".
+Each floor is longer than the one before, has more puzzles, and is more layered, and its puzzles need the earlier disciplines used together. Count both before designing the next one: minutes for the scripted player, and puzzles. This starts with the Drowned Exchange. The Lodging stays as it is: the user likes it as "a strange intermediary floor".
 
 A scripted player must finish each area with the real controls. Setting flags proves nothing.
 

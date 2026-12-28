@@ -549,7 +549,7 @@ fn hall(w: &mut World, b: &mut AreaBuilder) {
 // ---- The wood ----
 
 /// One pointed leaf, folded along its rib.
-fn leaf(g: &mut Geo, at: Vec3, n: Vec3, along: Vec3, l: f32) {
+pub fn leaf(g: &mut Geo, at: Vec3, n: Vec3, along: Vec3, l: f32) {
     let along = (along - n * along.dot(n)).normalize_or(n.any_orthonormal_vector());
     let side = n.cross(along) * l * 0.30;
     let up = n * l * 0.10;

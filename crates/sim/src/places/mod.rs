@@ -10,6 +10,7 @@ pub mod angel;
 pub mod emblem;
 pub mod front;
 pub mod gothic;
+pub mod greenwood;
 pub mod lab;
 pub mod laboratory;
 pub mod land;
@@ -66,6 +67,7 @@ pub fn by_name(name: &str) -> Option<World> {
         "chapel" => Some(lodging::chapel::build()),
         "auditors" => Some(exchange::showing()),
         "porch" => Some(lodging::porch::build()),
+        "greenwood" => Some(greenwood::build()),
         "approach" => Some(tower()),
         _ => None,
     }

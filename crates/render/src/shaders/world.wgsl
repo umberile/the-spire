@@ -80,6 +80,51 @@ fn this_side(p: vec3f) -> bool {
     if (this_side(i.pos)) { discard; }
 }
 
+// Leaves are cut out along their outlines, as softly as the picture's own dots
+// allow: each dot is kept in as many parts as the leaf covers of it.
+struct Sprig {
+    @builtin(position) @invariant clip: vec4f,
+    @location(0) @interpolate(perspective, centroid) pos: vec3f,
+    @location(1) @interpolate(perspective) uv: vec2f,
+    @location(2) @interpolate(flat) mat: u32,
+}
+@vertex fn vs_sprig(v: VIn) -> Sprig {
+    var o: Sprig;
+    o.pos = place(v);
+    o.clip = V.vp * vec4f(o.pos - V.cam.xyz, 1.0);
+    o.uv = v.uv;
+    o.mat = v.mat;
+    return o;
+}
+fn covered(i: Sprig) -> u32 {
+    let dx = dpdx(i.uv); let dy = dpdy(i.uv);
+    if ((i.mat & 0xffu) != LEAVES) { return 0xfu; }
+    let a = textureSampleGrad(tex_albedo, samp, i.uv, LEAVES, dx, dy).a;
+    // Shrunk copies of the outline run together: far off, what counts is how
+    // much of the square was leaf.
+    let small = log2(max(length(dx), length(dy)) * 1024.0 + 1e-6);
+    let edge = 0.5 - 0.045 * clamp(small - 2.0, 0.0, 5.0);
+    let soft = clamp(max(length(dx), length(dy)) * 1024.0 * 0.08, 0.05, 0.5);
+    let n = u32(clamp((a - edge) / soft + 0.5, 0.0, 1.0) * 4.0 + 0.5);
+    let odd = (u32(i.clip.x) + u32(i.clip.y)) & 1u;
+    if (n == 0u) { return 0u; }
+    if (n == 1u) { return select(8u, 4u, odd == 1u); }
+    if (n == 2u) { return select(9u, 5u, odd == 1u); }
+    if (n == 3u) { return select(11u, 7u, odd == 1u); }
+    return 0xfu;
+}
+struct Kept { @builtin(sample_mask) mask: u32 }
+@fragment fn fs_sprig(i: Sprig) -> Kept {
+    let c = covered(i);
+    if (c == 0u) { discard; }
+    return Kept(c);
+}
+@fragment fn fs_sprig_clip(i: Sprig) -> Kept {
+    let c = covered(i);
+    if (this_side(i.pos) || c == 0u) { discard; }
+    return Kept(c);
+}
+
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
     return V.vp * vec4f(place(v), 1.0);
 }
@@ -368,7 +413,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var n = normalize(i.normal);
     let dnx = dpdx(n); let dny = dpdy(n);
     // Blades of grass are lit alike from either side.
-    if (!front && m != GRASS) { n = -n; }
+    let blade = m == GRASS || m == LEAVES;
+    if (!front && !blade) { n = -n; }
 
     if (m == GLOW && (i.mat & 0x800u) != 0u) {
         if (dir.y < 0.0) {
@@ -449,6 +495,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y + bend);
     // The litter's bumps on a blade would bend it in and out of a low sun.
     if (m == GRASS) { n = geo_n; }
+    if (m == LEAVES) { n = normalize(geo_n + (tt * im * sm.x + bb * im * sm.y) * 0.8); }
     // A last grain, for when a surface is right under the nose.
     let close = smoothstep(3.6, 0.8, dist);
     if (close > 0.0 && METAL[m] < 0.5) {
@@ -462,6 +509,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var base = al.rgb * tint;
     // A blade of grass is its own colour; the litter texture is for the ground.
     if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
+    // Pale on the sheet, so that one tint does for a blade and for a leaf.
+    if (m == LEAVES) { base *= 1.9; }
     var rough = select(su.z, 0.60 + 0.30 * su.z, (i.mat & 0x200u) != 0u);
     let stone = STONE[m];
     let weather = V.horizon.w;
@@ -552,13 +601,13 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
-    if ((ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || m == GRASS) && V.sun_col.r > 0.0) {
+    if ((ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || blade) && V.sun_col.r > 0.0) {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
         var tone = V.sun_col.rgb * sh;
         if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
         direct += brdf(s, V.sun_dir.xyz, tone);
         // Light comes through a dry blade as well as off it.
-        if (m == GRASS) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
+        if (blade) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
     }
     // Another place's sun, falling through a doorway onto this floor.
     for (var g = 0u; g < V.counts.y; g++) {

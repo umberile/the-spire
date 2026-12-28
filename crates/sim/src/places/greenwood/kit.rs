@@ -1,0 +1,506 @@
+//! What the gardens are made of: walls, hedges, borders, lawns and dials.
+
+use super::NORTH;
+use crate::dials::{round, Dial};
+use crate::geo::*;
+use crate::level::*;
+use crate::places::approach::tuft;
+use crate::places::ascent::leaf;
+use crate::places::exchange::town::IRON;
+use crate::places::figures::ball;
+use crate::places::gothic::{shade, Tint};
+use crate::places::props::BRASS;
+use crate::places::vestibule::part;
+use crate::rng::{mix, noise2, noise3, Rng};
+use crate::world::World;
+use glam::{Affine3A, Quat, Vec2, Vec3, Vec4};
+use std::f32::consts::{PI, TAU};
+
+/// Old garden wall, the colour of a loaf.
+pub const BRICK: Tint = [1.0, 0.70, 0.52];
+pub const COPING: Tint = [0.80, 0.74, 0.62];
+pub const YEW: Tint = [0.120, 0.190, 0.062];
+pub const TURF: Tint = [0.235, 0.330, 0.090];
+pub const PATH: Tint = [0.72, 0.58, 0.46];
+pub const LEAD: Tint = [0.33, 0.35, 0.37];
+
+/// Where a run of wall from `a` to `b` is: x along it, and +z to its left as
+/// somebody walks from one to the other.
+pub fn run(a: Vec2, b: Vec2) -> (Iso, f32) {
+    let d = b - a;
+    (Iso::new(v3(a.x, 0.0, a.y), Quat::from_rotation_arc(Vec3::X, v3(d.x, 0.0, d.y).normalize())), d.length())
+}
+
+pub const THICK: f32 = 0.42;
+
+/// A garden wall with a coping, and a pier every so often.
+pub fn wall(g: &mut Geo, a: Vec2, b: Vec2, h: f32, holes: &[Hole]) {
+    let (at, l) = run(a, b);
+    g.place(at.p, at.q, |g| {
+        g.mat(Mat::Rubble, BRICK);
+        let split = std::mem::replace(&mut g.split, 3.0);
+        g.wall(0.0, l, -0.4, h, THICK, holes);
+        g.split = split;
+        let n = (l / 5.2).round().max(1.0) as usize;
+        for k in 0..=n {
+            let x = l * k as f32 / n as f32;
+            if k == 0 || k == n || holes.iter().any(|o| (o.x - x).abs() < o.w * 0.5 + 0.7) {
+                continue;
+            }
+            g.mat(Mat::Rubble, shade(BRICK, 0.94));
+            g.boxy(v3(x - 0.27, -0.4, -THICK * 0.5 - 0.11), v3(x + 0.27, h - 0.02, THICK * 0.5 + 0.11));
+        }
+        g.mat(Mat::Carved, COPING);
+        let w = THICK * 0.5 + 0.09;
+        // Two falls and a flat on top, in lengths.
+        let n = (l / 1.1).ceil() as usize;
+        for k in 0..n {
+            let (x0, x1) = (l * k as f32 / n as f32 + 0.003, l * (k + 1) as f32 / n as f32 - 0.003);
+            let lift = 0.006 * ((k * 5) % 3) as f32;
+            let sec = [v2(-w, h - 0.03), v2(w, h - 0.03), v2(w, h + 0.05), v2(0.07, h + 0.17 + lift), v2(-0.07, h + 0.17 + lift), v2(-w, h + 0.05)];
+            g.loft(2, Vec3::Y, false, true, 6, |i| v3(if i == 0 { x0 } else { x1 }, 0.0, 0.0), |_, k| v2(sec[k].x, sec[k].y));
+        }
+    });
+}
+
+/// A stone surround to an opening in such a wall, on both faces.
+pub fn surround(g: &mut Geo, at: &Iso, o: Hole, t: f32) {
+    g.place(at.p, at.q, |g| {
+        g.mat(Mat::Carved, COPING);
+        for s in [1.0f32, -1.0] {
+            g.place(Vec3::ZERO, Quat::from_rotation_y(if s > 0.0 { 0.0 } else { PI }), |g| {
+                let o = Hole { x: o.x * s, ..o };
+                g.arch_trim(o, t * 0.5, &trim_section(-0.012, 0.20, 0.055), 18);
+            });
+        }
+    });
+}
+
+/// Everything clipped or trained. A hedge's box is dark and solid; what one
+/// sees is the sprigs standing off it, which are planted when all are done.
+#[derive(Default)]
+pub struct Hedges {
+    near: Vec<(Vec3, Geo, Geo)>,
+}
+
+impl Hedges {
+    pub fn run(&mut self, g: &mut Geo, a: Vec2, b: Vec2, w: f32, h: f32, seed: u64) {
+        let (at, l) = run(a, b);
+        // In lengths, so that those out of sight need not be drawn.
+        let n = (l / 7.0).ceil().max(1.0);
+        for k in 0..n as usize {
+            let (x0, x1) = (l * k as f32 / n, l * (k + 1) as f32 / n);
+            self.block(g, &at, v3(x0, 0.0, -w * 0.5), v3(x1, h, w * 0.5), seed + k as u64, k > 0, k + 1 < n as usize);
+        }
+    }
+    pub fn boxed(&mut self, g: &mut Geo, lo: Vec3, hi: Vec3, seed: u64) {
+        self.block(g, &Iso::ID, lo, hi, seed, false, false);
+    }
+
+    /// Leaves on something trained along a wall: so many to a place, about
+    /// `r` round it, facing `n`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn trained(&mut self, at: &[Vec3], n: Vec3, r: f32, l: f32, many: usize, sort: usize, green: Tint, seed: u64) {
+        let mut q = Rng::new(seed);
+        let c = at.iter().copied().sum::<Vec3>() / at.len() as f32;
+        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        for (g, many, l) in [(&mut fine, many, l), (&mut plain, many.div_ceil(3), l * 1.6)] {
+            for p in at {
+                for _ in 0..many {
+                    let tone = q.range(0.72, 1.28);
+                    g.tint = [green[0] * tone * q.range(0.9, 1.3), green[1] * tone, green[2] * tone];
+                    g.open = q.range(0.65, 1.0);
+                    g.sway = 0.015;
+                    let along = v3(q.s(), q.s() + 0.2, q.s()).normalize_or(Vec3::Y);
+                    let along = (along - n * along.dot(n) * 0.6 + n * 0.15).normalize_or(Vec3::Y);
+                    let p = *p + v3(q.s(), q.s(), q.s()) * r;
+                    // Never in the wall behind.
+                    let p = p + n * (0.03 - (p - at[0]).dot(n)).max(0.0);
+                    let lit = (n + Vec3::Y * 0.4 + v3(q.s(), q.s(), q.s()) * 0.35).normalize();
+                    let face = (n + v3(q.s(), q.s(), q.s()) * 0.45).normalize();
+                    g.sprig(p - along * l * 0.45 - c, along, face, lit, l * q.range(0.75, 1.25), -0.08, sort);
+                }
+            }
+        }
+        self.near.push((c, fine, plain));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn block(&mut self, g: &mut Geo, at: &Iso, lo: Vec3, hi: Vec3, seed: u64, on0: bool, on1: bool) {
+        let mut r = Rng::new(seed);
+        let s = seed as f32 * 3.7;
+        let heart = (lo + hi) * 0.5;
+        let c = at.point(heart.with_y(lo.y));
+        g.place(at.p, at.q, |g| {
+            g.mat(Mat::Grass, shade(YEW, 0.42));
+            let d = Vec3::splat(0.17);
+            g.boxy(lo + v3(if on0 { 0.0 } else { d.x }, 0.0, d.z), hi - v3(if on1 { 0.0 } else { d.x }, d.y, d.z));
+        });
+        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        let d = hi - lo;
+        let mut faces = vec![(v3(lo.x, lo.y, hi.z), Vec3::X * d.x, Vec3::Y * d.y), (v3(hi.x, lo.y, lo.z), Vec3::NEG_X * d.x, Vec3::Y * d.y), (v3(lo.x, hi.y, hi.z), Vec3::X * d.x, Vec3::NEG_Z * d.z)];
+        if !on1 {
+            faces.push((v3(hi.x, lo.y, hi.z), Vec3::NEG_Z * d.z, Vec3::Y * d.y));
+        }
+        if !on0 {
+            faces.push((v3(lo.x, lo.y, lo.z), Vec3::Z * d.z, Vec3::Y * d.y));
+        }
+        for (o, u, v) in faces {
+            let (lu, lv) = (u.length(), v.length());
+            let n = u.cross(v).normalize();
+            for (g, thick, l) in [(&mut fine, 34.0, 0.40), (&mut plain, 12.0, 0.70)] {
+                let l = f32::min(l, (lu.min(lv) * 0.9).max(0.24));
+                let many = (lu * lv * thick * (0.40f32 / l).powf(if thick > 10.0 { 1.5 } else { 0.0 })) as usize;
+                for _ in 0..many.max(4) {
+                    let p = o + u * r.f() + v * r.f();
+                    let lump = noise3((at.point(p)) * 0.9 + s) - 0.5;
+                    let p = p + n * (lump * 0.09 + r.range(-0.07, 0.03));
+                    let high = ((p.y - lo.y) / d.y).clamp(0.0, 1.0);
+                    let tone = r.range(0.80, 1.28) * mix(0.78, 1.12, high) * (1.0 + 0.5 * lump);
+                    g.tint = [YEW[0] * tone * r.range(0.9, 1.35), YEW[1] * tone, YEW[2] * tone];
+                    g.open = mix(0.62, 1.0, high);
+                    g.sway = 0.012;
+                    let along = v3(r.s(), r.s() + 0.25, r.s()).normalize_or(Vec3::Y);
+                    let along = (along - n * along.dot(n) * 0.72).normalize_or(Vec3::Y);
+                    let face = (n + v3(r.s(), r.s(), r.s()) * 0.35).normalize();
+                    let l = l * r.range(0.8, 1.2);
+                    let lit = (n + (p - heart).normalize_or(n) * 0.35 + v3(r.s(), r.s(), r.s()) * 0.22).normalize();
+                    let q = at.point(p - along * l * 0.5) - c;
+                    g.sprig(q, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, 3);
+                }
+            }
+        }
+        self.near.push((c, fine, plain));
+    }
+
+    pub fn plant(self, w: &mut World, area: usize) {
+        for (c, fine, plain) in self.near {
+            let m = w.meshes.len();
+            w.meshes.extend([fine.mesh, plain.mesh]);
+            w.areas[area].groves.push(Grove { name: "yew", mesh: [m, m + 1, m + 1], from: [13.0, 1e9], cast: None, inst: vec![(Iso::new(c, Quat::IDENTITY), 1.0, 1.0)] });
+        }
+    }
+}
+
+/// Setts or bricks laid as a path: a slab a finger above the grass.
+pub fn path(g: &mut Geo, lo: Vec2, hi: Vec2) {
+    g.mat(Mat::Cobble, PATH);
+    g.boxy(v3(lo.x, -0.10, lo.y), v3(hi.x, 0.022, hi.y));
+}
+
+/// Ground that goes on past the walls, level as far as `flat` and then
+/// rolling. Returns the height of it.
+pub fn lie(flat: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, z| {
+        let d = (v2(x, z).length() - flat).max(0.0);
+        let k = (d / 30.0).min(1.0);
+        k * (1.6 * noise2(v2(x, z) * 0.021, 5) + 0.7 * noise2(v2(x, z) * 0.06, 6)) + 0.0011 * d * d
+    }
+}
+
+pub fn land(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, hole: Option<(Vec2, Vec2)>) {
+    let n = 48;
+    g.mat(Mat::Grass, shade(TURF, 0.80));
+    // Fine in the middle and coarse at the edge.
+    let c = |i: usize| { let t = i as f32 / n as f32 * 2.0 - 1.0; far * t * (0.35 + 0.65 * t * t) };
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b) = (v2(c(i), c(j)), v2(c(i + 1), c(j + 1)));
+            if hole.is_some_and(|(lo, hi)| a.cmpge(lo - 0.01).all() && b.cmple(hi + 0.01).all()) {
+                continue;
+            }
+            let p = |x: f32, z: f32| v3(x, lie(x, z), z);
+            let nn = |x: f32, z: f32| v3(lie(x - 0.5, z) - lie(x + 0.5, z), 1.0, lie(x, z - 0.5) - lie(x, z + 0.5)).normalize();
+            let q = [(a.x, b.y), (b.x, b.y), (b.x, a.y), (a.x, a.y)].map(|(x, z)| g.vert(p(x, z), nn(x, z), v2(x, z)));
+            g.index3(q[0], q[1], q[2]);
+            g.index3(q[0], q[2], q[3]);
+        }
+    }
+}
+
+/// Meshes sown about by the hundred.
+#[derive(Clone, Copy, Debug)]
+pub struct Sown {
+    first: usize,
+}
+pub const LAWN: usize = 0;
+pub const LONG: usize = 1;
+pub const LAVENDER: usize = 2;
+pub const DAISY: usize = 3;
+pub const FOXGLOVE: usize = 4;
+const SORTS: usize = 5;
+
+pub fn sown(w: &mut World) -> Sown {
+    let first = w.meshes.len();
+    for near in [true, false] {
+        let k = if near { 1.0 } else { 0.35 };
+        let fat = if near { 1.0 } else { 2.4 };
+        let n = |v: f32| (v * k) as usize;
+        let rings = if near { 3 } else { 1 };
+        w.meshes.push(tuft(61, n(26.0), rings, 0.30, (0.035, 0.085), 0.0060 * fat, [0.075, 0.115, 0.030], [0.250, 0.360, 0.095], false));
+        w.meshes.push(tuft(62, n(30.0), rings, 0.34, (0.20, 0.55), 0.0068 * fat, [0.085, 0.120, 0.034], [0.340, 0.390, 0.120], false));
+        w.meshes.push(flowers(63, n(46.0), 0.30, (0.38, 0.60), near, Bloom::Spike([0.36, 0.25, 0.62])));
+        w.meshes.push(flowers(64, n(12.0), 0.26, (0.10, 0.17), near, Bloom::Star([0.92, 0.90, 0.84])));
+        w.meshes.push(flowers(65, n(9.0), 0.20, (0.80, 1.45), near, Bloom::Bells([0.66, 0.27, 0.50])));
+    }
+    Sown { first }
+}
+
+enum Bloom {
+    Spike(Tint),
+    Star(Tint),
+    Bells(Tint),
+}
+
+fn flowers(seed: u64, n: usize, wide: f32, tall: (f32, f32), near: bool, sort: Bloom) -> Mesh {
+    let mut g = Geo::new(Mat::Grass);
+    let mut r = Rng::new(seed);
+    for _ in 0..n {
+        let (a, d) = (r.f() * TAU, wide * r.f().sqrt());
+        let foot = v3(a.cos() * d, 0.0, a.sin() * d);
+        let h = r.range(tall.0, tall.1);
+        let lean = v3(a.cos(), 0.0, a.sin()) * d * 0.7 + v3(r.s(), 0.0, r.s()) * 0.05;
+        let top = foot + lean + Vec3::Y * h;
+        let side = v3(-a.sin(), 0.0, a.cos());
+        g.sway = 0.0;
+        g.tint = [0.13, 0.19, 0.07];
+        let t = if near { 0.004 } else { 0.009 };
+        let (p, q) = (g.vert(foot - side * t, Vec3::Y, Vec2::ZERO), g.vert(foot + side * t, Vec3::Y, Vec2::X));
+        g.sway = 0.25;
+        g.tint = [0.24, 0.31, 0.13];
+        let m = g.vert(top, Vec3::Y, Vec2::Y);
+        g.index3(p, q, m);
+        g.index3(q, p, m);
+        let mut petal = |g: &mut Geo, c: Vec3, out: Vec3, l: f32, dye: Tint| {
+            g.tint = shade(dye, r.range(0.8, 1.2));
+            leaf(g, c, (out + Vec3::Y * 0.6).normalize(), out, l);
+        };
+        match sort {
+            Bloom::Spike(dye) => {
+                let k = if near { 9 } else { 3 };
+                for i in 0..k {
+                    let t = 0.60 + 0.42 * i as f32 / k as f32;
+                    let b = i as f32 * 2.4;
+                    petal(&mut g, foot.lerp(top, t), v3(b.cos(), 0.7, b.sin()).normalize(), if near { 0.030 } else { 0.065 }, dye);
+                }
+            }
+            Bloom::Star(dye) => {
+                let k = if near { 7 } else { 3 };
+                for i in 0..k {
+                    let b = TAU * i as f32 / k as f32;
+                    petal(&mut g, top, v3(b.cos(), 0.15, b.sin()).normalize(), if near { 0.020 } else { 0.034 }, dye);
+                }
+            }
+            Bloom::Bells(dye) => {
+                let k = if near { 14 } else { 5 };
+                for i in 0..k {
+                    let t = 0.42 + 0.56 * i as f32 / k as f32;
+                    let b = i as f32 * 2.4;
+                    petal(&mut g, foot.lerp(top, t), v3(b.cos(), -0.55, b.sin()).normalize(), mix(0.085, 0.030, t) * if near { 1.0 } else { 1.7 }, dye);
+                }
+            }
+        }
+    }
+    g.sway = 0.0;
+    g.mesh
+}
+
+impl Sown {
+    /// Sow a sort over a rectangle, so many to a square metre.
+    pub fn sow(&self, w: &mut World, area: usize, sort: usize, seed: u64, (lo, hi): (Vec2, Vec2), thick: f32, y: &dyn Fn(f32, f32) -> f32, clear: &dyn Fn(Vec2) -> bool) {
+        let mut r = Rng::new(seed);
+        let n = ((hi.x - lo.x) * (hi.y - lo.y) * thick) as usize;
+        let mut inst = vec![];
+        for _ in 0..n {
+            let p = v2(r.range(lo.x, hi.x), r.range(lo.y, hi.y));
+            if clear(p) {
+                inst.push([v3(p.x, y(p.x, p.y) - 0.005, p.y).extend(r.f() * TAU), Vec4::new(r.range(0.75, 1.25), r.s() * 0.06, r.s() * 0.06, r.range(0.8, 1.1))]);
+            }
+        }
+        let (range, near) = [(26.0, 9.0), (46.0, 14.0), (42.0, 12.0), (24.0, 9.0), (46.0, 14.0)][sort];
+        w.areas[area].scatter.push(Scatter { name: ["lawn", "long grass", "lavender", "daisies", "foxgloves"][sort], mesh: self.first + sort, inst, range, far: Some((self.first + SORTS + sort, near)), dense: false });
+    }
+}
+
+pub const NUMBERS: [&str; 24] = ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+
+/// Height of a dial's plate above what it stands on.
+pub const PLATE: f32 = 1.02;
+
+/// A sundial on a stone baluster, with the night hours filled in, which is no
+/// use to anybody. `p` is where it stands; its shadow is a part of its own.
+pub fn sundial(w: &mut World, b: &mut AreaBuilder, area: usize, d: &'static str, hand: &'static str, p: Vec3, blade: bool) -> Vec3 {
+    let top = p + Vec3::Y * PLATE;
+    let q = Quat::from_rotation_y(NORTH);
+    b.solid(&format!("dial {d}"), Support::Rests, |g| g.place(p, q, |g| {
+        g.mat(Mat::Carved, COPING);
+        g.lathe(&[v2(0.36, 0.0), v2(0.36, 0.10), v2(0.29, 0.13), v2(0.22, 0.17), v2(0.24, 0.23), v2(0.15, 0.29), v2(0.135, 0.36), v2(0.19, 0.50), v2(0.20, 0.60), v2(0.13, 0.76), v2(0.12, 0.82), v2(0.20, 0.87), v2(0.22, 0.91), v2(0.40, 0.955), v2(0.43, 0.975), v2(0.43, 1.0), v2(0.0, 1.0)], 40);
+        g.mat(Mat::Bronze, [0.62, 0.52, 0.34]);
+        g.lathe(&[v2(0.40, 0.999), v2(0.40, 1.012), v2(0.394, PLATE), v2(0.0, PLATE)], 64);
+        // Rings, and a line for every hour.
+        g.mat(Mat::Bronze, [0.16, 0.14, 0.10]);
+        for r in [0.375f32, 0.285] {
+            let ring: Vec<Vec3> = (0..64).map(|i| { let a = TAU * i as f32 / 64.0; v3(a.cos() * r, PLATE + 0.0006, a.sin() * r) }).collect();
+            for i in 0..64 {
+                let (a, c) = (ring[i], ring[(i + 1) % 64]);
+                let k = 1.0 - 0.004 / r;
+                g.quad(c, a, (a * k).with_y(a.y), (c * k).with_y(c.y));
+            }
+        }
+        for h in 0..48 {
+            let o = round(h as f32 * 0.5);
+            let o = v3(o.x, 0.0, o.y);
+            let s = v3(-o.z, 0.0, o.x) * if h % 2 == 0 { 0.0016 } else { 0.0009 };
+            let (a, c) = (o * if h % 2 == 0 { 0.11 } else { 0.262 } + Vec3::Y * (PLATE + 0.0006), o * 0.285 + Vec3::Y * (PLATE + 0.0006));
+            g.quad(a - s, a + s, c + s, c - s);
+        }
+    }));
+    for h in 0..24 {
+        let o = round(h as f32);
+        let face = Quat::from_rotation_y(NORTH - (h as f32 - 12.0) * PI / 12.0) * Quat::from_rotation_x(-PI * 0.5);
+        let at = top + q * v3(o.x, 0.0, o.y) * 0.330 + Vec3::Y * 0.0008;
+        let day = (5..=19).contains(&h);
+        b.a.signs.push(Sign { text: NUMBERS[h], pose: Iso::new(at, face), w: 0.092, h: 0.075, size: if day { 0.044 } else { 0.034 }, ink: if day { [0.10, 0.09, 0.06] } else { [0.28, 0.24, 0.17] }, ..Default::default() });
+    }
+    if blade {
+        b.solid(&format!("blade of {d}"), Support::Rests, |g| g.place(top, q, |g| gnomon(g)));
+    }
+    let mut s = Geo::default();
+    s.mat(Mat::Ash, [0.030, 0.030, 0.034]);
+    // What it throws, lying on the numbers. It points to twelve at midnight.
+    let y = 0.0016;
+    let edge = [v3(-0.007, y, 0.0), v3(-0.0085, y, 0.30), v3(0.0, y, 0.372), v3(0.0085, y, 0.30), v3(0.007, y, 0.0)];
+    for k in 1..4 {
+        s.tri(edge[0], edge[k], edge[k + 1]);
+    }
+    let k = part(w, hand, area, Iso::new(top, q), s.mesh, Motion::Step { axis: Vec3::Y, step: -PI / 12.0 }, Drive::Shadow(d), 1e6, Noise::None);
+    w.parts[k].solid = false;
+    top
+}
+
+/// The blade itself, standing on the plate with its slope to the north.
+pub fn gnomon(g: &mut Geo) {
+    g.mat(Mat::Bronze, [0.42, 0.36, 0.24]);
+    let t = 0.0055;
+    // Foot, heel, tip; a leaf cut out of the middle would be a nicety.
+    let p = [v2(0.075, -0.004), v2(-0.115, -0.004), v2(-0.115, 0.185)];
+    for s in [-1.0f32, 1.0] {
+        let v = p.map(|p| v3(s * t, p.y, p.x));
+        if s > 0.0 { g.tri(v[0], v[1], v[2]) } else { g.tri(v[2], v[1], v[0]) }
+    }
+    for i in 0..3 {
+        let (a, b) = (p[i], p[(i + 1) % 3]);
+        g.quad(v3(-t, a.y, a.x), v3(t, a.y, a.x), v3(t, b.y, b.x), v3(-t, b.y, b.x));
+    }
+    g.bevel(v3(-0.022, -0.004, -0.128), v3(0.022, 0.008, 0.086), 0.003);
+}
+
+/// A lantern to hang by its ring, which is the origin. The wick is at
+/// `LANTERN`.
+pub const LANTERN: Vec3 = Vec3::new(0.0, -0.285, 0.0);
+pub fn lantern(g: &mut Geo) {
+    g.mat(Mat::Iron, IRON);
+    let ring: Vec<Vec3> = (0..14).map(|i| { let a = TAU * i as f32 / 14.0; v3(0.030 * a.cos(), -0.030 + 0.030 * a.sin(), 0.0) }).collect();
+    g.sweep(&ngon(5, 0.004, 0.0), &ring, Vec3::Z, true, false);
+    g.lathe(&[v2(0.0, -0.375), v2(0.090, -0.375), v2(0.092, -0.362), v2(0.078, -0.355), v2(0.0, -0.352)], 6);
+    g.lathe(&[v2(0.0, -0.170), v2(0.080, -0.172), v2(0.098, -0.178), v2(0.095, -0.166), v2(0.052, -0.110), v2(0.030, -0.098), v2(0.030, -0.075), v2(0.040, -0.068), v2(0.0, -0.055)], 6);
+    for k in 0..6 {
+        let a = TAU * k as f32 / 6.0;
+        let o = v3(a.cos(), 0.0, a.sin()) * 0.082;
+        g.bar(o - Vec3::Y * 0.365, o - Vec3::Y * 0.168, 0.0045, 0.0045, 5);
+    }
+    g.mat(Mat::Wax, [0.86, 0.79, 0.62]);
+    g.at(Vec3::Y * -0.354, |g| g.lathe(&[v2(0.0, 0.0), v2(0.017, 0.0), v2(0.016, 0.052), v2(0.0, 0.054)], 10));
+    g.mat(Mat::Ash, [0.05; 3]);
+    g.bar(v3(0.0, -0.302, 0.0), LANTERN, 0.0018, 0.0014, 4);
+}
+
+/// One leaf of a garden gate, hung at the origin and reaching along +x: boards
+/// below, bars above.
+pub fn gate_leaf(w: f32, h: f32, paint: Tint) -> Mesh {
+    let mut g = Geo::new(Mat::Wood);
+    g.mat(Mat::Wood, paint);
+    let t = 0.032;
+    for (a, c) in [(v2(0.0, 0.05), v2(0.11, h)), (v2(w - 0.11, 0.05), v2(w, h)), (v2(0.10, 0.05), v2(w - 0.10, 0.24)), (v2(0.10, h * 0.50), v2(w - 0.10, h * 0.50 + 0.12)), (v2(0.10, h - 0.13), v2(w - 0.10, h))] {
+        g.bevel(v3(a.x, a.y, -t), v3(c.x, c.y, t), 0.006);
+    }
+    g.mat(Mat::Wood, shade(paint, 0.88));
+    let n = ((w - 0.2) / 0.13).round() as usize;
+    for k in 0..n {
+        let (x0, x1) = (0.105 + (w - 0.21) * k as f32 / n as f32, 0.105 + (w - 0.21) * (k + 1) as f32 / n as f32);
+        g.bevel(v3(x0 + 0.002, 0.23, -0.015), v3(x1 - 0.002, h * 0.50 + 0.01, 0.015), 0.004);
+        g.bar(v3((x0 + x1) * 0.5, h * 0.50 + 0.10, 0.0), v3((x0 + x1) * 0.5, h - 0.11, 0.0), 0.015, 0.015, 7);
+    }
+    g.mat(Mat::Iron, IRON);
+    for y in [0.32f32, h - 0.22] {
+        for s in [-1.0f32, 1.0] {
+            g.bevel(v3(-0.02, y - 0.025, s * t - 0.004), v3(w * 0.62, y + 0.025, s * t + 0.004), 0.002);
+        }
+    }
+    crate::places::exchange::town::knob(&mut g, v3(w - 0.055, 1.05, t));
+    g.place(v3(w - 0.055, 1.05, -t), Quat::from_rotation_y(PI), |g| crate::places::exchange::town::knob(g, Vec3::ZERO));
+    g.mesh
+}
+
+/// A skep on a stand.
+pub fn skep(g: &mut Geo) {
+    g.mat(Mat::Wood, [0.46, 0.38, 0.28]);
+    g.bevel(v3(-0.30, 0.42, -0.26), v3(0.30, 0.46, 0.28), 0.008);
+    for (x, z) in [(-0.24f32, -0.20f32), (0.24, -0.20), (0.24, 0.20), (-0.24, 0.20)] {
+        g.bar(v3(x * 1.1, 0.0, z * 1.1), v3(x, 0.43, z), 0.026, 0.024, 6);
+    }
+    g.mat(Mat::Bark, [0.74, 0.58, 0.32]);
+    for k in 0..11 {
+        let t = k as f32 / 10.0;
+        let (y, r) = (0.48 + 0.42 * t, 0.225 * (1.0 - t.powf(2.6)).max(0.02).sqrt());
+        let ring: Vec<Vec3> = (0..22).map(|i| { let a = TAU * i as f32 / 22.0; v3(r * a.cos(), y, r * a.sin()) }).collect();
+        g.sweep(&ngon(6, 0.027, 0.0), &ring, Vec3::Y, true, false);
+    }
+    g.at(v3(0.0, 0.90, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.045)), |g| ball(g, 8)));
+    g.mat(Mat::Ash, [0.04, 0.03, 0.02]);
+    g.at(v3(0.0, 0.485, 0.232), |g| g.with(Affine3A::from_scale(v3(0.050, 0.026, 0.022)), |g| ball(g, 8)));
+}
+
+/// What a dial says, as flags.
+pub fn spans(w: &mut World, d: &'static str, s: &[(&'static str, f32, f32)]) {
+    w.spans.extend(s.iter().map(|&(flag, from, to)| crate::dials::Span { dial: d, from, to, flag }));
+}
+
+/// A post with a bracket and a lantern, `up` from the ground, reaching `out`
+/// along +x. Returns where the lantern's ring is.
+pub fn bracket(g: &mut Geo, up: f32, out: f32) -> Vec3 {
+    g.mat(Mat::Iron, IRON);
+    g.lathe(&[v2(0.09, 0.0), v2(0.09, 0.05), v2(0.05, 0.10), v2(0.030, 0.16), v2(0.026, up + 0.10), v2(0.045, up + 0.13), v2(0.0, up + 0.19)], 10);
+    let curl: Vec<Vec3> = (0..=10).map(|i| { let t = i as f32 / 10.0; v3(out * t, up - 0.30 * (1.0 - t).powi(2) + 0.06 * (PI * t).sin(), 0.0) }).collect();
+    g.sweep(&ngon(6, 0.012, 0.0), &curl, Vec3::Z, false, true);
+    v3(out, up - 0.008, 0.0)
+}
+
+pub fn gilt(g: &mut Geo) {
+    g.mat(Mat::Gilt, BRASS);
+}
+
+impl Dial {
+    /// Where to hold a light for this hour, so far from the middle.
+    pub fn at(&self, hour: f32, far: f32) -> Vec3 {
+        self.pose.p + self.way(hour) * far
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_hedge_is_leafy_all_round() {
+        let mut h = Hedges::default();
+        h.boxed(&mut Geo::default(), Vec3::ZERO, v3(1.1, 1.05, 1.1), 80);
+        let (c, fine, _) = &h.near[0];
+        let mids: Vec<Vec3> = fine.mesh.verts.chunks(4).map(|q| q.iter().map(|v| v.p()).sum::<Vec3>() / 4.0 + *c).collect();
+        for (name, n) in [("+x", Vec3::X), ("-x", Vec3::NEG_X), ("+z", Vec3::Z), ("-z", Vec3::NEG_Z), ("+y", Vec3::Y)] {
+            let far = v3(0.55, 0.525, 0.55).dot(n) + 0.55 - 0.025 * n.y;
+            let k = mids.iter().filter(|p| p.dot(n) > far - 0.15).count();
+            println!("{name}: {k} of {}", mids.len());
+            assert!(k > 12, "only {k} sprigs on the {name} side");
+        }
+    }
+}

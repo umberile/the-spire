@@ -37,7 +37,7 @@ struct View {
     panes: array<Pane, 4>,
     pulse: vec4f,      // where a note began, and how far it has spread
     pulse_c: vec4f,    // its colour, already faded
-    heaven: vec4f,     // how bright the stars are; height of a sea of cloud, and 1 if there is one
+    heaven: vec4f,     // how bright the stars are; height of a sea of cloud, and 1 if there is one; how far it is an ordinary night
     deep: vec4f,       // height of the sea overhead, and 1 if there is one
     rings: array<vec4f, 4>, // where the sea was struck (x, z), how long ago, how hard
 }
@@ -302,8 +302,27 @@ fn sky_over(d: vec3f) -> vec3f {
         cc *= 0.80 + 0.45 * (1.0 - smoothstep(edge, edge + 0.35, n));
         c = mix(c, cc, m * smoothstep(0.0, 0.16, y) * 0.94);
     }
-    let disc = smoothstep(0.99985, 0.99994, dot(d, V.sun_dir.xyz));
-    c += V.sun_col.rgb * disc * 2.2 * smoothstep(-0.01, 0.02, y);
+    let night = V.heaven.w;
+    if (night > 0.0 && y > 0.0) {
+        // Stars go out towards the horizon and round the moon.
+        let clear = smoothstep(0.02, 0.35, y) * (1.0 - 0.85 * pow(s, 60.0));
+        c += starlight(d) * night * clear;
+    }
+    if (night < 0.5) {
+        let disc = smoothstep(0.99985, 0.99994, dot(d, V.sun_dir.xyz));
+        c += V.sun_col.rgb * disc * 2.2 * smoothstep(-0.01, 0.02, y);
+    } else if (s > 0.999) {
+        // The moon: a face, with the seas on it, and lit from one side.
+        let e1 = normalize(cross(V.sun_dir.xyz, vec3f(0.0, 1.0, 0.0)));
+        let q = vec2f(dot(d, e1), dot(d, cross(V.sun_dir.xyz, e1))) / 0.0215;
+        let r = length(q);
+        let seas = textureSampleLevel(tex_noise, samp, q * 0.11 + 0.37, 2.0).r;
+        let full = sqrt(max(1.0 - r * r, 0.0));
+        let lit = smoothstep(-0.12, 0.30, dot(vec3f(q, full), normalize(vec3f(-0.62, -0.30, 0.72))));
+        let face = vec3f(1.0, 0.95, 0.84) * (0.42 + 0.75 * smoothstep(0.34, 0.60, seas)) * lit;
+        let on = smoothstep(1.0, 0.965, r);
+        c = mix(c, face * 1.1 + c * 0.2, on * smoothstep(-0.01, 0.02, y) * smoothstep(0.5, 0.9, night));
+    }
     if (V.heaven.z > 0.5) { return c; }
     c = mix(c, V.ground.rgb, smoothstep(0.0, -0.10, y));
     return c;

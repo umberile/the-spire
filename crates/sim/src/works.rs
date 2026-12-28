@@ -267,8 +267,20 @@ impl Sim {
                     }
                 }
                 Drive::While(a, b) => m.to = ((a.is_empty() || self.flags.contains(a)) && (b.is_empty() || !self.flags.contains(b))) as u8 as f32,
+                Drive::Hours(d, table) => {
+                    let was = self.parts[k];
+                    self.parts[k].to = self.by_the_hour(d, table, &was);
+                }
+                Drive::Shadow(d) => {
+                    let now = self.hour_of(d);
+                    let m = &mut self.parts[k];
+                    m.x += ((now - m.x) / 24.0).round() * 24.0;
+                    m.to = now;
+                }
+                Drive::Any(fs) => m.to = fs.iter().any(|f| self.flags.contains(*f)) as u8 as f32,
                 Drive::Hand | Drive::Heat => {}
             }
+            let m = &mut self.parts[k];
             match p.motion {
                 Motion::Spin { .. } => {
                     m.v += (m.to - m.v).clamp(-p.speed * DT, p.speed * DT);

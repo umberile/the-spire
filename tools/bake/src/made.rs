@@ -44,6 +44,7 @@ pub fn all() -> Vec<Recipe> {
         r("brocade", brocade, Some([0.560, 0.560, 0.560]), 1.0),
         r("glass", glass, None, 0.9),
         r("firmament", firmament, None, 1.0),
+        r("leaves", leaves, None, 0.7),
     ]
 }
 
@@ -835,5 +836,97 @@ fn firmament() -> Skin {
         c = mix(c, [1.0, 0.72, 0.32], gold);
         c = mul(c, 1.0 - 0.6 * craze);
         dot(lump * 0.003 + brush * 0.0002 + gold * 0.0008 - flake * 0.0009 - craze * 0.0012, c, lerp(0.86, 0.30 + 0.1 * brush.abs(), gold))
+    })
+}
+
+/// Four sprigs, two by two, each with its stalk at the top edge of its square:
+/// two of broad leaves, one of oak and one of box. The height is how far
+/// inside the outline a dot is, and stands half way up at the edge itself, so
+/// that the game can cut them out by it.
+fn leaves() -> Skin {
+    struct Leaf {
+        at: (f32, f32),
+        to: (f32, f32),
+        l: f32,
+        fat: f32,
+        lobed: bool,
+        id: i32,
+    }
+    let sprig = |t: i32| {
+        let mut out: Vec<Leaf> = vec![];
+        let r = |a: i32, b: i32| rnd(a + t * 100, b, 901);
+        let (twigs, each, l, fat) = [(12, 11, 0.112f32, 0.66f32), (13, 10, 0.120, 0.54), (11, 10, 0.132, 0.68), (15, 17, 0.070, 0.46)][t as usize];
+        let mut leaf = |at: (f32, f32), a: f32, l: f32| out.push(Leaf { at, to: (a.sin(), a.cos()), l, fat, lobed: t == 2, id: out.len() as i32 + t * 1000 });
+        for k in 0..=twigs {
+            let f = k as f32 / twigs as f32;
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let end = k == twigs;
+            let mid = 1.0 - (2.0 * f - 0.8).abs() * 0.25;
+            let from = (0.02 * (f * 5.0 + t as f32).sin(), 0.07 + 0.52 * f);
+            let a = if end { 0.0 } else { side * (1.12 - 0.42 * f + 0.25 * (r(k, 1) - 0.5)) };
+            let long = if end { 0.26 } else { 0.42 * mid * (0.85 + 0.25 * r(k, 2)) };
+            for j in 0..each {
+                let g = (j as f32 + 0.6) / each as f32;
+                let s = if j % 2 == 0 { 1.0 } else { -1.0 };
+                let p = (from.0 + a.sin() * long * g, from.1 + a.cos() * long * g + 0.02 * g * g);
+                let b = a + if j + 1 == each { 0.1 } else { s * (0.95 - 0.35 * g) } + 0.5 * (r(k * 20 + j, 3) - 0.5);
+                let size = l * (0.72 + 0.45 * r(k * 20 + j, 4)) * (1.0 - 0.18 * g);
+                // Nothing may reach the edge of its square.
+                let tip = (p.0 + b.sin() * size, p.1 + b.cos() * size);
+                if tip.0.abs() < 0.475 && tip.1 < 0.985 && tip.1 > 0.015 {
+                    leaf(p, b, size);
+                }
+            }
+        }
+        out
+    };
+    let all: Vec<Vec<Leaf>> = (0..4).map(sprig).collect();
+    Skin::paint(2.0, |u, v| {
+        let t = (u * 2.0) as usize + 2 * (v * 2.0) as usize;
+        let (x, y) = ((u * 2.0).fract() - 0.5, (v * 2.0).fract());
+        // The stalk and what hangs from it, as one outline.
+        let bend = |y: f32| 0.02 * ((y - 0.07) / 0.52 * 5.0 + t as f32).sin();
+        let mut out = if y < 0.62 { (x - bend(y)).abs() - lerp(0.0070, 0.0030, y / 0.62) } else { 1.0 };
+        let mut c = [0.46, 0.36, 0.22];
+        let mut dome = 0.6;
+        for l in &all[t] {
+            let (dx, dy) = (x - l.at.0, y - l.at.1);
+            let s = (dx * l.to.0 + dy * l.to.1) / l.l;
+            if !(-0.05..1.03).contains(&s) {
+                continue;
+            }
+            let w = (dy * l.to.0 - dx * l.to.1) / l.l;
+            let q = s.clamp(0.0, 1.0);
+            let mut half = l.fat * 1.06 * q.powf(0.62) * (1.0 - q).powf(0.70);
+            if l.lobed {
+                half *= 0.80 + 0.22 * (q * 19.0 + 0.6).sin();
+            }
+            // The stem it stands on.
+            let half = half.max(if q < 0.12 { 0.020 } else { 0.0 });
+            let d = (w.abs() - half) * l.l * 0.86;
+            if d < 0.0 {
+                // What lies under others is in their shade.
+                let order = (l.id % 1000) as f32 / all[t].len() as f32;
+                let tone = (0.42 + 0.58 * order) * (0.70 + 0.56 * rnd(l.id, 5, 902));
+                let gold = rnd(l.id, 6, 903);
+                let rib = smooth(0.022, 0.006, w.abs());
+                let vein = smooth(0.80, 0.97, ((s * 9.0 - w.abs() * 7.0) * TAU).cos()) * smooth(0.0, 0.05, w.abs());
+                // Each half of a leaf leans its own way.
+                let lean = if w > 0.0 { 1.06 } else { 0.94 };
+                let k = tone * lean * (1.0 + 0.22 * rib + 0.07 * vein) * (0.90 + 0.14 * q);
+                c = mul([0.70 + 0.18 * gold, 0.78, 0.60 - 0.12 * gold], k);
+                dome = 0.58 + 0.42 * smooth(0.0, 0.034, -d) - 0.10 * rib - 0.04 * vein;
+                out = out.min(d);
+            } else {
+                out = out.min(d);
+            }
+        }
+        let reach = 0.010;
+        let h = if out < 0.0 { reach * dome } else { -out.min(reach) };
+        if out > 0.0 {
+            // What a far-off copy averages in with the leaves.
+            c = [0.62, 0.62, 0.42];
+        }
+        dot(h, c, 0.62)
     })
 }

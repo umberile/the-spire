@@ -29,6 +29,8 @@ pub struct World {
     pub auditors: Vec<Auditor>,
     pub cradles: Vec<Cradle>,
     pub tolls: Vec<Toll>,
+    pub dials: Vec<crate::dials::Dial>,
+    pub spans: Vec<crate::dials::Span>,
     pub damp: Vec<Damp>,
     pub penned: Vec<Penned>,
     pub shoals: Vec<Shoal>,
@@ -130,6 +132,9 @@ impl World {
             for p in a.portals.iter_mut().filter(|p| p.to_area != usize::MAX) {
                 p.to_area += a0;
             }
+            for g in &mut a.groves {
+                g.mesh.iter_mut().chain(g.cast.iter_mut()).for_each(|m| *m += m0);
+            }
             for s in &mut a.scatter {
                 s.mesh += m0;
                 s.far = s.far.map(|(m, d)| (m + m0, d));
@@ -174,6 +179,7 @@ impl World {
         o.penned.iter_mut().for_each(|x| x.body += b0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
+        o.dials.iter_mut().for_each(|x| x.area += a0);
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
         self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
@@ -186,6 +192,8 @@ impl World {
         self.plainer.append(&mut o.plainer);
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
+        self.dials.append(&mut o.dials);
+        self.spans.append(&mut o.spans);
         self.damp.append(&mut o.damp);
         self.penned.append(&mut o.penned);
         self.haunts.append(&mut o.haunts);

@@ -50,6 +50,7 @@ pub fn build() -> World {
         echo: 0.6,
         weather: 0.35,
         motes: 1.0,
+        night: 0.0,
         stars: 0.0,
         sea: None,
         under: None,

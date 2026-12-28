@@ -160,6 +160,9 @@ pub struct Sim {
     /// How far open each eye is.
     pub gaze: Vec<f32>,
     pub wisp: Option<Wisp>,
+    /// What each dial says, and said a tick ago.
+    pub hours: Vec<crate::dials::Hour>,
+    pub prev_hours: Vec<crate::dials::Hour>,
     pub pulses: Vec<Pulse>,
     /// Seconds since things nearby were asked what they answer to.
     pub sensed: Option<f32>,
@@ -249,6 +252,11 @@ pub struct Saved {
     /// The same, on a floor and not up a wall or on a roof.
     #[serde(default)]
     pub inside: Option<(String, Player)>,
+    #[serde(default)]
+    pub hours: BTreeMap<String, crate::dials::Hour>,
+    /// The light, if it is out: the place, where it is, and whether it was sent there.
+    #[serde(default)]
+    pub wisp: Option<(String, Vec3, bool)>,
 }
 
 /// A bell that only answers the hand that rings it.
@@ -298,6 +306,8 @@ impl Sim {
             beams: vec![],
             gaze: vec![0.0; world.eyes.len()],
             wisp: None,
+            hours: Sim::hours_of(&world),
+            prev_hours: Sim::hours_of(&world),
             pulses: vec![],
             sensed: None,
             shown: BTreeMap::new(),
@@ -916,6 +926,7 @@ impl Sim {
         }
         self.weigh();
         self.shine();
+        self.tell();
         self.audit();
         self.resound();
         self.tend_wisp();
@@ -1107,6 +1118,8 @@ impl Sim {
             watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
             firm: Some((w.areas[self.firm.area].name.into(), self.firm)),
             inside: Some((w.areas[self.inside.area].name.into(), self.inside)),
+            hours: w.dials.iter().zip(&self.hours).map(|(d, h)| (d.id.to_string(), *h)).collect(),
+            wisp: self.wisp.map(|l| (w.areas[l.area].name.into(), l.away.unwrap_or(l.pos), l.away.is_some())),
         }
     }
 
@@ -1181,6 +1194,17 @@ impl Sim {
             sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;
         }
         sim.flags.extend(s.flags.iter().cloned());
+        for (i, d) in world.dials.iter().enumerate() {
+            if let Some(h) = s.hours.get(d.id).filter(|h| [h.now, h.to, h.life].iter().all(|v| v.is_finite())) {
+                sim.hours[i] = *h;
+            }
+        }
+        sim.prev_hours = sim.hours.clone();
+        if let Some((a, p, sent)) = &s.wisp {
+            if let Some(area) = world.area_named(a).filter(|_| p.is_finite()) {
+                sim.wisp = Some(Wisp { area, pos: *p, vel: Vec3::ZERO, away: sent.then_some(*p), age: 1.0 });
+            }
+        }
         // What has already come of waiting is not waited for again.
         for r in world.rules.iter().filter(|r| sim.flags.contains(r.flag)) {
             for c in &r.when {
@@ -1239,6 +1263,9 @@ impl Sim {
         }
         for m in &self.parts {
             eat(m.x.to_bits());
+        }
+        for h in &self.hours {
+            eat(h.now.to_bits());
         }
         for a in &self.watchers {
             eat(a.pos.x.to_bits() ^ a.pos.z.to_bits().rotate_left(7) ^ a.yaw.to_bits().rotate_left(13));

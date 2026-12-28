@@ -39,17 +39,20 @@ pub enum Mat {
     Glass = 25,
     /// A painted night, for ceilings.
     Firmament = 26,
+    /// Sprigs, four to the sheet, cut out along their outlines. Only for what
+    /// stands in a grove: nothing else is drawn with holes. See `Geo::sprig`.
+    Leaves = 27,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 27,
+    Glow = 28,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 28,
+    Ground = 29,
 }
 
 impl Mat {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 30;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 27;
+    pub const LAYERS: usize = 28;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.
@@ -274,6 +277,24 @@ impl Geo {
             mat: self.mat as u32,
         });
         i
+    }
+
+    /// A sprig `l` long standing out from `at` along `along`, its broad side
+    /// to `face`, lit as if it were part of something facing `n`. `sort`: two
+    /// of broad leaves, oak, box.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sprig(&mut self, at: Vec3, along: Vec3, face: Vec3, n: Vec3, l: f32, droop: f32, sort: usize) {
+        let along = along.normalize_or(Vec3::Y);
+        let side = along.cross(face).normalize_or(along.any_orthonormal_vector());
+        let up = side.cross(along);
+        let (u, v) = ((sort % 2) as f32 * 0.5, (sort / 2) as f32 * 0.5);
+        let q = [(-0.5f32, 0.0f32), (0.5, 0.0), (0.5, 1.0), (-0.5, 1.0)].map(|(x, y)| {
+            // It droops, and its two sides lift.
+            let p = at + (side * x + along * y - up * droop * y * y) * l;
+            self.vert(p, n, v2(u + (x + 0.5) * 0.5, v + y * 0.5))
+        });
+        self.index3(q[0], q[1], q[2]);
+        self.index3(q[0], q[2], q[3]);
     }
 
     fn normal_matrix(&self) -> Mat3 {

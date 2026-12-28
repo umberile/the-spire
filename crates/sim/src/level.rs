@@ -179,6 +179,9 @@ pub struct Env {
     pub motes: f32,
     /// How bright the stars are, below as well as above.
     pub stars: f32,
+    /// How far it is an ordinary night: stars over a horizon, and what stands
+    /// for the sun is the moon.
+    pub night: f32,
     /// Height of a sea of cloud that goes on to the horizon, if there is one.
     pub sea: Option<f32>,
     /// Height of the sea overhead, if this is the bottom of one.
@@ -216,6 +219,7 @@ impl Default for Env {
             weather: 0.0,
             motes: 0.3,
             stars: 0.0,
+            night: 0.0,
             sea: None,
             under: None,
         }
@@ -398,6 +402,12 @@ pub enum Drive {
     Heat,
     /// While the first flag is set (always, if empty) and the second is not.
     While(&'static str, &'static str),
+    /// To wherever the hour on this dial puts it, by a table of hours.
+    Hours(&'static str, &'static [(f32, f32)]),
+    /// Goes round with the shadow on this dial, `x` being the hour.
+    Shadow(&'static str),
+    /// While any of these is set.
+    Any(&'static [&'static str]),
 }
 
 /// What a moving part sounds like.
@@ -861,6 +871,20 @@ pub struct Statue {
     pub cast: usize,
 }
 
+/// The same tree many times over, or one hedge: the only things that are drawn
+/// with holes in them. A detailed copy close to, plainer ones further off, and
+/// one of real leaves to throw the shadow.
+#[derive(Clone, Debug)]
+pub struct Grove {
+    pub name: &'static str,
+    pub mesh: [usize; 3],
+    /// How far off the second and the third take over, for one of full size.
+    pub from: [f32; 2],
+    pub cast: Option<usize>,
+    /// Where each stands, how large it is and how light its green.
+    pub inst: Vec<(Iso, f32, f32)>,
+}
+
 /// A mesh repeated many times and never collided with: grass, papers, birds.
 #[derive(Clone, Debug)]
 pub struct Scatter {
@@ -934,6 +958,9 @@ pub struct Area {
     pub name: &'static str,
     pub title: &'static str,
     pub env: Env,
+    /// The dial whose hour it is here, and the sky at any hour. `env` is then
+    /// only how it is at first. Hour -1 is no hour at all.
+    pub day: Option<(&'static str, fn(f32) -> Env)>,
     pub mesh: Mesh,
     pub pieces: Vec<Piece>,
     pub bvh: Bvh,
@@ -943,6 +970,7 @@ pub struct Area {
     pub portals: Vec<Portal>,
     pub interacts: Vec<Interact>,
     pub scatter: Vec<Scatter>,
+    pub groves: Vec<Grove>,
     pub veils: Vec<Veil>,
     pub openings: Vec<Opening>,
     pub signs: Vec<Sign>,

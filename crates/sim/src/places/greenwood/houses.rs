@@ -1,0 +1,249 @@
+//! Timber houses: oak frames, limewash, tile roofs, and upper floors that lean
+//! out for a better view of the street.
+
+use crate::geo::*;
+use crate::places::figures::ball;
+use crate::places::gothic::{shade, Tint};
+use crate::rng::Rng;
+use glam::{Affine3A, Quat, Vec3};
+use std::f32::consts::PI;
+
+pub const LIME: Tint = [0.86, 0.79, 0.64];
+pub const BEAM: Tint = [0.25, 0.185, 0.125];
+pub const TILE: Tint = [0.60, 0.315, 0.205];
+
+/// One storey of a timbered wall in the x-y plane, facing +z, its panels at
+/// z = 0 and its posts proud of them. Openings are left clear of studs.
+pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: &[Hole], lime: Tint, seed: u64) {
+    let mut r = Rng::new(seed);
+    g.mat(Mat::Plaster, lime);
+    g.at(v3(0.0, 0.0, -t * 0.5), |g| g.front(x0, x1, y0, y1, t, holes));
+    let beam = |g: &mut Geo, r: &mut Rng, a: Vec3, c: Vec3, wide: f32| {
+        g.mat(Mat::Wood, shade(BEAM, r.range(0.85, 1.2)));
+        let d = c - a;
+        let q = Quat::from_rotation_arc(Vec3::Y, d.normalize());
+        g.place(a, q, |g| g.bevel(v3(-wide * 0.5, 0.0, -0.05), v3(wide * 0.5, d.length(), 0.035), 0.008));
+    };
+    let clear = |x: f32, y: f32| holes.iter().all(|o| (x - o.x).abs() > o.w * 0.5 + 0.02 || y < o.sill - 0.02 || y > o.top() + 0.02);
+    // Sill, head and corner posts.
+    for y in [y0 + 0.09, y1 - 0.09] {
+        let mut x = x0;
+        let mut from = None;
+        while x <= x1 + 1e-3 {
+            let ok = clear(x, y);
+            if ok && from.is_none() {
+                from = Some(x);
+            }
+            if !ok || x + 0.05 > x1 {
+                if let Some(f) = from.take() {
+                    let e = if ok { x1 } else { x - 0.05 };
+                    if e - f > 0.1 {
+                        g.mat(Mat::Wood, shade(BEAM, r.range(0.9, 1.15)));
+                        g.bevel(v3(f, y - 0.09, -0.05), v3(e, y + 0.09, 0.042), 0.008);
+                    }
+                }
+            }
+            x += 0.05;
+        }
+    }
+    let n = ((x1 - x0) / 0.95).round().max(1.0) as usize;
+    let xs: Vec<f32> = (0..=n).map(|k| x0 + 0.08 + (x1 - x0 - 0.16) * k as f32 / n as f32).collect();
+    for (k, &x) in xs.iter().enumerate() {
+        // A post is cut where a window interrupts it.
+        let mut spans = vec![(y0 + 0.17, y1 - 0.17)];
+        for o in holes.iter().filter(|o| (x - o.x).abs() < o.w * 0.5 + 0.10) {
+            spans = spans.iter().flat_map(|&(a, b)| [(a, b.min(o.sill - 0.10)), (a.max(o.top() + 0.10), b)]).filter(|s| s.1 - s.0 > 0.15).collect();
+        }
+        for (a, b) in spans {
+            beam(g, &mut r, v3(x, a, 0.0), v3(x, b, 0.0), if k == 0 || k == n { 0.20 } else { 0.14 });
+        }
+    }
+    // Posts and a rail round every opening.
+    for o in holes {
+        for s in [-1.0f32, 1.0] {
+            beam(g, &mut r, v3(o.x + s * (o.w * 0.5 + 0.06), (o.sill - 0.08).max(y0), 0.002), v3(o.x + s * (o.w * 0.5 + 0.06), (o.top() + 0.12).min(y1), 0.002), 0.12);
+        }
+        g.mat(Mat::Wood, BEAM);
+        g.bevel(v3(o.x - o.w * 0.5 - 0.12, o.top(), -0.05), v3(o.x + o.w * 0.5 + 0.12, o.top() + 0.13, 0.046), 0.008);
+        if o.sill > y0 + 0.2 {
+            g.bevel(v3(o.x - o.w * 0.5 - 0.14, o.sill - 0.11, -0.05), v3(o.x + o.w * 0.5 + 0.14, o.sill, 0.080), 0.010);
+        }
+    }
+    // Curved braces in some of the outer panels.
+    for (a, b, up) in [(xs[0], xs[1.min(n)], true), (xs[n], xs[n - 1], true)] {
+        let (ya, yb) = (y0 + 0.2, y1 - 0.2);
+        let mid = (a + b) * 0.5;
+        if n > 2 && up && clear(mid, (ya + yb) * 0.5) && clear(b, ya + 0.1) {
+            let bow = |t: f32| v3(a + (b - a) * t, yb - (yb - ya) * t.powf(1.5), 0.0);
+            for i in 0..5 {
+                beam(g, &mut r, bow(i as f32 / 5.0), bow((i + 1) as f32 / 5.0), 0.13);
+            }
+        }
+    }
+}
+
+/// A tiled roof whose ridge runs along x, from eaves at `y`, `d` deep, with a
+/// ridge `up` above them. It hangs over by `over`.
+pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, over: f32, tile: Tint, seed: u64) {
+    let mut r = Rng::new(seed);
+    let mid = (z0 + z1) * 0.5;
+    let half = (z1 - z0) * 0.5;
+    let (a, b) = (x0 - over, x1 + over);
+    let slope = up / half;
+    for s in [-1.0f32, 1.0] {
+        let eave = v3(0.0, y - over * slope, mid + s * (half + over));
+        let ridge = v3(0.0, y + up, mid);
+        let l = eave.distance(ridge);
+        let n = (l / 0.24).round() as usize;
+        let down = (eave - ridge) / l;
+        let out = v3(0.0, half, s * up).normalize();
+        // Boards under it.
+        g.mat(Mat::Wood, shade(BEAM, 0.75));
+        let (p, q) = (ridge - out * 0.10, eave - out * 0.10);
+        let f = |x: f32, p: Vec3| p.with_x(x);
+        if s > 0.0 { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) } else { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) }
+        // Courses of tiles, each tipped a little over the one below.
+        let wide = 0.17;
+        for k in 0..n {
+            let top = ridge + down * l * k as f32 / n as f32;
+            let foot = ridge + down * (l * (k + 1) as f32 / n as f32 + 0.05);
+            let m = ((b - a) / 1.36).ceil() as usize;
+            for j in 0..m {
+                let (xa, xb) = (a + (b - a) * j as f32 / m as f32, a + (b - a) * (j + 1) as f32 / m as f32);
+                g.mat(Mat::Tile, shade(tile, r.range(0.78, 1.16)));
+                let lift = out * (0.022 + 0.012 * r.f());
+                let (p, q) = (top - out * 0.012, foot + lift);
+                let c = [f(xa, p), f(xb, p), f(xb, q), f(xa, q)];
+                if s > 0.0 { g.quad(c[3], c[2], c[1], c[0]) } else { g.quad(c[2], c[3], c[0], c[1]) }
+                let (p, q) = (foot + lift, foot - out * 0.012);
+                let c = [f(xa, p), f(xb, p), f(xb, q), f(xa, q)];
+                if s > 0.0 { g.quad(c[3], c[2], c[1], c[0]) } else { g.quad(c[2], c[3], c[0], c[1]) }
+                // Joints between the tiles of a run.
+                g.mat(Mat::Tile, shade(tile, 0.40));
+                let mut x = xa + wide * ((k % 2) as f32 * 0.5 + 0.5);
+                while x < xb - 0.02 {
+                    let (p, q) = (top + down * 0.03 + out * 0.004 + lift * 0.2, foot + lift + out * 0.002);
+                    let c = [f(x - 0.004, p), f(x + 0.004, p), f(x + 0.004, q), f(x - 0.004, q)];
+                    if s > 0.0 { g.quad(c[3], c[2], c[1], c[0]) } else { g.quad(c[2], c[3], c[0], c[1]) }
+                    x += wide;
+                }
+            }
+        }
+        // Bargeboards up the gables, and a gutter's worth of shadow.
+        g.mat(Mat::Wood, BEAM);
+        for x in [a, b] {
+            let q = Quat::from_rotation_arc(Vec3::Y, -down);
+            g.place(eave.with_x(x) - out * 0.09, q, |g| g.bevel(v3(-0.03, -0.02, -0.10), v3(0.03, l + 0.02, 0.10), 0.008));
+        }
+    }
+    g.mat(Mat::Tile, shade(tile, 0.85));
+    let n = ((b - a) / 0.42).round() as usize;
+    for k in 0..n {
+        let (xa, xb) = (a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32 + 0.02);
+        g.loft(2, Vec3::Y, false, true, 9, |i| v3(if i == 0 { xa } else { xb }, y + up - 0.035, mid), |i, k| { let t = PI * k as f32 / 8.0; v2(0.125 * t.cos(), 0.115 * t.sin()) * if i == 0 { 1.0 } else { 1.06 } });
+    }
+}
+
+/// The triangle at the end of a roof, facing +z, over a wall `w` wide.
+pub fn gable(g: &mut Geo, w: f32, y: f32, up: f32, lime: Tint) {
+    g.mat(Mat::Plaster, lime);
+    let h = w * 0.5;
+    g.tri(v3(-h, y, 0.0), v3(h, y, 0.0), v3(0.0, y + up, 0.0));
+    g.mat(Mat::Wood, BEAM);
+    g.bevel(v3(-0.08, y, -0.05), v3(0.08, y + up - 0.08, 0.04), 0.008);
+    for s in [-1.0f32, 1.0] {
+        let t = 0.52;
+        let (a, b) = (v3(0.0, y + 0.16, 0.0), v3(s * h * t, y + up * (1.0 - t) - 0.06, 0.0));
+        let d = b - a;
+        g.place(a, Quat::from_rotation_arc(Vec3::Y, d.normalize()), |g| g.bevel(v3(-0.07, 0.0, -0.05), v3(0.07, d.length(), 0.03), 0.008));
+    }
+    g.bevel(v3(-h, y - 0.09, -0.05), v3(h, y + 0.09, 0.046), 0.008);
+}
+
+/// A small-paned window in an opening of a wall `t` thick whose face is z = 0.
+/// Dark behind unless `lit`.
+pub fn casement(g: &mut Geo, o: Hole, t: f32, lit: Option<Tint>) {
+    let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
+    let z = -t * 0.55;
+    match lit {
+        Some(c) => g.mat(Mat::Glow, c),
+        None => g.mat(Mat::Slate, [0.10, 0.12, 0.13]),
+    };
+    g.quad(v3(l, o.sill, z), v3(r, o.sill, z), v3(r, o.spring, z), v3(l, o.spring, z));
+    g.mat(Mat::Wood, [0.62, 0.56, 0.44]);
+    let n = (o.w / 0.55).round().max(1.0) as usize;
+    for k in 0..=n {
+        let x = l + (r - l) * k as f32 / n as f32;
+        let w = if k == 0 || k == n { 0.035 } else { 0.028 };
+        g.bevel(v3((x - w).max(l), o.sill, z - 0.01), v3((x + w).min(r), o.spring, z + 0.05), 0.005);
+    }
+    for y in [o.sill, o.spring - 0.05] {
+        g.bevel(v3(l, y, z - 0.01), v3(r, y + 0.05, z + 0.05), 0.005);
+    }
+    g.mat(Mat::Slate, [0.30, 0.31, 0.32]);
+    let m = ((o.spring - o.sill) / 0.21).round() as usize;
+    for k in 1..m {
+        let y = o.sill + (o.spring - o.sill) * k as f32 / m as f32;
+        g.boxy(v3(l + 0.02, y - 0.006, z), v3(r - 0.02, y + 0.006, z + 0.014));
+    }
+    for k in 0..n * 3 {
+        if k % 3 != 0 {
+            let x = l + (r - l) * k as f32 / (n * 3) as f32;
+            g.boxy(v3(x - 0.005, o.sill + 0.03, z), v3(x + 0.005, o.spring - 0.03, z + 0.013));
+        }
+    }
+}
+
+/// The way through a gatehouse, and how high its floor above is.
+pub const GATE: Hole = Hole { x: 0.0, w: 2.7, sill: 0.0, spring: 3.0, rise: 0.0 };
+pub const DEEP: f32 = 2.2;
+
+/// A room over a gate: middle of the way through at the origin, the wall it
+/// stands in along x. The same from both sides.
+pub fn gatehouse(g: &mut Geo, lit: Option<Tint>) {
+    let (hw, hd, y0, y1) = (2.75, DEEP * 0.5, 3.30, 5.55);
+    for s in [-1.0f32, 1.0] {
+        // Posts and curved brackets.
+        for z in [-1.0f32, 1.0] {
+            g.mat(Mat::Carved, [0.74, 0.68, 0.56]);
+            g.bevel(v3(s * 1.62 - 0.20, -0.3, z * (hd - 0.24) - 0.20), v3(s * 1.62 + 0.20, 0.42, z * (hd - 0.24) + 0.20), 0.02);
+            g.mat(Mat::Wood, BEAM);
+            g.bevel(v3(s * 1.62 - 0.13, 0.41, z * (hd - 0.24) - 0.13), v3(s * 1.62 + 0.13, 3.06, z * (hd - 0.24) + 0.13), 0.012);
+            let bow: Vec<Vec3> = (0..=8).map(|i| { let a = PI * 0.5 * i as f32 / 8.0; v3(s * (1.60 - 0.88 * (1.0 - a.cos())), 2.06 + 0.98 * a.sin(), z * (hd - 0.24)) }).collect();
+            g.sweep(&[v2(-0.06, -0.07), v2(0.06, -0.07), v2(0.06, 0.07), v2(-0.06, 0.07)], &bow, Vec3::Z, false, true);
+        }
+        g.mat(Mat::Wood, BEAM);
+        g.bevel(v3(s * 2.55 - 0.13, 3.04, -hd - 0.12), v3(s * 2.55 + 0.13, y0, hd + 0.12), 0.012);
+        g.bevel(v3(s * 1.05 - 0.10, 3.10, -hd - 0.10), v3(s * 1.05 + 0.10, y0, hd + 0.10), 0.012);
+    }
+    g.mat(Mat::Wood, shade(BEAM, 0.9));
+    for z in [-hd - 0.02, hd + 0.02] {
+        g.bevel(v3(-hw - 0.05, 3.02, z - 0.11), v3(hw + 0.05, y0 + 0.02, z + 0.11), 0.012);
+    }
+    g.mat(Mat::Wood, [0.40, 0.32, 0.22]);
+    g.boxy(v3(-hw, y0 - 0.03, -hd), v3(hw, y0 + 0.05, hd));
+    let win = Hole { x: 0.0, w: 1.65, sill: 4.15, spring: 5.10, rise: 0.0 };
+    for k in 0..2 {
+        g.place(Vec3::ZERO, Quat::from_rotation_y(PI * k as f32), |g| {
+            g.at(v3(0.0, 0.0, hd + 0.04), |g| {
+                timbered(g, -hw, hw, y0, y1, 0.16, &[win], LIME, 5 + k as u64);
+                casement(g, win, 0.16, lit);
+            });
+        });
+        g.place(Vec3::ZERO, Quat::from_rotation_y(PI * 0.5 + PI * k as f32), |g| {
+            g.at(v3(0.0, 0.0, hw), |g| {
+                timbered(g, -hd - 0.04, hd + 0.04, y0, y1, 0.16, &[], LIME, 9 + k as u64);
+                g.at(Vec3::ZERO, |g| gable(g, 2.0 * hd + 0.08, y1, 1.75, LIME));
+            });
+        });
+    }
+    roof(g, -hw, hw, -hd - 0.04, hd + 0.04, y1, 1.80, 0.34, TILE, 21);
+    // Somebody's idea of a finishing touch.
+    g.mat(Mat::Slate, [0.33, 0.35, 0.37]);
+    for s in [-1.0f32, 1.0] {
+        g.at(v3(s * (hw + 0.30), y1 + 1.86, 0.0), |g| {
+            g.bar(Vec3::ZERO, Vec3::Y * 0.42, 0.035, 0.018, 7);
+            g.at(Vec3::Y * 0.46, |g| g.with(Affine3A::from_scale(Vec3::splat(0.075)), |g| ball(g, 10)));
+        });
+    }
+}
