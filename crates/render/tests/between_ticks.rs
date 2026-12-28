@@ -129,3 +129,27 @@ fn a_burning_cloth_does_not_go_out_like_a_lamp() {
     }
     assert!(seen > 0, "nothing here burns");
 }
+
+/// What lies beyond a doorway is left out while a door fills it. The door has
+/// to be there, then: or there is a hole with the wrong things in it.
+#[test]
+fn only_a_door_that_is_there_shuts_a_doorway() {
+    let w = Arc::new(places::tower());
+    let mut n = 0;
+    for (area, a) in w.areas.iter().enumerate() {
+        for (i, p) in a.portals.iter().enumerate().filter(|x| !x.1.door.is_empty()) {
+            let k = w.part(p.door).unwrap();
+            let mut s = Sim::new(w.clone());
+            for x in [0.0, 1.0] {
+                s.put_part(k, x);
+                let f = frame(&s, 1.0);
+                let there = f.things.iter().any(|t| t.area == w.parts[k].area && t.mesh == w.parts[k].mesh && t.iso.p.distance(w.parts[k].pose.p) < 0.01);
+                let shut = f.shut.contains(&(area, i));
+                assert!(there || !shut, "{} in {}: nothing is there, and it is taken for shut", p.door, a.name);
+                assert_eq!(shut, x != w.parts[k].away(), "{} in {}", p.door, a.name);
+            }
+            n += 1;
+        }
+    }
+    assert!(n > 10, "{n} doors");
+}
