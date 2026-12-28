@@ -11,23 +11,6 @@ env:
   RUSTUP_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  stores:
-    name: What the compiler makes of the shaders
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - shell: pwsh
-        run: |
-          $fxc = @(Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object FullName -match '\\x64\\')[-1].FullName
-          foreach ($f in Get-ChildItem tools\hunt_hlsl -Recurse -Filter *.hlsl) {
-            foreach ($m in [regex]::Matches((Get-Content -Raw $f.FullName), '(?m)^\S.*?\b((vs|fs)(_\w+)?)\(')) {
-              $e = $m.Groups[1].Value; $kind = if ($e -like 'vs*') { 'vs_5_1' } else { 'ps_5_1' }
-              $out = & $fxc /nologo /Ges /T $kind /E $e $f.FullName 2>&1
-              $temps = @($out | Select-String 'dcl_indexableTemp' | ForEach-Object { $_.Line.Trim() }) -join ' '
-              $writes = @($out | Select-String '^\s*\d*:?\s*\w+ x\d+\[').Count
-              "$($f.Directory.Name)/$($f.BaseName) ${e}: $(@($out).Count) lines, tables written to: $(if ($temps) { $temps } else { 'none' }), $writes writes"
-            }
-          }
   build:
     name: Build ${{ matrix.of }}
     runs-on: windows-latest
@@ -45,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: "hunt-${{ matrix.of }}", path: target/release/spire.exe, retention-days: 1 }
   hunt:
-    name: ${{ matrix.of }} ${{ matrix.warp || 'as Windows has it' }} ${{ matrix.how }} ${{ matrix.n }}
+    name: One at a time ${{ matrix.n }}
     needs: build
     runs-on: windows-latest
     timeout-minutes: 50
@@ -53,12 +36,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { of: branch, warp: "", how: "-Tries 10", n: 1 }
-          - { of: branch, warp: "", how: "-Tries 10", n: 2 }
-          - { of: branch, warp: "", how: "-Tries 10", n: 3 }
-          - { of: branch, warp: "", how: "-Tries 10", n: 4 }
-          - { of: branch, warp: "", how: "-Trap -Tries 3", n: 1 }
-          - { of: branch, warp: "", how: "-Trap -Tries 3", n: 2 }
+          - { of: branch, warp: "", n: 1, how: "-Trap -Only 'none;world.fs;world.fs_clip;world.fs_sprig;world.fs_sprig_clip;world.fs_deep_clip'" }
+          - { of: branch, warp: "", n: 2, how: "-Trap -Only 'sky.fs_sky;sky.fs_gate,sky.fs_brink;fx.fs_fx;fx.fs_mote;fx.fs_sign,fx.fs_sung;ui.fs_ui'" }
+          - { of: branch, warp: "", n: 3, how: "-Trap -Only 'post.fs_first;post.fs_down;post.fs_up;post.fs_calm;post.fs_final;ao.fs_deep;ao.fs_ao;beams.fs_beams'" }
+          - { of: branch, warp: "", n: 4, how: "-Trap -Only 'none;world.fs;world.fs_clip;sky.fs_sky;fx.fs_fx;beams.fs_beams;post.fs_final;ui.fs_ui'" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

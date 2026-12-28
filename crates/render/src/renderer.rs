@@ -453,7 +453,27 @@ fn vbl<'a>(stride: usize, mode: VertexStepMode, at: &'a [VertexAttribute]) -> Op
     Some(VertexBufferLayout { array_stride: stride as u64, step_mode: mode, attributes: at })
 }
 
+// TEMPORARY, with .github/workflows/hunt.yml: SPIRE_ONLY=world.fs,sky.fs_sky leaves
+// every other pixel shader blank.
+fn alone(name: &str, src: String) -> String {
+    let Ok(only) = std::env::var("SPIRE_ONLY") else { return src };
+    src.lines()
+        .map(|l| {
+            let Some(rest) = l.strip_prefix("@fragment fn ") else { return l.to_string() };
+            let entry = format!("{name}.{}", rest.split('(').next().unwrap());
+            if only.split(',').any(|o| o == entry) || l.ends_with("{}") {
+                return l.to_string();
+            }
+            let plain = if l.contains("-> Kept") { "Kept(0xfu)" } else if l.contains("f32 {") && l.contains("frag_depth) f32") { "0.5" } else if l.contains("-> @location(0) vec4f") { "vec4f(0.25)" } else { "" };
+            let at = l.rfind(" {").filter(|_| l.ends_with('{')).or_else(|| l.find(" { ")).unwrap() + 2;
+            format!("{} if (true) {{ return {plain}; }} {}", &l[..at], &l[at..])
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn module(d: &Device, name: &str, src: String) -> ShaderModule {
+    let src = alone(name, src);
     d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(src.into()) })
 }
 

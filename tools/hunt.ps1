@@ -1,7 +1,7 @@
 # TEMPORARY, with .github/workflows/hunt.yml. Starts the finished game over and over on Windows,
 # goes in, turns round, and asks for a picture, as tools/windows_hands.ps1 does. Twice that never
 # came. Says how long the first picture took the driver, and who was busy if it was never done.
-param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "", [switch]$Trap)
+param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "", [switch]$Trap, [string]$Only = "")
 $ErrorActionPreference = 'Stop'
 $here = Get-Content -Raw (Join-Path $PSScriptRoot 'windows_hands.ps1')
 Add-Type -TypeDefinition ([regex]::Match($here, "(?s)@'\r?\n(.*?)\r?\n'@").Groups[1].Value)
@@ -40,7 +40,10 @@ if ($Trap) {
     Set-ItemProperty $k GlobalFlag 0x02000000 -Type DWord
     Set-ItemProperty $k PageHeapFlags 3 -Type DWord
     $caught = 0
+    $each = if ($Only) { $Only -split ';' } else { @('') * $Tries }
+    $Tries = $each.Count
     for ($n = 1; $n -le $Tries; $n++) {
+        if ($Only) { $env:SPIRE_ONLY = $each[$n - 1] }
         $data = Join-Path $tmp "trap$n"; New-Item -ItemType Directory -Force $data | Out-Null
         '{"display":"Windowed","quality":0}' | Set-Content -Encoding ascii (Join-Path $data 'settings.json')
         $env:SPIRE_DATA = $data; $log = Join-Path $data 'logs\spire.log'; $t = Get-Date
@@ -52,8 +55,8 @@ if ($Trap) {
         if (-not $p.HasExited) { Get-Process | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force; Start-Sleep 3; if (-not $p.HasExited) { $p.Kill() } }
         $said = Get-Content "$tmp\out.txt"
         $hit = [bool]($said -match '^CAUGHT'); if ($hit) { $caught++ }
-        "try ${n}: caught=$hit, first picture drawn=$drawn, $([int]((Get-Date) - $t).TotalSeconds) s"
-        if ($n -eq 1 -or ($hit -and $caught -le 2)) { $said | Where-Object { $_ -notmatch '^ModLoad|^\s*$|NatVis' } | Select-Object -Last 90 }
+        "try ${n}: $($each[$n - 1]) caught=$hit, first picture drawn=$drawn, $([int]((Get-Date) - $t).TotalSeconds) s"
+        if (-not $Only -and ($n -eq 1 -or ($hit -and $caught -le 2))) { $said | Where-Object { $_ -notmatch '^ModLoad|^\s*$|NatVis' } | Select-Object -Last 90 }
         if (Test-Path $log) { Get-Content $log | Select-Object -Last 6 }
     }
     "RESULT: ${What} under the trap: $caught of $Tries caught"
