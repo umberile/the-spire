@@ -14,18 +14,30 @@ pub struct Bot {
     pub crouch: bool,
     /// Everything it has pressed, tick by tick.
     pub did: Vec<Input>,
+    /// How long the ticks took in each area: how many, all of them, and the longest with where it was.
+    pub took: Vec<(u32, f32, f32, Vec3)>,
 }
 
 type Res = Result<(), String>;
 
 impl Bot {
     pub fn new(sim: Sim) -> Bot {
-        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false, did: vec![] }
+        Bot { sim, seen: vec![], ticks: 0, sprint: false, crouch: false, did: vec![], took: vec![] }
     }
 
     pub fn tick(&mut self, i: Input) {
         self.did.push(i);
+        let (area, at, t) = (self.sim.player.area, self.sim.player.pos, std::time::Instant::now());
         self.sim.tick(&i);
+        let ms = t.elapsed().as_secs_f32() * 1000.0;
+        if self.took.len() <= area {
+            self.took.resize(area + 1, Default::default());
+        }
+        let k = &mut self.took[area];
+        (k.0, k.1) = (k.0 + 1, k.1 + ms);
+        if ms > k.2 {
+            (k.2, k.3) = (ms, at);
+        }
         self.seen.append(&mut self.sim.events);
         self.ticks += 1;
     }

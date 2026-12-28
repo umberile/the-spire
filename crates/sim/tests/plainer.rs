@@ -151,3 +151,18 @@ fn nobody_in_the_camps_can_be_walked_through() {
         assert!(n >= 8, "{n} of 16 ways towards the one at {:.1} are blocked", s.pose.p);
     }
 }
+
+/// The same for what moves: a door, a lift, a wheel. Nothing sorts their
+/// triangles beforehand, so every glance and every step tries them all.
+#[test]
+fn nothing_that_moves_is_too_fine_to_bump_into() {
+    let w = std::sync::Arc::new(places::tower());
+    let s = spire_sim::sim::Sim::new(w.clone());
+    let mut all: Vec<_> = w.parts.iter().zip(&s.shapes).map(|(p, s)| (s.tris(), p.id, &w.areas[p.area].name)).collect();
+    all.sort_by_key(|x| std::cmp::Reverse(x.0));
+    for (n, id, place) in all.iter().take(20) {
+        println!("{n} triangles to bump into in {id}, {place}");
+    }
+    let (n, id, place) = all[0];
+    assert!(n < 8_000, "{n} triangles to bump into in {id}, {place}");
+}
