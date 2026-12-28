@@ -38,6 +38,7 @@ fn ok(b: &Bot, what: &str, r: Result<(), String>) {
     if let Err(e) = r {
         panic!("{what}: {e}\nafter {:?}", &b.seen[b.seen.len().saturating_sub(8)..]);
     }
+    assert_eq!(b.rescued(), 0, "{what}: the way through it goes into the mud");
     println!("{what}: {:.1} minutes", b.ticks as f32 / 3600.0);
 }
 

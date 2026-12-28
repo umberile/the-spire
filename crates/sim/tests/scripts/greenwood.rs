@@ -289,8 +289,11 @@ pub fn water(b: &mut Bot) -> Res {
     b.use_thing("mill-bar")?;
     b.wait(1.4);
     b.path(&[v3(11.9, 0.02, -9.4), v3(6.7, 0.07, -8.45), v3(0.9, 0.02, -8.9), v3(0.9, -0.5, -6.9)])?;
-    // Over the bottom of the pond, a leaf at a time.
-    for p in [v3(0.9, -2.6, -4.6), v3(-1.1, -2.6, -2.5), v3(0.8, -2.6, -0.55), v3(-1.5, -2.6, 0.9), v3(-3.7, -2.4, 0.4)] {
+    // Over the bottom of the pond, a leaf at a time. The first is only a step
+    // down: whoever jumps at it from up here goes over it and into the mud.
+    b.walk_to(v3(0.9, -2.6, -4.6), 0.2)?;
+    b.land()?;
+    for p in [v3(-1.1, -2.6, -2.5), v3(0.8, -2.6, -0.55), v3(-1.5, -2.6, 0.9), v3(-3.7, -2.4, 0.4)] {
         leap(b, p)?;
     }
     b.path(&[v3(-3.85, 0.0, 4.4), v3(-1.5, 0.02, 5.6), v3(-1.5, 0.0, 7.8), v3(0.0, 0.02, 10.0)])?;

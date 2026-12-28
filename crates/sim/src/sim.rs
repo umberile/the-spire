@@ -132,6 +132,9 @@ pub enum Focus {
     Turn(usize),
 }
 
+/// Said to whoever has fallen out of the world, or into the mud, or stuck fast.
+pub const PUT_BACK: &str = "The ground thinks better of it, and puts you back.";
+
 pub struct Sim {
     pub world: Arc<World>,
     pub player: Player,
@@ -1029,7 +1032,7 @@ impl Sim {
             self.footing = 0.0;
             self.caught = (self.player.pos, 0.0);
             self.returned = true;
-            self.say("The ground thinks better of it, and puts you back.");
+            self.say(PUT_BACK);
         }
 
         self.come_back();

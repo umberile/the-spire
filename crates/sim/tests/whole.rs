@@ -14,6 +14,7 @@ fn it_can_be_played_from_one_end_to_the_other() {
         panic!("{e}\nafter {:?}", &b.seen[b.seen.len().saturating_sub(6)..]);
     }
     assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "not at the end of the street");
+    assert_eq!(b.rescued(), 0, "whoever knows the way had to be put back on it");
     println!("finished in {:.0} minutes of play", b.ticks as f32 / 3600.0);
     // Not a check: how fast this machine is, is not the game's doing.
     for (a, (n, all, worst, at)) in b.sim.world.areas.iter().zip(&b.took).filter(|x| x.1.0 > 0) {
