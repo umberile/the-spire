@@ -1,0 +1,49 @@
+# TEMPORARY. Twice on this branch the game never finished its first picture on Windows' software
+# driver. Is that the driver, and is it any likelier than it was on main?
+name: Hunt
+on:
+  push:
+    branches: ["claude/exciting-franklin-8vjviw"]
+    paths: [".github/workflows/hunt.yml", "tools/hunt.ps1"]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  build:
+    name: Build ${{ matrix.of }}
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - { of: branch, ref: "" }
+          - { of: main, ref: main }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ matrix.ref }}" }
+      - shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --release --locked -p spire
+      - uses: actions/upload-artifact@v6
+        with: { name: "hunt-${{ matrix.of }}", path: target/release/spire.exe, retention-days: 1 }
+  hunt:
+    name: ${{ matrix.of }} ${{ matrix.warp || 'as Windows has it' }} ${{ matrix.n }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [branch, main]
+        warp: ["", "1.0.23"]
+        n: [1, 2, 3, 4]
+        exclude:
+          - { of: main, warp: "1.0.23" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: "hunt-${{ matrix.of }}", path: play }
+      - shell: pwsh
+        run: '& tools\hunt.ps1 -Exe play\spire.exe -Warp "${{ matrix.warp }}" -Tries 9 -What "${{ matrix.of }} ${{ matrix.warp }}"'
