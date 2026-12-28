@@ -153,3 +153,24 @@ fn only_a_door_that_is_there_shuts_a_doorway() {
     }
     assert!(n > 10, "{n} doors");
 }
+
+/// The renderer numbers whatever can move and is in a place in sight, and has
+/// so many numbers. Nothing is to go missing for want of one.
+#[test]
+fn there_are_numbers_enough_for_everything_that_moves() {
+    let w = Arc::new(places::by_name("approach").unwrap());
+    let s = Sim::new(w.clone());
+    let f = frame(&s, 1.0);
+    let mut most = (0, "");
+    for (i, a) in w.areas.iter().enumerate() {
+        // From here through four doorways, as far as anybody can see.
+        let mut near = vec![i];
+        for _ in 0..4 {
+            let more: Vec<usize> = near.iter().flat_map(|k| w.areas[*k].portals.iter().map(|p| p.to_area)).filter(|k| *k != usize::MAX && !near.contains(k)).collect();
+            near.extend(more);
+        }
+        most = most.max((f.things.iter().filter(|t| near.contains(&t.area)).count(), a.name));
+    }
+    println!("{} things can move, and {} of them are within sight of {} at the very most", f.things.len(), most.0, most.1);
+    assert!(most.0 <= 1023);
+}

@@ -171,6 +171,8 @@ struct PostU {
 
 /// The place itself, five hundred things, and some fish.
 const INSTANCES: usize = 2048;
+/// Moving things in one picture.
+const MOVERS: usize = 1023;
 
 fn inst(iso: &Iso, scale: f32, extra: Vec4) -> Inst {
     let m = iso.mat4() * Mat4::from_scale(Vec3::splat(scale));
@@ -1519,11 +1521,13 @@ impl Renderer {
 
         // Movable things.
         let mut insts = vec![inst(&Iso::ID, 1.0, Vec4::new(1.0, 1.0, 1.0, 0.0))];
-        for th in &f.things {
+        // Only those in a place that is in sight: there are more in the tower
+        // than there is room for, and most of them are floors away.
+        let movers: Vec<&Thing> = f.things.iter().filter(|t| views.iter().any(|v| v.area == t.area)).take(MOVERS).collect();
+        for th in &movers {
             // A negative last number says it burns, and from where.
             insts.push(inst(&th.iso, 1.0, th.burn.map_or(Vec4::new(1.0, 1.0, 1.0, 0.0), |(p, r)| p.extend(-r - 0.001))));
         }
-        insts.truncate(512);
         for s in &f.shoals {
             insts.extend(s.fish.iter().map(|(iso, k)| inst(iso, *k, Vec4::new(1.0, 1.0, 1.0, 0.0))));
         }
@@ -1968,7 +1972,7 @@ impl Renderer {
                 }
             }
             p.set_vertex_buffer(1, self.inst_buf.slice(..));
-            for (i, Thing { area: ar, iso, mesh, burn, cast }) in f.things.iter().enumerate().take(511) {
+            for (i, Thing { area: ar, iso, mesh, burn, cast }) in movers.iter().enumerate() {
                 let gm = &gw.meshes[cast.unwrap_or(*mesh)];
                 let turn = match part {
                     Part::Whole => true,
@@ -2008,7 +2012,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            let cx = Draw { r: self, gw, f, views: &views, bind };
+            let cx = Draw { r: self, gw, f, movers: &movers, views: &views, bind };
             cx.view(&mut p, 0, &mut st);
         }
         self.stats = st;
@@ -2188,6 +2192,8 @@ struct Draw<'a> {
     r: &'a Renderer,
     gw: &'a GpuWorld,
     f: &'a Frame<'a>,
+    /// Whatever can move and is somewhere in sight, in the order of its numbers.
+    movers: &'a [&'a Thing],
     views: &'a [View],
     bind: &'a BindGroup,
 }
@@ -2216,7 +2222,7 @@ impl Draw<'_> {
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool| {
-            for (k, Thing { area: ar, iso, mesh, burn, .. }) in self.f.things.iter().enumerate().take(511) {
+            for (k, Thing { area: ar, iso, mesh, burn, .. }) in self.movers.iter().enumerate() {
                 let gm = &self.gw.meshes[*mesh];
                 if *ar == v.area && burn.is_some() == on_fire && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
@@ -2228,7 +2234,7 @@ impl Draw<'_> {
             }
         };
         let fish = |p: &mut RenderPass<'_>, st: &mut Stats| {
-            let mut at = 1 + self.f.things.len().min(511) as u32;
+            let mut at = 1 + self.movers.len() as u32;
             for s in &self.f.shoals {
                 let (from, n) = (at, s.fish.len() as u32);
                 at += n;

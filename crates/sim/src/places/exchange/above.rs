@@ -314,7 +314,7 @@ fn wood(b: &mut AreaBuilder) {
     let shore = |x: f32| 128.0 + 14.0 * (x * 0.021).sin() + 6.0 * (x * 0.07 + 1.0).sin() + x.abs().max(60.0) * 0.12;
     let rise = |x: f32, d: f32| WATER - 0.6 + d * 0.105 + 3.0 * (x * 0.018 + 0.6).sin() * (d / 60.0).min(1.0) + (d * 0.02).powi(2) * 2.0;
     b.ghost("greenwood shore", Support::Shell, |g| {
-        g.mat(Mat::Grass, [0.52, 0.50, 0.22]);
+        g.mat(Mat::Grass, [0.27, 0.29, 0.105]);
         g.sheet(60, 14, |i, j| {
             let (x, d) = ((i as f32 - 30.0) * 14.0, (14 - j) as f32 * 9.0 - 4.0);
             (v3(x, rise(x, d.max(0.0)) - if d < 0.0 { 1.5 } else { 0.0 }, shore(x) + d), v3(0.0, 1.0, -0.12).normalize(), v2(x, d))

@@ -239,6 +239,20 @@ fn a_game_left_at_the_boat_goes_on_to_the_end() {
     ok(&b, "round all of it by night", r);
 }
 
+/// The save the next floor is to start from: at the gate, with a street to walk
+/// back along and a town at the top of the well.
+#[test]
+fn a_game_left_at_the_gate_can_be_gone_on_with() {
+    let old = serde_json::from_str(include_str!("saves/greenwood-gate.json")).unwrap();
+    let mut b = Bot::new(Sim::load(Arc::new(places::tower()), &old).unwrap());
+    b.wait(0.5);
+    greenwood::here(&b, "under-the-well").unwrap();
+    assert!(b.sim.player.up().y < -0.999 && b.flag("night"));
+    b.use_thing("the-rail").unwrap();
+    let r = greenwood::up_the_well(&mut b);
+    ok(&b, "home by the well", r);
+}
+
 /// Only the oak, for whoever has the crank.
 #[test]
 fn the_oak_can_be_climbed_to_the_sky() {

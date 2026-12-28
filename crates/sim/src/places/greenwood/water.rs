@@ -790,7 +790,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         tortoise(&mut g);
         let by = if until.is_empty() { Drive::Flag(when) } else { Drive::While(when, until) };
         let me = part(w, ["tortoise-0", "tortoise-1", "tortoise-2"][k], area, Iso::new(p, Quat::from_rotation_y(t)), g.mesh, Motion::Here, by, 1.0, Noise::None);
-        b.a.signs.push(Sign { text: words, pose: Iso::new(SHELL + Vec3::Y * 0.0035, Quat::from_rotation_x(-FRAC_PI_2)), w: 0.21, h: 0.10, size: 0.027, ink: [4.5, 4.2, 2.2], on: Some(me), when, until, ..Default::default() });
+        b.a.signs.push(Sign { text: words, pose: Iso::new(SHELL + Vec3::Y * 0.0035, Quat::from_rotation_x(-FRAC_PI_2)), w: 0.21, h: 0.10, size: 0.023, ink: [4.5, 4.2, 2.2], on: Some(me), when, until, ..Default::default() });
     }
 
     let xm = (MX.0 + MX.1) * 0.5;
