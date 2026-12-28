@@ -1,12 +1,15 @@
 //! Milestone 7, played by a scripted player with the real controls: the
 //! Greenwood, a garden at a time and then all of it.
 use spire_sim::bot::Bot;
+use spire_sim::dials;
 use spire_sim::geo::v3;
 use spire_sim::level::{Art, Iso};
 use spire_sim::places;
-use spire_sim::player::Player;
+use spire_sim::player::{Input, Player};
 use spire_sim::sim::Sim;
+use spire_sim::works::Wisp;
 use spire_sim::world::World;
+use glam::Vec3;
 use std::sync::{Arc, OnceLock};
 
 mod scripts;
@@ -57,6 +60,50 @@ fn the_orchard_can_be_told_the_time() {
     let mut b = at("the-green", v3(0.0, 0.03, 12.6), 0.0);
     let r = greenwood::orchard(&mut b);
     ok(&b, "orchard", r);
+}
+
+#[test]
+fn the_night_garden_can_be_let_out() {
+    let mut b = at("night-garden", v3(13.6, 0.03, 0.0), 1.57);
+    let r = greenwood::night(&mut b);
+    ok(&b, "night garden", r);
+}
+
+/// A light can only be got to where five is from inside: looking in from the
+/// arch, or from the next walk in, finds every other hour but not that one.
+#[test]
+fn the_front_way_is_not_opened_from_the_front() {
+    let mut b = at("night-garden", v3(13.6, 0.03, 0.0), 1.57);
+    let k = b.sim.world.dials.iter().position(|d| d.id == "night").unwrap();
+    let mut nine = 0;
+    for x in [13.9f32, 12.9, 12.0, 10.4, 9.4, 8.3] {
+        for i in -8..=8 {
+            for crouch in [false, true] {
+                b.sim.player.pos = v3(x, 0.02, i as f32 * 0.14);
+                b.sim.tick(&Input { crouch, ..Default::default() });
+                for _ in 0..20 {
+                    b.sim.tick(&Input { crouch, ..Default::default() });
+                }
+                for j in 0..36 {
+                    let eye = b.sim.player.eye();
+                    let to = v3(0.0, [0.7, 0.9, 1.0, 1.10, 1.14, 1.3][j % 6], -1.0 + 0.045 * j as f32) - eye;
+                    b.sim.player.yaw = (-to.x).atan2(-to.z);
+                    b.sim.player.pitch = (to.y / to.length()).asin();
+                    b.sim.wisp = Some(Wisp { area: b.sim.player.area, pos: eye, vel: Vec3::ZERO, away: None, age: 1.0 });
+                    b.sim.tick(&Input { crouch, throw: true, ..Default::default() });
+                    let Some(l) = b.sim.wisp.as_mut() else { continue };
+                    let Some(there) = l.away else { continue };
+                    l.pos = there;
+                    b.sim.tick(&Input { crouch, ..Default::default() });
+                    let h = b.sim.hours[k];
+                    nine += dials::within(h.to, 19.5, 22.4) as usize;
+                    assert!(!dials::within(h.to, 16.0, 18.0), "a light at {there:.2}, sent from {eye:.2}, says {:.1}", h.to);
+                }
+            }
+        }
+    }
+    println!("nine {nine} times");
+    assert!(nine > 200, "and nine is not hard to find: {nine}");
 }
 
 /// What an hour does to things is looked up in order.

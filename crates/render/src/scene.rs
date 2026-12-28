@@ -477,7 +477,7 @@ impl<'a> Frame<'a> {
             let grow = (w.age * 1.6).min(1.0) * if d.fuel == Fuel::Cord { 1.0 - (w.age / d.fuel.life() - 0.7).max(0.0) * 2.0 } else { 1.0 };
             let k = wobble(time, seed) * grow;
             f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * if d.fuel == Fuel::Brazier { 0.95 } else { 0.55 }, color: color * k, steady: color, radius, shadow: d.shadow, shade: d.fuel == Fuel::Shaded });
-            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded) { 0.0 } else { 1.0 };
+            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded | Fuel::Vigil) { 0.0 } else { 1.0 };
             // A big halo would be cut in a line by the floor it stands on.
             let floor = (d.fuel == Fuel::Brazier).then(|| world.areas[area].bvh.ray_if(pos, Vec3::NEG_Y, 4.0, true, |t, r| t.n.y > 0.9 && r > 0.5)).flatten().map(|h| pos.y - h.0);
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));

@@ -154,7 +154,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
     for (i, k) in sim.wicks.iter().enumerate() {
         let loud = match sim.world.wicks[i].fuel {
-            Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded => continue,
+            Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded | Fuel::Vigil => continue,
             Fuel::Torch => 0.45,
             _ => 1.0,
         };

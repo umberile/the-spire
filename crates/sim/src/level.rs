@@ -670,6 +670,8 @@ pub enum Fuel {
     Lamp,
     /// The same under a silk shade, which sends it up and down more than out.
     Shaded,
+    /// One of his, which has been told to stay lit.
+    Vigil,
     /// Tarred cord: burns along its length and is gone.
     Cord,
 }
@@ -685,6 +687,7 @@ impl Fuel {
             Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
             Fuel::Lamp => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.11),
             Fuel::Shaded => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.08),
+            Fuel::Vigil => (Vec3::new(1.0, 0.72, 0.42) * 2.6, 10.0, 0.09),
             Fuel::Cord => (Vec3::new(1.0, 0.46, 0.15) * 1.6, 6.0, 0.16),
         }
     }
@@ -693,7 +696,7 @@ impl Fuel {
         match self {
             Fuel::Candle | Fuel::Taper => 0.16,
             Fuel::Torch => 0.35,
-            Fuel::Lamp | Fuel::Shaded => 0.14,
+            Fuel::Lamp | Fuel::Shaded | Fuel::Vigil => 0.14,
             Fuel::Cord => 0.48,
             Fuel::Brazier | Fuel::Campfire => 0.7,
         }

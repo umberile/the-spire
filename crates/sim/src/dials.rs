@@ -110,7 +110,7 @@ impl Sim {
     }
 
     /// The nearest light a dial can see, as the way to it.
-    fn light_on(&self, d: &Dial) -> Option<Vec3> {
+    pub(crate) fn light_on(&self, d: &Dial) -> Option<Vec3> {
         let top = d.pose.point(Vec3::Y * 0.16);
         let mut best: Option<(f32, Vec3)> = None;
         let mut offer = |p: Vec3, far: f32| {

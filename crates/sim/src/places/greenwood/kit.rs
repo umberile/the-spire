@@ -245,6 +245,54 @@ impl Hedges {
         }
         self.near.push((mid, fine, plain));
     }
+
+    /// Somebody clipped out of one bush: limbs that run together, each a string
+    /// of middles and half-sizes. Leaves only grow where there is an outside.
+    pub fn figure(&mut self, g: &mut Geo, at: &Iso, limbs: &[&[(Vec3, Vec3)]], seed: u64) {
+        let mut all = vec![];
+        for limb in limbs {
+            for w in limb.windows(2) {
+                let ((c0, h0), (c1, h1)) = (w[0], w[1]);
+                let n = (c0.distance(c1) / (h0.min(h1).min_element() * 0.55)).ceil().max(1.0) as usize;
+                all.extend((0..n).map(|k| (c0.lerp(c1, k as f32 / n as f32), h0.lerp(h1, k as f32 / n as f32))));
+            }
+            all.extend(limb.last());
+        }
+        let mut r = Rng::new(seed);
+        g.place(at.p, at.q, |g| {
+            g.mat(Mat::Grass, shade(YEW, 0.42));
+            for &(c, h) in &all {
+                g.with(Affine3A::from_scale_rotation_translation((h - 0.030).max(h * 0.62), Quat::IDENTITY, c), |g| ball(g, 9));
+            }
+        });
+        let mid = at.point(all.iter().map(|a| a.0).sum::<Vec3>() / all.len() as f32);
+        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        for (g, thick, most) in [(&mut fine, 420.0, 0.105f32), (&mut plain, 130.0, 0.19)] {
+            for (i, &(c, half)) in all.iter().enumerate() {
+                let l = most.min(half.min_element() * 1.3);
+                let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
+                for _ in 0..(face * thick) as usize + 6 {
+                    let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
+                    let out = c + d * half;
+                    if all.iter().enumerate().any(|(j, &(c, h))| j != i && ((out - c) / h).length_squared() < 0.94) {
+                        continue;
+                    }
+                    let n = (d / half).normalize();
+                    let p = c + d * half * r.range(0.90, 1.0);
+                    let tone = r.range(0.84, 1.20) * mix(0.74, 1.12, n.y * 0.5 + 0.5);
+                    g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
+                    g.open = mix(0.58, 1.0, n.y * 0.5 + 0.5);
+                    g.sway = 0.003;
+                    let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
+                    let along = (along - n * along.dot(n) * 0.92).normalize_or(Vec3::Y);
+                    let up = (n + v3(r.s(), r.s(), r.s()) * 0.22).normalize();
+                    let l = l * r.range(0.8, 1.2);
+                    g.sprig(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, 3);
+                }
+            }
+        }
+        self.near.push((mid, fine, plain));
+    }
 }
 
 /// Setts or bricks laid as a path: a slab a finger above the grass.
@@ -469,7 +517,18 @@ pub fn sundial(w: &mut World, b: &mut AreaBuilder, area: usize, d: &'static str,
     let q = Quat::from_rotation_y(NORTH);
     b.solid(&format!("dial {d}"), Support::Rests, |g| g.place(p, q, |g| {
         g.mat(Mat::Carved, COPING);
-        g.lathe(&[v2(0.36, 0.0), v2(0.36, 0.10), v2(0.29, 0.13), v2(0.22, 0.17), v2(0.24, 0.23), v2(0.15, 0.29), v2(0.135, 0.36), v2(0.19, 0.50), v2(0.20, 0.60), v2(0.13, 0.76), v2(0.12, 0.82), v2(0.20, 0.87), v2(0.22, 0.91), v2(0.40, 0.955), v2(0.43, 0.975), v2(0.43, 1.0), v2(0.0, 1.0)], 40);
+        if d == "night" {
+            // His is a drum, and has cost more. (A light sent at a thin one from
+            // the side comes to rest most of the way round it.)
+            g.lathe(&[v2(0.40, 0.0), v2(0.40, 0.08), v2(0.375, 0.10), v2(0.35, 0.13), v2(0.345, 0.84), v2(0.37, 0.87), v2(0.37, 0.91), v2(0.41, 0.955), v2(0.43, 0.975), v2(0.43, 1.0), v2(0.0, 1.0)], 48);
+            for k in 0..24 {
+                let a = TAU * k as f32 / 24.0;
+                let o = v3(a.cos(), 0.0, a.sin());
+                g.bar(o * 0.345 + Vec3::Y * 0.16, o * 0.345 + Vec3::Y * 0.81, 0.021, 0.021, 7);
+            }
+        } else {
+            g.lathe(&[v2(0.36, 0.0), v2(0.36, 0.10), v2(0.29, 0.13), v2(0.22, 0.17), v2(0.24, 0.23), v2(0.15, 0.29), v2(0.135, 0.36), v2(0.19, 0.50), v2(0.20, 0.60), v2(0.13, 0.76), v2(0.12, 0.82), v2(0.20, 0.87), v2(0.22, 0.91), v2(0.40, 0.955), v2(0.43, 0.975), v2(0.43, 1.0), v2(0.0, 1.0)], 40);
+        }
         g.mat(Mat::Bronze, [0.62, 0.52, 0.34]);
         g.lathe(&[v2(0.40, 0.999), v2(0.40, 1.012), v2(0.394, PLATE), v2(0.0, PLATE)], 64);
         // Rings, and a line for every hour.

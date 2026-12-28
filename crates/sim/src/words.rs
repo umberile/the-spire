@@ -904,6 +904,28 @@ by Corin Aske, nine
 8. What everybody does.
 
 ~I have done all the Latin names. I could say good evening to any of them."),
+    d("night-book", "What is written in the book", Kind::Ledger,
+"I have kept this corner back. It is in the terms, for anybody who reads to the end of terms: *the whole of the afternoon, excepting so much as lies west of the Green and has a hedge round it.*
+
+One does want a night now and then. I have them from all over. There is one where the stars are sewn on and you can see the stitches. There is one with three moons, who are not on speaking terms. There is one I had to give back, as something in it was still using it.
+
+This is the plainest I own. It has the one moon, and some owls. They had it lying about at the end of every day, for nothing, and went indoors and drew the curtains.
+
+I would not call it a bargain. I would say nobody had thought to put a price on it, so I put a low one.
+
+~The lamp stays where it is. The hedges go by it. C.V."),
+    d("night-letter", "A letter, used to keep the place", Kind::Letter,
+"Sir,
+
+I am told there is a part of the garden where it still gets dark.
+
+My son would like to see it. He is nine and does as he is asked. It need not be a whole night. He would stand where you told him, and I would bring him straight home again.
+
+I have asked for very little since we signed.
+
+Merel Aske
+
+~Certainly. Any evening. C.V."),
     d("mill-book", "The miller's day book", Kind::Ledger,
 "Ground eleven sacks. Pond down to the sill by half past ten, the same as every day, and she stopped, the same as every day. Ate my bread.
 

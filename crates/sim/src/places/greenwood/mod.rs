@@ -4,6 +4,7 @@
 pub mod green;
 pub mod houses;
 pub mod kit;
+pub mod night;
 pub mod oak;
 pub mod orchard;
 pub mod porter;
@@ -124,7 +125,9 @@ pub fn build() -> World {
     let green = green::build(&mut w, &kinds, &sown);
     let water = water::build(&mut w, &kinds, &sown);
     let orchard = orchard::build(&mut w, &kinds, &sown);
+    let night = night::build(&mut w, &kinds, &sown);
     w.link((porter, "green"), (green, "porter"));
+    w.link((green, "night"), (night, "green"));
     w.link((green, "orchard"), (orchard, "green"));
     w.link((green, "water"), (water, "green"));
     w

@@ -360,6 +360,12 @@ impl Sim {
         }
         // It has been the hour it is for some time.
         let w = sim.world.clone();
+        for (i, d) in w.dials.iter().enumerate().filter(|(_, d)| d.blade.is_empty()) {
+            if let Some(h) = sim.light_on(d).map(|way| d.hour(way)) {
+                sim.hours[i] = crate::dials::Hour { now: h, to: h, life: 1.0, told: true };
+            }
+        }
+        sim.prev_hours.clone_from(&sim.hours);
         for (k, p) in w.parts.iter().enumerate() {
             match p.by {
                 Drive::Hours(d, table) => sim.put_part(k, crate::dials::read(table, sim.hour_of(d))),

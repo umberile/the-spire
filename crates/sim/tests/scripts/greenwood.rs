@@ -277,3 +277,50 @@ pub fn orchard(b: &mut Bot) -> Res {
     until(b, "orchard:five", true, 8.0)?;
     b.go_through("green")
 }
+
+/// Nine, midnight, three, nine, three and midnight again, each from the one
+/// place that can see in; and then five, and leave it.
+pub fn night(b: &mut Bot) -> Res {
+    here(b, "night-garden")?;
+    let dial = v3(0.0, 1.05, 0.0);
+    b.path(&[v3(13.2, 0.0, 0.0)])?;
+    if b.sim.wisp.is_none() {
+        call(b)?;
+    }
+    send(b, dial)?;
+    until(b, "night:nine", true, 6.0)?;
+    b.path(&[v3(13.2, 0.0, 7.6), v3(14.1, 0.0, 8.0), v3(14.1, 0.0, 10.4), v3(13.2, 0.0, 13.2), v3(-4.0, 0.0, 13.2)])?;
+    call(b)?;
+    until(b, "night:midnight", true, 6.0)?;
+    b.path(&[v3(-6.35, 0.0, 13.0), v3(-6.35, 0.0, 9.4), v3(0.0, 0.0, 9.3)])?;
+    send(b, dial)?;
+    until(b, "night:three", true, 6.0)?;
+    b.path(&[v3(-8.0, 0.0, 9.3), v3(-10.3, 0.0, 8.0), v3(-10.3, 0.0, 4.6), v3(-9.4, 0.0, 0.0)])?;
+    call(b)?;
+    send(b, dial)?;
+    until(b, "night:morning", true, 6.0)?;
+    b.path(&[v3(-10.3, 0.0, -4.6), v3(-10.3, 0.0, -8.0), v3(-9.0, 0.0, -9.4), v3(0.0, 0.0, -9.4)])?;
+    call(b)?;
+    send(b, dial)?;
+    until(b, "night:afternoon", true, 6.0)?;
+    b.path(&[v3(3.65, 0.0, -9.2), v3(3.65, 0.0, -5.7), v3(-5.6, 0.0, -5.6), v3(-5.6, 0.0, 5.6), v3(-2.55, 0.0, 5.6)])?;
+    call(b)?;
+    until(b, "night:midnight", true, 6.0)?;
+    b.path(&[v3(-2.55, 0.0, 2.4)])?;
+    b.use_thing("night-book")?;
+    b.use_thing("night-letter")?;
+    set_five(b, "night", v3(0.0, 0.0, 0.0), 1.25)?;
+    b.path(&[v3(1.6, 0.0, 1.9), v3(3.0, 0.0, 0.25), v3(12.4, 0.0, 0.25)])?;
+    b.need("night:five")?;
+    b.go_through("green")
+}
+
+/// Leave a light on the ground near a dial, where the shadow says five.
+fn set_five(b: &mut Bot, dial: &str, at: Vec3, off: f32) -> Res {
+    let w = b.sim.world.clone();
+    let d = w.dials.iter().find(|d| d.id == dial).unwrap();
+    let p = at + d.way(17.0) * off;
+    b.path(&[at + d.way(13.5) * 2.4])?;
+    send(b, p + Vec3::Y * 0.02)?;
+    until(b, "night:five", true, 8.0)
+}
