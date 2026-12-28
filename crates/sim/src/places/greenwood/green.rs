@@ -43,6 +43,8 @@ pub fn side(k: usize) -> Iso {
     Iso::new(q * v3(0.0, 0.0, -S), q)
 }
 
+const CARDS: [&str; 10] = ["card-0", "card-1", "card-2", "card-3", "card-4", "card-5", "card-6", "card-7", "card-8", "card-9"];
+
 struct Shop {
     side: usize,
     x: f32,
@@ -90,6 +92,22 @@ pub fn door_of(which: usize) -> Iso {
 }
 /// The same doorway, wherever it is seen from.
 pub const FRONT: Hole = Hole { x: 0.0, w: DOOR.w, sill: 0.0, spring: DOOR.spring - DOOR.sill, rise: 0.0 };
+
+/// The card in a shop door. It turns over at five.
+fn back_at(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, at: Iso, on: Option<usize>) {
+    let mut g = Geo::default();
+    g.mat(Mat::Wood, [0.86, 0.82, 0.70]);
+    g.bevel(v3(-0.20, -0.12, -0.007), v3(0.20, 0.12, 0.007), 0.005);
+    g.mat(Mat::Leather, [0.42, 0.34, 0.22]);
+    g.bar(v3(-0.15, 0.115, 0.0), v3(0.0, 0.20, 0.0), 0.003, 0.003, 4);
+    g.bar(v3(0.15, 0.115, 0.0), v3(0.0, 0.20, 0.0), 0.003, 0.003, 4);
+    let me = part(w, id, area, at, g.mesh, Motion::Turn { axis: Vec3::Y, angle: PI }, Drive::Flag("five"), 3.0, Noise::None);
+    w.parts[me].solid = false;
+    w.parts[me].on = on;
+    for (text, q, z) in [("BACK\nAT FIVE", 0.0, 0.0076f32), ("BACK\nAT SIX", PI, -0.0076)] {
+        b.a.signs.push(Sign { text, pose: Iso::new(Vec3::Z * z, Quat::from_rotation_y(q)), w: 0.36, h: 0.20, size: 0.062, ink: [0.16, 0.09, 0.07], on: Some(me), ..Default::default() });
+    }
+}
 
 /// Words on a board fixed to something, a finger thick.
 pub fn board(b: &mut AreaBuilder, name: &str, at: Iso, (w, h): (f32, f32), size: f32, text: &'static str, paint: Tint, ink: Tint) {
@@ -250,6 +268,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
 
     // Houses.
     let shops = street();
+    let mut cards = 0;
     for (i, s) in shops.iter().enumerate() {
         let f = side(s.side);
         let at = Iso::new(f.point(v3(s.x, 0.0, 0.0)), f.q);
@@ -259,13 +278,28 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
             let o = low[1];
             let front = Iso::new(at.point(v3(o.x, 2.545, 0.052)), at.q);
             board(&mut b, &format!("fascia {i}"), front, (o.w.max(2.5), 0.26), 0.17, s.name, s.house.paint, [2.6, 2.4, 1.9]);
-            let card = Iso::new(at.point(v3(s.house.door + 0.02, 1.52, -T * 0.45 + 0.022)), at.q);
-            board(&mut b, &format!("card {i}"), card, (0.36, 0.20), 0.062, "BACK\nAT FIVE", [0.86, 0.82, 0.70], [0.16, 0.09, 0.07]);
+            // It turns over at five.
+            let card = Iso::new(at.point(v3(s.house.door + 0.02, 1.52, -T * 0.45 + 0.030)), at.q);
+            back_at(w, &mut b, area, CARDS[cards], card, None);
+            cards += 1;
         }
     }
     let lampman = &shops[1];
     let at = side(0).then_x(lampman.x);
     board(&mut b, "lampman's board", Iso::new(at.point(v3(lampman.house.holes().0[1].x, 2.545, 0.052)), at.q), (2.6, 0.26), 0.17, "LAMPMAN TO THE TOWN", lampman.house.paint, [2.6, 2.4, 1.9]);
+    // Two doors that are not only painted on.
+    for (k, (name, id)) in [("lampman", "lampman-door"), ("end-house", "end-door")].into_iter().enumerate() {
+        let on = door_of(k);
+        b.portal(name, on, FRONT);
+        b.door(id);
+        let leaf = part(w, id, area, Iso::new(on.point(v3(-FRONT.w * 0.5 + 0.006, 0.0, 0.055)), on.q), super::homes::leaf(shops[[1, 5][k]].house.paint), Motion::Turn { axis: Vec3::Y, angle: -1.9 }, Drive::Flag("five"), 0.35, Noise::Wood);
+        let text: &'static [&'static str] = [&["Shut, and warm to the hand. There is a card on it: BACK AT FIVE."] as &[&str], &["Shut. Somebody has put a mat down on the inside, to keep the draught off a person in bed."]][k];
+        if k == 0 {
+            back_at(w, &mut b, area, "card-lampman", Iso::new(on.point(v3(0.02, 1.52, 0.099)), on.q), Some(leaf));
+        }
+        b.interact(Interact::new(["lampman-door", "end-door"][k], "Try the door", Verb::Listen(text), on.point(v3(0.42, 1.04, 0.08)), 0.30, 2.3).until("five"));
+        b.opening(["in at the lampman's", "in at the end house"][k], &[on.point(v3(0.0, 0.02, 1.4)), on.point(v3(0.0, 0.02, 0.05))]);
+    }
     // Windows with somebody behind them, one of these days.
     for k in 0..4 {
         let mut g = Geo::default();
@@ -364,6 +398,13 @@ impl Dial0 {
         d.pace = 0.16;
         d
     }
+    /// The large clock on the market hall, which goes by the gardens until it
+    /// has five from all of them, and after that by the sun.
+    fn clock(area: usize, at: Vec3) -> crate::dials::Dial {
+        let mut d = dial("clock", area, at, 0.0, "", &[("", FOUR), ("five", 17.0), ("evening", 18.4), ("night", 21.5)]);
+        d.pace = 0.45;
+        d
+    }
 }
 
 trait Across {
@@ -452,9 +493,15 @@ fn market(w: &mut World, b: &mut AreaBuilder, area: usize) {
     }));
     b.a.zones.push(Zone { name: "under the market hall", center: at.point(v3(0.0, 1.45, -d * 0.5)), half: v3(hw, 1.5, d * 0.5), yaw: 0.42, sky: 0.45, echo: 0.2, fill: Vec3::ZERO, soft: 1.2, hush: 0.0 });
 
+    let bell = at.point(v3(0.0, 6.85, -0.4));
+    w.dials.push(Dial0::clock(area, bell));
+    spans(w, "clock", &[("clock:five", 16.9, 17.9), ("clock:six", 18.0, 20.9), ("clock:nine", 21.0, 5.0)]);
+    for (flag, count) in [("clock:five", 5), ("clock:six", 6), ("clock:nine", 9)] {
+        w.strikes.push(Strikes { flag, count, area, pos: bell, note: 311.1 });
+    }
     // One large face, which has had nothing to do, and four small ones.
-    let faces = [("green", v3(0.0, 6.85, 0.20), 0.92f32, ""), ("porter", v3(-2.70, 4.55, 0.20), 0.46, "PORTER"), ("water", v3(-0.90, 4.55, 0.20), 0.46, "WATER"), ("orchard", v3(0.90, 4.55, 0.20), 0.46, "ORCHARD"), ("night", v3(2.70, 4.55, 0.20), 0.46, "NIGHT")];
-    let ids = [["clock-green-h", "clock-green-m"], ["clock-porter-h", "clock-porter-m"], ["clock-water-h", "clock-water-m"], ["clock-orchard-h", "clock-orchard-m"], ["clock-night-h", "clock-night-m"]];
+    let faces = [("clock", v3(0.0, 6.85, 0.20), 0.92f32, ""), ("porter", v3(-2.70, 4.55, 0.20), 0.46, "PORTER"), ("water", v3(-0.90, 4.55, 0.20), 0.46, "WATER"), ("orchard", v3(0.90, 4.55, 0.20), 0.46, "ORCHARD"), ("night", v3(2.70, 4.55, 0.20), 0.46, "NIGHT")];
+    let ids = [["clock-town-h", "clock-town-m"], ["clock-porter-h", "clock-porter-m"], ["clock-water-h", "clock-water-m"], ["clock-orchard-h", "clock-orchard-m"], ["clock-night-h", "clock-night-m"]];
     for (i, (id, p, r, name)) in faces.into_iter().enumerate() {
         let f = Iso::new(at.point(p), at.q);
         b.solid(&format!("clock {id}"), Support::Fixed, |g| g.place(f.p, f.q * Quat::from_rotation_x(FRAC_PI_2), |g| {

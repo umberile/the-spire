@@ -904,6 +904,77 @@ by Corin Aske, nine
 8. What everybody does.
 
 ~I have done all the Latin names. I could say good evening to any of them."),
+    d("corin-letter", "A letter, in a round hand", Kind::Letter,
+"Dear Mr Tallow,
+
+Is it true you have been behind the sky. Pim says you have but Pim says things.
+
+If it is true please could you do the stars one time. It would not have to be all of them. I would be very quick. I am awake anyway, I have been awake since dinner.
+
+I made some with a pin but they do not go anywhere.
+
+Yours faithfully
+Corin Aske (9)
+
+~Not allowed. Asked twice. J.T."),
+    d("lamp-rules", "To put the day away", Kind::Stone,
+"1. NIGHT first. It is in two halves. The left-hand half is tied up with a cord, and there has never been a knot in it that would undo. The right-hand half only wants weight on it.
+
+2. STARS. They are lit already and only want uncovering. Ring the rail, and give it back the note it gave you. Do not use a stick.
+
+3. SUN. Take the chock from under her. Never before 1 and 2, or there is nothing up there at all, and people notice.
+
+4. She will not go down by herself. She hangs against the basket. Get in the basket.
+
+5. Kettle.
+
+~Not since he came. J. Tallow, Lampman"),
+    d("lamp-log", "The Lampman's day book", Kind::Ledger,
+"Sun up five and twenty past. Wiped the glass. Sun down quarter to nine. Stars all right but for the hen, which wants a new tin.
+
+Sun up five and twenty past. Down quarter to nine. Moon left out by mistake.
+
+Gentleman came about the sun. I said she goes down at quarter to nine. He said not today.
+
+He has sent a man up with a wedge. It has his letters on. I said when do I take it out. The man said you will be told.
+
+Four o'clock. People very pleased. Bowls till they were tired of it.
+
+Four o'clock.
+
+Four o'clock. Went up to dust her.
+
+The boys have had the ladder. They wanted to see was there anything behind. I have wound the stair up and brought the crank home. I am the only one can get to it here, unless they have learned to walk up a wall.
+
+She could do with a rest. You can see it if you look at her sideways.
+
+~If anybody has got up here for the crank: it is five o'clock at last, and I have gone to see about some tea."),
+    d("aske-book", "An exercise book", Kind::Ledger,
+"It is still this afternoon, and he is still here. I put that first every time.
+
+He asks is it bedtime. I say not yet. He used to be pleased.
+
+He has read all the books. He has beaten me at draughts nine thousand times. I stopped letting him win some while ago.
+
+He is no better. I had thought that would come with it. It turns out to be a separate thing, and I did not ask for it.
+
+He wanted to know what stars are for. I said, for finding the way home in the dark. He said he had never been out in the dark, so how would he know which way that was.
+
+They were very good about the vote. It was meant to be secret. There are two hundred and fifteen of us, and every one of them still wishes me good afternoon."),
+    d("aske-deed", "An agreement", Kind::Stone,
+"BETWEEN the Town of the Greenwood, by its head, Merel Aske, and C. Vael
+
+THE TOWN GIVES
+its evenings, and all that commonly comes after them, for good
+
+C. VAEL GIVES
+The boy shall not die this afternoon
+
+Signed in the kitchen, at four. One witness, asleep.
+
+~Delivered. C.V.
+
+~I wish it noted that I was asked for this afternoon. I had come prepared to go to a week. C.V."),
     d("night-book", "What is written in the book", Kind::Ledger,
 "I have kept this corner back. It is in the terms, for anybody who reads to the end of terms: *the whole of the afternoon, excepting so much as lies west of the Green and has a hedge round it.*
 

@@ -29,6 +29,7 @@ pub struct World {
     pub auditors: Vec<Auditor>,
     pub cradles: Vec<Cradle>,
     pub tolls: Vec<Toll>,
+    pub strikes: Vec<Strikes>,
     pub dials: Vec<crate::dials::Dial>,
     pub spans: Vec<crate::dials::Span>,
     pub damp: Vec<Damp>,
@@ -181,6 +182,7 @@ impl World {
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
         o.dials.iter_mut().for_each(|x| x.area += a0);
+        o.strikes.iter_mut().for_each(|x| x.area += a0);
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
         self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
@@ -193,6 +195,7 @@ impl World {
         self.plainer.append(&mut o.plainer);
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
+        self.strikes.append(&mut o.strikes);
         self.dials.append(&mut o.dials);
         self.spans.append(&mut o.spans);
         self.damp.append(&mut o.damp);

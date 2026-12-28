@@ -139,6 +139,7 @@ pub fn porter_five(b: &mut Bot) -> Res {
     b.go_through("porter")?;
     b.path(&[v3(0.0, 0.0, -4.0), v3(-1.7, 0.0, -2.2)])?;
     set_light(b, "porter-lamp")?;
+    b.wait(2.5);
     for _ in 0..12 {
         if b.flag("porter:five") {
             break;
@@ -156,8 +157,12 @@ pub fn porter_five(b: &mut Bot) -> Res {
         b.wait(2.5);
     }
     b.need("porter:five")?;
-    b.path(&[v3(-2.4, 0.0, -1.8), v3(0.0, 0.0, -4.0), v3(0.0, 0.0, -9.6)])?;
-    b.go_through("green")
+    b.path(&[v3(2.2, 0.0, -1.9), v3(0.0, 0.0, -4.0), v3(0.0, 0.0, -9.6)])?;
+    b.go_through("green")?;
+    // By the lamp, and not by whatever light came along.
+    b.path(&[v3(0.0, 0.02, 20.0)])?;
+    b.wait(3.0);
+    b.need("porter:five")
 }
 
 /// The pond, the wheel and the miller's lamp.
@@ -323,4 +328,64 @@ fn set_five(b: &mut Bot, dial: &str, at: Vec3, off: f32) -> Res {
     b.path(&[at + d.way(13.5) * 2.4])?;
     send(b, p + Vec3::Y * 0.02)?;
     until(b, "night:five", true, 8.0)
+}
+
+/// Every garden in turn, and the porter's last, until the clock strikes.
+pub fn agreed(b: &mut Bot) -> Res {
+    porter(b)?;
+    b.path(&[v3(4.6, 0.02, 20.0), v3(22.7, 0.02, 20.0), v3(22.7, 0.02, 0.0), v3(4.6, 0.02, 0.0)])?;
+    orchard(b)?;
+    b.path(&[v3(17.6, 0.02, 0.0), v3(4.6, 0.02, 0.0), v3(0.0, 0.02, -4.6), v3(0.0, 0.02, -20.0)])?;
+    b.go_through("water")?;
+    water(b)?;
+    b.path(&[v3(0.0, 0.02, 12.0)])?;
+    b.go_through("green")?;
+    b.path(&[v3(0.0, 0.02, -4.6), v3(-4.6, 0.02, 0.0), v3(-20.0, 0.02, 0.0)])?;
+    b.go_through("night")?;
+    night(b)?;
+    b.path(&[v3(-4.6, 0.02, 0.0), v3(0.0, 0.02, 4.6)])?;
+    porter_five(b)?;
+    b.need("five")
+}
+
+/// The crank, off a floor with nothing going up to it, by way of the wall.
+pub fn lampman(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    b.wait(3.0);
+    b.go_through("lampman")?;
+    b.path(&[v3(1.6, 0.0, 1.6)])?;
+    b.use_thing("corin-letter")?;
+    b.path(&[v3(3.0, 0.0, 1.6)])?;
+    let w = b.sim.world.clone();
+    let area = b.sim.player.area;
+    let i = (0..w.roses.len()).find(|&i| w.roses[i].area == area).unwrap();
+    b.plumb_to(i)?;
+    b.path(&[v3(4.8, 4.5, 1.55), v3(4.8, 4.5, 4.4)])?;
+    b.upright()?;
+    if b.sim.player.pos.y < 2.6 {
+        return Err(format!("not on the upper floor: {}", b.place()));
+    }
+    b.path(&[v3(3.1, 2.8, 4.9)])?;
+    b.use_thing("lamp-log")?;
+    b.use_thing("lamp-rules")?;
+    b.path(&[v3(2.2, 2.8, 4.9)])?;
+    b.lift("crank")?;
+    b.path(&[v3(-0.1, 2.8, 4.4), v3(-0.1, 0.0, 2.0)])?;
+    b.land()?;
+    b.path(&[v3(0.0, 0.0, 1.5)])?;
+    b.go_through("green")
+}
+
+/// Who has been waiting for his bedtime.
+pub fn end_house(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    b.go_through("end-house")?;
+    b.path(&[v3(-2.0, 0.0, 2.4), v3(-3.6, 0.0, 3.2)])?;
+    b.use_thing("aske-book")?;
+    b.use_thing("aske-deed")?;
+    b.path(&[v3(-2.0, 0.0, 3.4)])?;
+    b.use_thing("in-bed")?;
+    b.use_thing("blind")?;
+    b.path(&[v3(0.0, 0.0, 1.5)])?;
+    b.go_through("green")
 }

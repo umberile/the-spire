@@ -113,25 +113,37 @@ impl Sim {
     pub(crate) fn light_on(&self, d: &Dial) -> Option<Vec3> {
         let top = d.pose.point(Vec3::Y * 0.16);
         let mut best: Option<(f32, Vec3)> = None;
-        let mut offer = |p: Vec3, far: f32| {
-            let way = (p - top).with_y(0.0);
-            if far < d.reach && way.length() > 0.10 && best.is_none_or(|b| far < b.0) {
+        let mut offer = |p: Vec3, far: f32, on: Option<usize>| {
+            let flat = (p - top).with_y(0.0);
+            if far < d.reach && flat.length() > 0.10 && best.is_none_or(|b| far < b.0) {
                 let l = p.distance(top);
                 // Not through a wall. The dial itself is not in its own light,
-                // however low down the light is.
-                if self.cast(d.area, p, (top - p) / l, l - 0.54, false).is_none() {
-                    best = Some((far, way));
+                // however low down the light is, and no more is a lamp that
+                // hangs from something that moves.
+                let (way, mut from, end) = ((top - p) / l, 0.0, l - 0.54);
+                let own = on.map(|k| crate::works::PART + k as u32);
+                let clear = loop {
+                    match self.cast(d.area, p + way * from, way, end - from, false) {
+                        Some(h) if Some(h.body) == own => from += h.dist + 1e-3,
+                        h => break h.is_none(),
+                    }
+                    if from >= end {
+                        break true;
+                    }
+                };
+                if clear {
+                    best = Some((far, flat));
                 }
             }
         };
         if let Some(l) = self.wisp.filter(|l| l.area == d.area) {
-            offer(l.pos, l.pos.distance(top));
+            offer(l.pos, l.pos.distance(top), None);
         }
         for i in 0..self.wicks.len() {
             if self.wicks[i].lit {
                 let (a, p) = self.wick_pos(i);
                 if a == d.area {
-                    offer(p, p.distance(top));
+                    offer(p, p.distance(top), self.world.wicks[i].part);
                 }
             }
         }

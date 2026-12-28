@@ -765,6 +765,7 @@ impl Geo {
         let h = t * 0.5;
         let mut hs = holes.to_vec();
         hs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let ways: Vec<(f32, f32)> = hs.iter().filter(|o| o.sill < y0).map(|o| (o.x - o.w * 0.5, o.x + o.w * 0.5)).collect();
         let mut cols: Vec<(f32, f32, Vec<Hole>)> = vec![];
         for o in hs {
             let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
@@ -814,7 +815,13 @@ impl Geo {
         self.quad(v3(x0, y0, -h), v3(x0, y0, h), v3(x0, y1, h), v3(x0, y1, -h));
         self.quad(v3(x1, y0, h), v3(x1, y0, -h), v3(x1, y1, -h), v3(x1, y1, h));
         self.quad(v3(x0, y1, h), v3(x1, y1, h), v3(x1, y1, -h), v3(x0, y1, -h));
-        self.quad(v3(x0, y0, -h), v3(x1, y0, -h), v3(x1, y0, h), v3(x0, y0, h));
+        // Underneath, but not across an opening that goes lower than the wall does.
+        let mut a = x0;
+        for o in ways {
+            self.quad(v3(a, y0, -h), v3(o.0, y0, -h), v3(o.0, y0, h), v3(a, y0, h));
+            a = o.1;
+        }
+        self.quad(v3(a, y0, -h), v3(x1, y0, -h), v3(x1, y0, h), v3(a, y0, h));
     }
 
     /// Wall whose top edge follows `top(x)`; used for gables and ruins.

@@ -815,6 +815,22 @@ pub struct Toll {
     pub over: Vec3,
 }
 
+/// A clock that strikes so many, once this flag is set. The whole town hears it.
+#[derive(Clone, Debug)]
+pub struct Strikes {
+    pub flag: &'static str,
+    pub count: u32,
+    pub area: usize,
+    pub pos: Vec3,
+    pub note: f32,
+}
+
+impl Strikes {
+    /// Seconds before the first, and between one and the next.
+    pub const WAIT: f32 = 1.6;
+    pub const EVERY: f32 = 2.2;
+}
+
 /// A loose thing shut in somewhere: neither hands nor force can have it until
 /// this flag is set.
 #[derive(Clone, Debug)]

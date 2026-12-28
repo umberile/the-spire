@@ -6,7 +6,7 @@ use spire_sim::geo::v3;
 use spire_sim::level::{Art, Iso};
 use spire_sim::places;
 use spire_sim::player::{Input, Player};
-use spire_sim::sim::Sim;
+use spire_sim::sim::{Event, Sim};
 use spire_sim::works::Wisp;
 use spire_sim::world::World;
 use glam::Vec3;
@@ -67,6 +67,20 @@ fn the_night_garden_can_be_let_out() {
     let mut b = at("night-garden", v3(13.6, 0.03, 0.0), 1.57);
     let r = greenwood::night(&mut b);
     ok(&b, "night garden", r);
+}
+
+/// All four, one after another, without going back over any of them; and what
+/// opens then.
+#[test]
+fn it_is_five_when_all_four_are_agreed() {
+    let mut b = at("porters-garden", v3(0.0, 0.03, 10.1), 0.0);
+    let r = greenwood::agreed(&mut b);
+    ok(&b, "all four gardens", r);
+    b.wait(14.0);
+    let n = b.seen.iter().filter(|e| matches!(e, Event::Bell { note, .. } if *note == 311.1)).count();
+    assert_eq!(n, 5, "strokes");
+    let r = greenwood::end_house(&mut b).and_then(|_| greenwood::lampman(&mut b));
+    ok(&b, "and two houses", r);
 }
 
 /// A light can only be got to where five is from inside: looking in from the

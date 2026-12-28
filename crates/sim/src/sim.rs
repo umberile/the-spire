@@ -215,6 +215,8 @@ pub struct Sim {
     pub led: Option<f32>,
     /// Where the sea last felt a bell, and how long ago.
     pub tolled: Option<(Vec3, f32)>,
+    /// How long each clock that strikes has been at its hour.
+    pub(crate) struck: Vec<f32>,
     /// How long the great bell has been at it.
     pub(crate) pealing: Option<f32>,
     /// Where the traveller last stood firmly the right way up, and not on a roof
@@ -351,6 +353,7 @@ impl Sim {
             arrived: 0.0,
             led: None,
             tolled: None,
+            struck: vec![0.0; world.strikes.len()],
             pealing: None,
             inside: player,
             world,
@@ -950,6 +953,7 @@ impl Sim {
         self.doze();
         self.see_out();
         self.peal();
+        self.chime();
         self.stir();
         self.tolled = self.tolled.map(|t| (t.0, t.1 + DT)).filter(|t| t.1 < 14.0);
         self.go_round();
@@ -1231,6 +1235,9 @@ impl Sim {
                     }
                 }
             }
+        }
+        for (t, s) in sim.struck.iter_mut().zip(&world.strikes) {
+            *t = if sim.flags.contains(s.flag) { 1e6 } else { 0.0 };
         }
         // It has said what it had to say.
         sim.pealing = sim.flags.contains(crate::watch::VOICE).then_some(1e6);

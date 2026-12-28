@@ -343,6 +343,8 @@ impl House {
             g.quad(v3(h, y0, -self.d), v3(-h, y0, -self.d), v3(-h, y1, -self.d), v3(h, y1, -self.d));
         }
         // The floor above looks out over the one below, on the ends of its joists.
+        g.mat(Mat::Wood, shade(BEAM, 0.6));
+        g.boxy(v3(-h + 0.01, LOW - 0.14, -T), v3(h - 0.01, LOW + 0.34, -0.03));
         g.mat(Mat::Wood, shade(BEAM, 1.05));
         let n = (self.w / 0.62).round() as usize;
         for k in 0..=n {

@@ -70,7 +70,7 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         }
         Event::Bell { area, pos, note } => {
             // A whole city is meant to hear the great one.
-            let great = sim.world.great.iter().any(|&k| sim.world.nodes[k].note == *note);
+            let great = sim.world.great.iter().any(|&k| sim.world.nodes[k].note == *note) || sim.world.strikes.iter().any(|s| s.note == *note);
             (Cue::Bell(*note), hear(sim, *area, *pos, if great { 60.0 } else { 28.0 }))
         }
         Event::Tinkle { area, pos, note } => (Cue::Chime(*note), hear(sim, *area, *pos, 3.5)),

@@ -2,6 +2,7 @@
 //! the afternoon ever since. `docs/GREENWOOD.md` says what is meant to be here.
 
 pub mod green;
+pub mod homes;
 pub mod houses;
 pub mod kit;
 pub mod night;
@@ -126,6 +127,17 @@ pub fn build() -> World {
     let water = water::build(&mut w, &kinds, &sown);
     let orchard = orchard::build(&mut w, &kinds, &sown);
     let night = night::build(&mut w, &kinds, &sown);
+    let lampman = homes::lampman(&mut w);
+    let end = homes::end_house(&mut w, &kinds, &sown);
+    // To stay, and not only on the way past.
+    w.rules.push(Rule {
+        flag: "five",
+        when: ["porter:five", "water:five", "orchard:five", "night:five"].map(|f| When::Since(f, 1.5)).to_vec(),
+        text: "Over in the town a clock strikes. It has not had to for some time, and takes a run at it.",
+        keeps: true,
+    });
+    w.link((green, "lampman"), (lampman, "green"));
+    w.link((green, "end-house"), (end, "green"));
     w.link((porter, "green"), (green, "porter"));
     w.link((green, "night"), (night, "green"));
     w.link((green, "orchard"), (orchard, "green"));
