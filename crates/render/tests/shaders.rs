@@ -26,15 +26,15 @@ fn length(f: &Function, of: &[usize]) -> usize {
     f.expressions.len() + walk(&f.body, &mut called) + called.iter().map(|h| of[h.index()]).sum::<usize>()
 }
 
-/// Windows' own software driver (10.0.26100.33648) numbers what is in a shader
-/// and has room for 4,096. It does not look whether that was enough: past the
-/// end it reads whatever lies there, and the game crashed as it started, or
-/// waited for ever for its first picture. At 18,197 by the count here the
-/// driver got to 4,578; at 21,607 to about 5,750, and then it went wrong in
-/// three starts of ten. How the numbers were got is in DEVELOPMENT.md.
+/// Windows' own software driver (10.0.26100.33648) numbers the parts of a
+/// shader and has room for 4,096. It does not look whether that was enough:
+/// past the end it reads whatever lies there, and the game crashed as it
+/// started, or waited for ever for its first picture. Its highest number has
+/// been between 0.27 and 0.33 of the count here, so this is as long as is
+/// certainly safe. How it was measured is in DEVELOPMENT.md, "Known problems".
 #[test]
 fn no_shader_outgrows_the_software_driver() {
-    const MOST: usize = 16_000;
+    const MOST: usize = 12_300;
     let m = wgsl::parse_str(&spire_render::renderer::world_shader()).unwrap();
     // A function can only call what stands before it in the list.
     let mut of = Vec::new();

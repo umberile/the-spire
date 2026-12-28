@@ -14,7 +14,7 @@ use crate::textures;
 use crate::ui::{Ui, UiVert};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use spire_sim::geo::{Geo, Mat, Mesh, Vertex, CLEAR};
+use spire_sim::geo::{Geo, Mat, Mesh, Vertex, CLEAR, OVERHEAD, STILL};
 use spire_sim::level::*;
 use spire_sim::world::World;
 use wgpu::*;
@@ -179,6 +179,11 @@ fn inst(iso: &Iso, scale: f32, extra: Vec4) -> Inst {
     Inst { m: [m.row(0), m.row(1), m.row(2)], extra }
 }
 
+/// Whether this is the material of a pond's top, or of a sea from above or below.
+fn water(mat: u32) -> bool {
+    mat & 0xff == Mat::Glow as u32 && mat & (STILL | OVERHEAD) != 0
+}
+
 struct Chunk {
     first: u32,
     count: u32,
@@ -188,12 +193,16 @@ struct Chunk {
     casts: bool,
     /// Holds something the wind moves.
     sways: bool,
+    /// Nothing but the top of a pond or the face of a sea, and drawn as that.
+    water: bool,
 }
 
 struct GpuMesh {
     vb: Buffer,
     ib: Buffer,
     count: u32,
+    /// How many of those come before any water there is in it.
+    dry: u32,
     radius: f32,
     /// Whether any of it stops light: not falling water, nor glass by itself.
     casts: bool,
@@ -349,6 +358,7 @@ struct Pipes {
     fern_clip: RenderPipeline,
     fern_lit: RenderPipeline,
     opaque: RenderPipeline,
+    water: RenderPipeline,
     burning: RenderPipeline,
     leaf: RenderPipeline,
     leaf_clip: RenderPipeline,
@@ -455,10 +465,6 @@ fn vbl<'a>(stride: usize, mode: VertexStepMode, at: &'a [VertexAttribute]) -> Op
 
 /// What nearly everything is drawn with.
 pub fn world_shader() -> String {
-    // TEMPORARY, with .github/workflows/hunt.yml.
-    if let Some(f) = std::env::var_os("SPIRE_WORLD") {
-        return std::fs::read_to_string(f).unwrap();
-    }
     format!("{}{}\n{}", textures::prelude(), include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"))
 }
 
@@ -631,6 +637,7 @@ fn make_pipes(d: &Device, layout: &BindGroupLayout, ao_layout: &BindGroupLayout,
         fern: deep("ferns", "fs_deep", None),
         fern_clip: deep("ferns beyond", "fs_deep_clip", None),
         opaque: solid("opaque", "fs", Some(wgpu::Face::Back), CompareFunction::Equal),
+        water: solid("water", "fs_water", Some(wgpu::Face::Back), CompareFunction::Equal),
         fern_lit: solid("ferns lit", "fs", None, CompareFunction::Equal),
         burning: solid("burning", "fs_clip", Some(wgpu::Face::Back), CompareFunction::GreaterEqual),
         leaf: solid("leaf", "fs", None, CompareFunction::GreaterEqual),
@@ -818,7 +825,6 @@ impl Renderer {
         let null_point = cube(&gpu.target("none", 1, 1, 6, 1, TextureFormat::Depth32Float, dt));
 
         // Shadow drawing.
-        let common = include_str!("shaders/common.wgsl");
         let world = module(d, "world", world_shader());
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let shadow_pipe = d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -983,10 +989,15 @@ impl Renderer {
 
     fn upload_mesh(&self, m: &Mesh) -> GpuMesh {
         let r = m.verts.iter().map(|v| v.p().length()).fold(0.0, f32::max);
+        // Water last, as it is lit by means of its own.
+        let (mut idx, wet): (Vec<[u32; 3]>, Vec<_>) = m.idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).partition(|t| !water(m.verts[t[0] as usize].mat));
+        let dry = idx.len() as u32 * 3;
+        idx.extend(wet);
         GpuMesh {
             vb: self.gpu.buffer("mesh", BufferUsages::VERTEX, bytemuck::cast_slice(&m.verts)),
-            ib: self.gpu.buffer("mesh", BufferUsages::INDEX, bytemuck::cast_slice(&m.idx)),
+            ib: self.gpu.buffer("mesh", BufferUsages::INDEX, bytemuck::cast_slice(&idx)),
             count: m.idx.len() as u32,
+            dry,
             radius: r,
             casts: m.verts.iter().any(|v| v.mat != Mat::Glass as u32 && v.mat & CLEAR == 0),
         }
@@ -1004,7 +1015,7 @@ impl Renderer {
         let mut areas = vec![];
         for a in &w.areas {
             // Group triangles into blocks of space so whole blocks can be skipped.
-            let mut cells: std::collections::BTreeMap<(bool, bool, i32, i32, i32), Vec<u32>> = Default::default();
+            let mut cells: std::collections::BTreeMap<(bool, bool, bool, i32, i32, i32), Vec<u32>> = Default::default();
             for p in a.pieces.iter().filter(|p| !p.unseen) {
                 for t in a.mesh.idx[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
                     let c = t.iter().map(|&i| a.mesh.verts[i as usize].p()).sum::<Vec3>() / 3.0;
@@ -1014,19 +1025,19 @@ impl Renderer {
                     // Coloured glass is dealt with where the light lands.
                     let m = a.mesh.verts[t[0] as usize].mat;
                     let glass = m == Mat::Glass as u32 || m & CLEAR != 0;
-                    cells.entry((p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
+                    cells.entry((water(m), p.far, !p.far && !glass && !p.shadowless, c.x.floor() as i32, c.y.floor() as i32, c.z.floor() as i32)).or_default().extend(t);
                 }
             }
             let mut idx: Vec<u32> = Vec::with_capacity(a.mesh.idx.len());
             let mut chunks = vec![];
-            for ((far, casts, ..), v) in cells {
+            for ((water, far, casts, ..), v) in cells {
                 let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
                 for &i in &v {
                     lo = lo.min(a.mesh.verts[i as usize].p());
                     hi = hi.max(a.mesh.verts[i as usize].p());
                 }
                 let sways = v.iter().any(|&i| a.mesh.verts[i as usize].sway() > 0.001);
-                chunks.push(Chunk { first: idx.len() as u32, count: v.len() as u32, lo, hi, far, casts, sways });
+                chunks.push(Chunk { first: idx.len() as u32, count: v.len() as u32, lo, hi, far, casts, sways, water });
                 idx.extend(v);
             }
             let scatter = a
@@ -2229,16 +2240,17 @@ impl Draw<'_> {
             .filter(|c| sees(&v.planes, c.lo, c.hi))
             .map(|c| (if c.far { 1e9 } else { 0.0 } + v.cam.p.clamp(c.lo, c.hi).distance(v.cam.p), c))
             .collect();
-        order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool| {
+        order.sort_by(|a, b| a.1.water.cmp(&b.1.water).then(a.0.total_cmp(&b.0)));
+        let things = |p: &mut RenderPass<'_>, st: &mut Stats, on_fire: bool, of: fn(&GpuMesh) -> std::ops::Range<u32>| {
             for (k, Thing { area: ar, iso, mesh, burn, .. }) in self.movers.iter().enumerate() {
                 let gm = &self.gw.meshes[*mesh];
-                if *ar == v.area && burn.is_some() == on_fire && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
+                let part = of(gm);
+                if *ar == v.area && burn.is_some() == on_fire && !part.is_empty() && sees(&v.planes, iso.p - gm.radius, iso.p + gm.radius) {
                     p.set_vertex_buffer(0, gm.vb.slice(..));
                     p.set_index_buffer(gm.ib.slice(..), IndexFormat::Uint32);
-                    p.draw_indexed(0..gm.count, 0, k as u32 + 1..k as u32 + 2);
+                    p.draw_indexed(part.clone(), 0, k as u32 + 1..k as u32 + 2);
                     st.draws += 1;
-                    st.tris += gm.count as u64 / 3;
+                    st.tris += part.len() as u64 / 3;
                 }
             }
         };
@@ -2333,21 +2345,29 @@ impl Draw<'_> {
         for lit in [false, true] {
             let mut cut = beyond && !lit;
             p.set_pipeline(if lit { &pipes.opaque } else if cut { &pipes.shape_clip } else { &pipes.shape });
-            things(p, st, false);
+            things(p, st, false, if lit { |m| 0..m.dry } else { |m| 0..m.count });
             fish(p, st);
             p.set_vertex_buffer(0, ga.vb.slice(..));
             p.set_index_buffer(ga.ib.slice(..), IndexFormat::Uint32);
+            let mut wet = false;
             for (_, c) in &order {
                 // Only what stands in the doorway itself needs cutting off at it.
                 if beyond && !lit && cut == past(c.lo, c.hi) {
                     cut = !cut;
                     p.set_pipeline(if cut { &pipes.shape_clip } else { &pipes.shape });
                 }
+                // The water comes last.
+                if lit && c.water && !wet {
+                    wet = true;
+                    p.set_pipeline(&pipes.water);
+                }
                 p.draw_indexed(c.first..c.first + c.count, 0, 0..1);
                 st.draws += 1;
                 st.tris += c.count as u64 / 3;
             }
             if lit {
+                p.set_pipeline(&pipes.water);
+                things(p, st, false, |m| m.dry..m.count);
                 leaves(p, st, true, &pipes.fern_lit, &pipes.fern_lit);
                 groves(p, st, &pipes.fern_lit, &pipes.fern_lit);
             } else {
@@ -2356,7 +2376,7 @@ impl Draw<'_> {
             }
         }
         p.set_pipeline(&pipes.burning);
-        things(p, st, true);
+        things(p, st, true, |m| 0..m.count);
         leaves(p, st, false, &pipes.leaf, &pipes.leaf_clip);
         p.set_pipeline(&pipes.sky);
         p.draw(0..3, 0..1);

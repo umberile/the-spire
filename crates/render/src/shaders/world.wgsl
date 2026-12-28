@@ -452,21 +452,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // whatever is long is called from as few places as will do.
     let soft = sky_soft(dir);
     if (m == GLOW) {
-        // What is not lit by anything: lamps, ponds, and the sea from above and from below.
-        var c = i.color.rgb * 6.0;
-        var thick = dist;
-        if ((i.mat & 0x4000u) != 0u) {
-            c = pond(i.pos, dir, dist, i.clip.xy) * i.color.rgb;
-        } else if ((i.mat & 0x800u) != 0u) {
-            if (dir.y < 0.0) {
-                c = open_water(i.pos, dir, dist) * i.color.rgb;
-            } else {
-                c = overhead(i.pos, dir, dist) * i.color.rgb;
-                thick = dist * 0.55;
-            }
-        }
-        let g = air(i.pos, dir, thick, soft);
-        return vec4f(c * g.through + g.add, 0.0);
+        let g = air(i.pos, dir, dist, soft);
+        return vec4f(i.color.rgb * 6.0 * g.through + g.add, 0.0);
     }
 
     var uv = i.uv / SCALE[m];
@@ -723,6 +710,24 @@ fn sane(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(64.0)); }
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let c = shade(i, front);
     return vec4f(sane(c.rgb), c.a);
+}
+/// Ponds, and the sea from above and from below. Nothing else needs any of this.
+@fragment fn fs_water(i: VOut) -> @location(0) vec4f {
+    let to = i.pos - V.cam.xyz;
+    let dist = length(to);
+    let dir = to / dist;
+    var c: vec3f;
+    var thick = dist;
+    if ((i.mat & 0x4000u) != 0u) {
+        c = pond(i.pos, dir, dist, i.clip.xy);
+    } else if (dir.y < 0.0) {
+        c = open_water(i.pos, dir, dist);
+    } else {
+        c = overhead(i.pos, dir, dist);
+        thick = dist * 0.55;
+    }
+    let g = air(i.pos, dir, thick, sky_soft(dir));
+    return vec4f(sane(c * i.color.rgb * g.through + g.add), 0.0);
 }
 /// For what has holes: grass and leaves through a doorway, and cloth on fire.
 @fragment fn fs_clip(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
