@@ -625,17 +625,20 @@ fn landing(b: &mut AreaBuilder, gate: &Iso) {
 /// Among the trees, alight, with winter round the foot of it and nowhere else.
 fn lamp_post(b: &mut AreaBuilder, w: &mut World, area: usize) {
     let foot = v3(LAMP.x, lie_of(LAMP.x, LAMP.y), LAMP.y);
-    // How deep it lies: nothing at a ragged edge.
+    // How deep it lies. It thins to nothing between the blades and goes on
+    // down, so that where it stops is up to the ground.
     let deep = |x: f32, z: f32| {
-        let d = v2(x, z).distance(LAMP);
-        let rim = SNOW + 0.75 * noise2(v2(x, z) * 0.55, 40) + 0.25 * noise2(v2(x, z) * 1.9, 41);
-        0.15 * smooth(rim, rim - 1.1, d) + 0.03 * noise2(v2(x, z) * 1.3, 42) * smooth(rim, rim - 1.0, d)
+        let p = v2(x, z);
+        let rim = SNOW + 0.75 * noise2(p * 0.55, 40) + 0.30 * noise2(p * 1.9, 41);
+        let t = (rim - p.distance(LAMP)) / 1.5;
+        let bed = 0.17 * smooth(0.0, 1.0, t) + 0.05 * t.clamp(-1.0, 0.2);
+        bed + smooth(1.0, 0.0, t.abs()) * (0.022 * noise2(p * 4.6, 42) + 0.012 * noise2(p * 11.0, 43)) + 0.02 * noise2(p * 1.3, 44) * smooth(0.2, 1.0, t)
     };
-    let top = |x: f32, z: f32| { let d = deep(x, z); lie_of(x, z) + if d > 0.004 { d } else { -0.06 } };
+    let top = |x: f32, z: f32| lie_of(x, z) + deep(x, z).max(-0.06);
     b.solid("a little snow", Support::Shell, |g| {
         g.mat(Mat::Wax, [0.86, 0.90, 0.97]);
-        let n = 46;
-        let at = |i: usize| (i as f32 / n as f32 * 2.0 - 1.0) * (SNOW + 0.9);
+        let n = 72;
+        let at = |i: usize| (i as f32 / n as f32 * 2.0 - 1.0) * (SNOW + 1.5);
         g.sheet(n, n, |i, j| {
             let (x, z) = (LAMP.x + at(j), LAMP.y - at(i));
             let e = 0.10;

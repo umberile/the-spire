@@ -11,7 +11,7 @@ use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
 use crate::places::props::BRASS;
 use crate::places::vestibule::part;
-use crate::rng::{mix, noise2, noise3, Rng};
+use crate::rng::{mix, noise2, noise3, smooth, Rng};
 use crate::world::World;
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
@@ -461,9 +461,9 @@ pub fn sown(w: &mut World) -> Sown {
         let rings = if near { 3 } else { 1 };
         w.meshes.push(tuft(61, n(34.0), if near { 2 } else { 1 }, 0.26, (0.030, 0.070), 0.0036 * fat, [0.105, 0.150, 0.043], [0.200, 0.290, 0.086], false));
         w.meshes.push(tuft(62, n(30.0), rings, 0.34, (0.20, 0.55), 0.0068 * fat, [0.085, 0.120, 0.034], [0.290, 0.345, 0.115], false));
-        w.meshes.push(flowers(63, n(46.0), 0.30, (0.38, 0.60), near, Bloom::Spike([0.36, 0.25, 0.62])));
+        w.meshes.push(flowers(63, if near { 46 } else { 26 }, 0.30, (0.38, 0.60), near, Bloom::Spike([0.36, 0.25, 0.62])));
         w.meshes.push(flowers(64, n(12.0), 0.26, (0.045, 0.095), near, Bloom::Star([0.92, 0.90, 0.84])));
-        w.meshes.push(flowers(65, n(9.0), 0.20, (0.80, 1.45), near, Bloom::Bells([0.66, 0.27, 0.50])));
+        w.meshes.push(flowers(65, if near { 9 } else { 8 }, 0.20, (0.80, 1.45), near, Bloom::Bells([0.66, 0.27, 0.50])));
     }
     Sown { first }
 }
@@ -492,18 +492,17 @@ fn flowers(seed: u64, n: usize, wide: f32, tall: (f32, f32), near: bool, sort: B
         g.tint = [0.24, 0.31, 0.13];
         let m = g.vert(top, Vec3::Y, Vec2::Y);
         g.index3(p, q, m);
-        g.index3(q, p, m);
         let mut petal = |g: &mut Geo, c: Vec3, out: Vec3, l: f32, dye: Tint| {
             g.tint = shade(dye, r.range(0.8, 1.2));
             leaf(g, c, (out + Vec3::Y * 0.6).normalize(), out, l);
         };
         match sort {
             Bloom::Spike(dye) => {
-                let k = if near { 9 } else { 3 };
-                for i in 0..k {
-                    let t = 0.60 + 0.42 * i as f32 / k as f32;
+                spindle(&mut g, foot.lerp(top, 0.60), foot.lerp(top, 1.03), if near { 0.0065 } else { 0.013 }, shade(dye, 0.80), dye);
+                for i in 0..if near { 12 } else { 0 } {
+                    let t = 0.61 + 0.40 * i as f32 / 12.0;
                     let b = i as f32 * 2.4;
-                    petal(&mut g, foot.lerp(top, t), v3(b.cos(), 0.7, b.sin()).normalize(), if near { 0.030 } else { 0.065 }, dye);
+                    petal(&mut g, foot.lerp(top, t), v3(b.cos(), 0.9, b.sin()).normalize(), mix(0.024, 0.015, i as f32 / 12.0), dye);
                 }
             }
             Bloom::Star(dye) => {
@@ -514,17 +513,86 @@ fn flowers(seed: u64, n: usize, wide: f32, tall: (f32, f32), near: bool, sort: B
                 }
             }
             Bloom::Bells(dye) => {
-                let k = if near { 14 } else { 5 };
+                let green = [0.150, 0.215, 0.070];
+                if !near {
+                    // From there it is a spire, dark at the foot and pale at the tip.
+                    spindle(&mut g, foot.lerp(top, 0.40), foot.lerp(top, 1.0), 0.036, shade(dye, 0.85), mix3(dye, green, 0.4));
+                    continue;
+                }
+                // Broad leaves round the foot, and a stalk that is seen to be one.
+                spindle(&mut g, foot, top, 0.0055, green, green);
+                for i in 0..6 {
+                    let b = i as f32 * 2.4 + a;
+                    g.sway = 0.02;
+                    petal(&mut g, foot + Vec3::Y * (0.01 + 0.035 * i as f32), v3(b.cos(), 0.42, b.sin()).normalize(), mix(0.26, 0.15, i as f32 / 6.0), green);
+                }
+                g.sway = 0.25;
+                let k = 22;
                 for i in 0..k {
-                    let t = 0.42 + 0.56 * i as f32 / k as f32;
-                    let b = i as f32 * 2.4;
-                    petal(&mut g, foot.lerp(top, t), v3(b.cos(), -0.55, b.sin()).normalize(), mix(0.085, 0.030, t) * if near { 1.0 } else { 1.7 }, dye);
+                    let u = i as f32 / k as f32;
+                    // Most of them on the side that gets the light.
+                    let b = a + 1.25 * (i as f32 * 2.4).sin();
+                    let from = foot.lerp(top, 0.42 + 0.58 * u);
+                    let out = v3(b.cos(), mix(-0.80, 0.25, u), b.sin()).normalize();
+                    let l = mix(0.052, 0.013, u.powf(1.2));
+                    let dye = mix3(dye, [0.40, 0.44, 0.22], smooth(0.70, 1.0, u));
+                    bell(&mut g, from, out, l, shade(dye, r.range(0.85, 1.15)));
                 }
             }
         }
     }
     g.sway = 0.0;
     g.mesh
+}
+
+/// Between two dyes.
+fn mix3(a: Tint, b: Tint, t: f32) -> Tint {
+    std::array::from_fn(|i| mix(a[i], b[i], t))
+}
+
+/// Tapering to a point at both ends, thickest low down.
+fn spindle(g: &mut Geo, a: Vec3, b: Vec3, r: f32, low: Tint, high: Tint) {
+    let ring = |g: &mut Geo, t: f32, r: f32, dye: Tint| {
+        g.tint = dye;
+        [0, 1, 2].map(|k| {
+            let q = TAU * k as f32 / 3.0;
+            let d = v3(q.cos(), 0.0, q.sin());
+            g.vert(a.lerp(b, t) + d * r, (d + Vec3::Y * 0.5).normalize(), Vec2::ZERO)
+        })
+    };
+    let rings = [ring(g, 0.0, r * 0.5, low), ring(g, 0.28, r, low), ring(g, 1.0, r * 0.12, high)];
+    for w in rings.windows(2) {
+        for k in 0..3 {
+            let j = (k + 1) % 3;
+            g.index3(w[0][k], w[1][k], w[1][j]);
+            g.index3(w[0][k], w[1][j], w[0][j]);
+        }
+    }
+}
+
+/// The flower of a foxglove, hanging out from `at`: `l` long, open at the end.
+fn bell(g: &mut Geo, at: Vec3, out: Vec3, l: f32, dye: Tint) {
+    let side = out.cross(Vec3::Y).normalize_or(Vec3::X);
+    let up = side.cross(out);
+    let n = 5;
+    let ring = |g: &mut Geo, t: f32, r: f32, dye: Tint| -> Vec<u32> {
+        g.tint = dye;
+        (0..n).map(|k| {
+            let q = TAU * k as f32 / n as f32;
+            let d = side * q.cos() + up * q.sin();
+            g.vert(at + out * l * t + d * l * r, (d + Vec3::Y * 0.4).normalize(), Vec2::ZERO)
+        }).collect()
+    };
+    let rings = [ring(g, 0.0, 0.10, shade(dye, 0.75)), ring(g, 0.45, 0.27, dye), ring(g, 1.0, 0.36, shade(dye, 1.25))];
+    for w in rings.windows(2) {
+        for k in 0..n {
+            let j = (k + 1) % n;
+            for (p, q, r) in [(w[0][k], w[1][k], w[1][j]), (w[0][k], w[1][j], w[0][j])] {
+                // Both sides of it are drawn as it is.
+                g.index3(p, q, r);
+            }
+        }
+    }
 }
 
 /// What has been built on a piece of ground: how far each spot of it is from
@@ -617,7 +685,7 @@ impl Sown {
                 inst.push([v3(p.x, y(p.x, p.y) - 0.005, p.y).extend(r.f() * TAU), Vec4::new(r.range(0.75, 1.25), r.s() * 0.06, r.s() * 0.06, r.range(0.8, 1.1))]);
             }
         }
-        let (range, near) = [(26.0, 9.0), (46.0, 14.0), (42.0, 12.0), (24.0, 9.0), (46.0, 14.0)][sort];
+        let (range, near) = [(26.0, 9.0), (46.0, 14.0), (42.0, 9.0), (24.0, 9.0), (46.0, 9.0)][sort];
         w.areas[area].scatter.push(Scatter { name: ["lawn", "long grass", "lavender", "daisies", "foxgloves"][sort], mesh: self.first + sort, inst, range, far: Some((self.first + SORTS + sort, near)), dense: false });
     }
 }

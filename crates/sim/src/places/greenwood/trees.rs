@@ -170,10 +170,12 @@ impl Kinds {
         all[k].inst.push((Iso::yaw(at, turn), size, tone));
     }
 
-    /// Where the bark of such a tree is, if it stands there.
-    pub fn twigs(&self, w: &World, sort: usize, at: Vec3, turn: f32, size: f32) -> Vec<Vec3> {
+    /// Where fruit could hang on such a tree, if it stands there: under the
+    /// ends of the lower boughs, in no particular order.
+    pub fn stalks(&self, w: &World, sort: usize, at: Vec3, turn: f32, size: f32) -> Vec<Vec3> {
         let to = Iso::yaw(at, turn);
-        w.meshes[self.wood + sort * 2].verts.iter().map(|v| to.point(v.p() * size)).collect()
+        let (first, n) = self.leaves[sort];
+        w.leaves[first..first + n].iter().filter(|l| l.tip().y < l.foot().y + 0.05).map(|l| to.point(l.foot().lerp(l.tip(), 0.66) * size)).collect()
     }
 
     /// A wood all round a place, clear of `keep`, out to `far`.
