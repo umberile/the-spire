@@ -238,3 +238,42 @@ pub fn water(b: &mut Bot) -> Res {
     b.path(&[v3(-3.85, 0.0, 4.4), v3(-1.5, 0.02, 5.6), v3(-1.5, 0.0, 7.8), v3(0.0, 0.02, 10.0)])?;
     b.need("water:five")
 }
+
+/// A cake knife, a bean, a lantern and some bees.
+pub fn orchard(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    b.path(&[v3(4.6, 0.02, 6.6), v3(7.6, 0.02, 9.6)])?;
+    b.lift("cake-knife")?;
+    b.path(&[v3(4.6, 0.02, 6.6), v3(4.6, 0.02, 2.4), v3(17.6, 0.02, 0.0)])?;
+    b.go_through("orchard")?;
+    b.path(&[v3(-6.0, 0.02, 0.2)])?;
+    b.look_at(v3(-4.0, 1.25, 0.0))?;
+    b.walk(v3(-4.0, 0.0, 0.0), 0.6, 6.0, |s| s.flags.contains("orchard-blade"))?;
+    b.need("orchard-blade")?;
+    b.wait(3.0);
+    // Up on the leaf, and night from there.
+    b.path(&[v3(-4.0, 0.02, 2.3), v3(-1.0, 0.02, 0.6), v3(7.4, 0.02, 0.2), v3(8.6, 0.02, 3.4), v3(8.6, 0.15, 5.7)])?;
+    send(b, v3(-1.4, 0.15, 1.5))?;
+    until(b, "orchard:sleep", true, 6.0)?;
+    b.wait(6.0);
+    if b.sim.player.pos.y < 5.0 {
+        return Err(format!("the bean did not take anybody up: {}, {}", b.place(), hour(b, "orchard")));
+    }
+    b.path(&[v3(10.4, 5.2, 5.7), v3(11.5, 5.2, 5.3)])?;
+    b.use_thing("corin-list")?;
+    b.lift("orchard-lantern")?;
+    // Down again with it the quick way, and leave the night where it is.
+    b.path(&[v3(10.4, 5.2, 5.7), v3(8.6, 5.2, 5.7), v3(6.9, 0.0, 5.7)])?;
+    b.land()?;
+    b.path(&[v3(6.6, 0.0, 1.4), v3(3.65, 0.02, -2.0), v3(3.65, 0.02, -6.95), v3(0.9, 0.0, -6.95)])?;
+    b.look_at(v3(-0.46, 2.4, -5.56))?;
+    b.walk(v3(-0.46, 0.0, -5.56), 0.3, 6.0, |s| s.flags.contains("lantern-hung"))?;
+    b.need("lantern-hung")?;
+    b.wait(0.8);
+    set_light(b, "orchard-lantern")?;
+    b.path(&[v3(0.9, 0.0, -6.95), v3(3.65, 0.02, -6.95), v3(3.65, 0.02, -2.0), v3(-1.0, 0.02, 0.4)])?;
+    call(b)?;
+    b.path(&[v3(-1.2, 0.0, 2.8), v3(-6.2, 0.0, 2.6), v3(-13.4, 0.0, 0.0)])?;
+    until(b, "orchard:five", true, 8.0)?;
+    b.go_through("green")
+}

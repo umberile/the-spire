@@ -664,6 +664,11 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
     later
 }
 
+/// Where somebody put the knife down, and in which place.
+pub fn beside_the_cake() -> (Vec3, usize) {
+    (TEA + v3(-0.22, 0.74, 0.40), 1)
+}
+
 /// A wedge of oak on a loop of string.
 pub fn wedge(g: &mut Geo) {
     g.mat(Mat::Wood, [0.62, 0.47, 0.28]);

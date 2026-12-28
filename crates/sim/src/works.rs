@@ -528,6 +528,9 @@ impl Sim {
                         (t.area, t.via, t.pos)
                     }
                 };
+                // Off a kerb or a sill is not far enough off the ground.
+                let low = self.cast(area, to, Vec3::NEG_Y, 0.30, false).map_or(0.0, |h| 0.30 - h.dist);
+                let to = to + Vec3::Y * low;
                 self.wisp = Some(Wisp { area, pos: via.point(l.pos), vel: via.dir(l.vel), away: Some(to), age: l.age });
             }
         }

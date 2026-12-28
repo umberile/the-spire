@@ -5,6 +5,7 @@ pub mod green;
 pub mod houses;
 pub mod kit;
 pub mod oak;
+pub mod orchard;
 pub mod porter;
 pub mod trees;
 pub mod water;
@@ -68,8 +69,9 @@ pub fn sky(h: f32) -> Env {
             zenith: v3(0.40, 0.41, 0.41),
             horizon: v3(0.46, 0.46, 0.44),
             ground: v3(0.20, 0.20, 0.19),
-            ambient_up: v3(0.42, 0.43, 0.43),
-            ambient_down: v3(0.24, 0.24, 0.23),
+            ambient_up: v3(0.50, 0.51, 0.50),
+            ambient_down: v3(0.34, 0.34, 0.32),
+            exposure: 1.12,
             mist: v3(0.44, 0.44, 0.42),
             mist_density: 0.004,
             wind: 0.0,
@@ -121,7 +123,9 @@ pub fn build() -> World {
     let porter = porter::build(&mut w, &kinds, &sown);
     let green = green::build(&mut w, &kinds, &sown);
     let water = water::build(&mut w, &kinds, &sown);
+    let orchard = orchard::build(&mut w, &kinds, &sown);
     w.link((porter, "green"), (green, "porter"));
+    w.link((green, "orchard"), (orchard, "green"));
     w.link((green, "water"), (water, "green"));
     w
 }

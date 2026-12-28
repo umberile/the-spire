@@ -878,6 +878,32 @@ LOST. One evening. Sentimental value."),
 "Corin
 
 ~If he is well enough to come down. Keep him the piece in the middle. Merel Aske"),
+    d("orchard-book", "The orchard book", Kind::Ledger,
+"BEES. Up at six, abed by eight, and nobody goes in to them in between. They know very well whose orchard it is.
+
+THE HOOK in with the bees is for the lantern. Lit and hung there it calls the dial five, and that calls the pickers in. It only wants doing the once, so I do it before they are up. Or after they are down.
+
+THE LANTERN. Lent to Corin for his lookout. He says he has need of it for reading. He can read by the window like other people.
+
+THE NIGHT BEAN. Planted at the foot of the lookout for him, when his ladder was sent for. It is up as soon as it is properly dark, and gone back down by breakfast. I said, then you can only get up there at night. He said, yes.
+
+THE BLADE. Lent to the Green for the tea, as they had a cake and nothing to cut it with. It was only going to be for the afternoon.
+
+~Everything has stopped. I came back in for my hat and it was on its way to the ground."),
+    d("corin-list", "A list", Kind::Letter,
+"THINGS TO SEE WHEN IT GETS DARK
+by Corin Aske, nine
+
+1. A star.
+2. Another one, to compare.
+3. Bats.
+4. If the moon goes all the way round.
+5. The lamps from up here with everybody under them.
+6. An owl that is not in a book.
+7. What I look like in the window.
+8. What everybody does.
+
+~I have done all the Latin names. I could say good evening to any of them."),
     d("mill-book", "The miller's day book", Kind::Ledger,
 "Ground eleven sacks. Pond down to the sill by half past ten, the same as every day, and she stopped, the same as every day. Ate my bread.
 
