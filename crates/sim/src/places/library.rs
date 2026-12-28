@@ -670,7 +670,7 @@ fn beam(w: &mut World, b: &mut AreaBuilder) {
         g.bar(v3(-0.345, 1.75, -0.74), v3(0.345, 1.75, -0.74), 0.016, 0.016, 8);
     }));
     w.wicks.push(WickDef { part: None, id: "great-lamp".into(), area: 0, pos: LAMP, body: None, fuel: Fuel::Lamp, lit: false, shadow: false, mesh: None });
-    w.lenses.push(Lens { area: 0, focus: LAMP, pos: LAMP + v3(0.0, 0.0, -0.57), dir: Vec3::NEG_Z });
+    w.lenses.push(Lens { area: 0, on: None, focus: LAMP, pos: LAMP + v3(0.0, 0.0, -0.57), dir: Vec3::NEG_Z });
     let mut g = Geo::default();
     g.mat(Mat::Iron, [0.30, 0.27, 0.26]);
     g.with(Affine3A::from_rotation_x(FRAC_PI_2), |g| {

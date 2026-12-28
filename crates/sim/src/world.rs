@@ -164,7 +164,7 @@ impl World {
             p.on = p.on.map(|k| k + p0);
         }
         o.plates.iter_mut().for_each(|x| x.area += a0);
-        o.lenses.iter_mut().for_each(|x| x.area += a0);
+        o.lenses.iter_mut().for_each(|x| (x.area, x.on) = (x.area + a0, x.on.map(|p| p + p0)));
         o.eyes.iter_mut().for_each(|x| x.area += a0);
         o.tuned.iter_mut().for_each(|x| x.area += a0);
         o.echoes.iter_mut().for_each(|x| x.area += a0);

@@ -24,7 +24,7 @@ pub const TURF: Tint = [0.235, 0.330, 0.090];
 pub const PATH: Tint = [0.72, 0.58, 0.46];
 pub const LEAD: Tint = [0.33, 0.35, 0.37];
 
-/// Where a run of wall from `a` to `b` is: x along it, and +z to its left as
+/// Where a run of wall from `a` to `b` is: x along it, and +z to its right as
 /// somebody walks from one to the other.
 pub fn run(a: Vec2, b: Vec2) -> (Iso, f32) {
     let d = b - a;
@@ -280,6 +280,76 @@ pub fn land(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, hole: Option<(
             g.index3(q[0], q[1], q[2]);
             g.index3(q[0], q[2], q[3]);
         }
+    }
+}
+
+/// The same with a clean hole in it, for a garden that has its own ground.
+pub fn land_round(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, lo: Vec2, hi: Vec2) {
+    let n = 44;
+    let lines = |a: f32, b: f32| {
+        let mut v: Vec<f32> = (0..=n).map(|i| { let t = i as f32 / n as f32 * 2.0 - 1.0; far * t * (0.35 + 0.65 * t * t) }).filter(|x| (x - a).abs() > 0.6 && (x - b).abs() > 0.6).collect();
+        v.extend([a, b]);
+        v.sort_by(f32::total_cmp);
+        v
+    };
+    let (xs, zs) = (lines(lo.x, hi.x), lines(lo.y, hi.y));
+    g.mat(Mat::Grass, shade(TURF, 0.80));
+    for x in xs.windows(2) {
+        for z in zs.windows(2) {
+            if x[0] >= lo.x - 1e-3 && x[1] <= hi.x + 1e-3 && z[0] >= lo.y - 1e-3 && z[1] <= hi.y + 1e-3 {
+                continue;
+            }
+            let nn = |x: f32, z: f32| v3(lie(x - 0.5, z) - lie(x + 0.5, z), 1.0, lie(x, z - 0.5) - lie(x, z + 0.5)).normalize();
+            let q = [(x[0], z[1]), (x[1], z[1]), (x[1], z[0]), (x[0], z[0])].map(|(x, z)| g.vert(v3(x, lie(x, z), z), nn(x, z), v2(x, z)));
+            g.index3(q[0], q[1], q[2]);
+            g.index3(q[0], q[2], q[3]);
+        }
+    }
+}
+
+/// Mown grass over a rectangle, level.
+pub fn turf(g: &mut Geo, lo: Vec2, hi: Vec2) {
+    g.mat(Mat::Grass, shade(TURF, 0.80));
+    let n = (((hi - lo).max_element()) / 4.0).ceil().max(1.0) as usize;
+    let at = |i: usize, j: usize| { let t = v2(i as f32, j as f32) / n as f32; v3(lo.x + (hi.x - lo.x) * t.x, 0.0, lo.y + (hi.y - lo.y) * t.y) };
+    for i in 0..n {
+        for j in 0..n {
+            g.quad(at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j));
+        }
+    }
+}
+
+/// A tortoise, going along +z, with a good many years on its back. Words on
+/// its shell belong at `SHELL`.
+pub const SHELL: Vec3 = Vec3::new(0.0, 0.162, -0.02);
+pub fn tortoise(g: &mut Geo) {
+    let hide = [0.36, 0.33, 0.22];
+    g.mat(Mat::Leather, hide);
+    for (x, z, t) in [(-0.105f32, 0.10f32, 0.35f32), (0.105, 0.085, 0.15), (-0.105, -0.12, -0.2), (0.105, -0.11, -0.4)] {
+        g.bar(v3(x * 0.8, 0.055, z), v3(x * 1.15, 0.0, z + 0.05 * t), 0.030, 0.026, 8);
+    }
+    g.sweep(&ngon(8, 0.020, 0.0), &[v3(0.0, 0.055, 0.12), v3(0.0, 0.075, 0.175), v3(0.0, 0.105, 0.215)], Vec3::Y, false, true);
+    g.at(v3(0.0, 0.112, 0.232), |g| g.with(Affine3A::from_scale(v3(0.025, 0.023, 0.034)), |g| ball(g, 10)));
+    g.bar(v3(0.0, 0.05, -0.17), v3(0.01, 0.025, -0.215), 0.012, 0.004, 6);
+    g.mat(Mat::Ash, [0.02; 3]);
+    for s in [-1.0f32, 1.0] {
+        g.at(v3(s * 0.0205, 0.119, 0.246), |g| g.with(Affine3A::from_scale(Vec3::splat(0.0052)), |g| ball(g, 6)));
+    }
+    // Shell: a dome in plates, with darker seams.
+    g.mat(Mat::Leather, [0.55, 0.45, 0.22]);
+    g.with(Affine3A::from_scale_rotation_translation(v3(0.145, 0.118, 0.190), Quat::IDENTITY, v3(0.0, 0.045, 0.0)), |g| ball(g, 22));
+    g.mat(Mat::Leather, [0.30, 0.23, 0.12]);
+    g.with(Affine3A::from_scale_rotation_translation(v3(0.158, 0.020, 0.203), Quat::IDENTITY, v3(0.0, 0.050, 0.0)), |g| ball(g, 22));
+    let on = |a: f32, t: f32| { let (s, c) = t.sin_cos(); v3(0.147 * a.cos() * c, 0.045 + 0.1195 * s, 0.1925 * a.sin() * c) };
+    g.mat(Mat::Leather, [0.24, 0.17, 0.08]);
+    for t in [0.42f32, 0.92] {
+        let ring: Vec<Vec3> = (0..28).map(|i| on(TAU * i as f32 / 28.0, t)).collect();
+        g.sweep(&ngon(4, 0.0022, 0.0), &ring, Vec3::Y, true, false);
+    }
+    for k in 0..12 {
+        let a = TAU * (k as f32 + 0.5) / 12.0;
+        let line: Vec<Vec3> = (0..5).map(|i| on(a, 0.14 + 0.78 * i as f32 / 4.0 * if k % 2 == 0 { 1.0 } else { 0.36 })).collect();
+        g.sweep(&ngon(4, 0.0020, 0.0), &line, Vec3::Y, false, false);
     }
 }
 

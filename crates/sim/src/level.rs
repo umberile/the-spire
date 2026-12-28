@@ -499,6 +499,8 @@ pub struct Plate {
 #[derive(Clone, Debug)]
 pub struct Lens {
     pub area: usize,
+    /// Mounted on this part, and all the rest is in its terms.
+    pub on: Option<usize>,
     pub focus: Vec3,
     pub pos: Vec3,
     pub dir: Vec3,

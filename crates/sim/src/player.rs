@@ -74,6 +74,10 @@ pub struct Player {
     /// The loose thing or moving part underfoot, or `u32::MAX`.
     #[serde(skip, default = "nothing")]
     pub on: u32,
+    /// Has let go of a plumb plate and not yet stepped off it, so that the
+    /// slate underfoot does not have them back.
+    #[serde(default)]
+    pub loose: bool,
 }
 
 fn nothing() -> u32 {
@@ -115,6 +119,7 @@ impl Player {
             stride: 0.0,
             ground: Mat::Earth as u8,
             on: u32::MAX,
+            loose: false,
         }
     }
     pub fn up(&self) -> Vec3 {
@@ -430,7 +435,9 @@ impl Player {
         self.ground = best.mat;
         self.on = best.body;
         self.vel -= up * self.vel.dot(up);
-        if best.plumb {
+        if !best.plumb {
+            self.loose = false;
+        } else if !self.loose {
             // This stone tells you which way is down.
             let turn = up.angle_between(best.n);
             if turn > 1e-3 {

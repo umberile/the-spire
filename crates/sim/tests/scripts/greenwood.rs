@@ -1,0 +1,180 @@
+//! The Greenwood, from the boat to the bottom of the well.
+use glam::Vec3;
+use spire_sim::bot::Bot;
+use spire_sim::geo::v3;
+use spire_sim::level::Art;
+use spire_sim::sim::Focus;
+
+pub use super::exchange::here;
+
+type Res = Result<(), String>;
+
+/// Have a light of one's own at hand, and not somewhere else.
+pub fn call(b: &mut Bot) -> Res {
+    b.choose(Art::Ignis)?;
+    if b.sim.wisp.is_none_or(|l| l.away.is_some()) {
+        b.press_throw();
+    }
+    b.wait(0.4);
+    match b.sim.wisp {
+        Some(l) if l.away.is_none() => Ok(()),
+        l => Err(format!("no light came: {l:?}, {}", b.place())),
+    }
+}
+/// And send it to whatever one sees in this direction.
+pub fn send(b: &mut Bot, to: Vec3) -> Res {
+    call(b)?;
+    b.look_at(to)?;
+    b.press_throw();
+    b.wait(0.4);
+    match b.sim.wisp.and_then(|l| l.away) {
+        Some(p) if p.distance(to) < 0.9 => Ok(()),
+        p => Err(format!("the light went to {p:?} and not {to:.2}: {}", b.place())),
+    }
+}
+/// Wait until a dial says something, or not.
+pub fn until(b: &mut Bot, flag: &str, on: bool, secs: f32) -> Res {
+    for _ in 0..(secs * 60.0) as u32 {
+        if b.flag(flag) == on {
+            return Ok(());
+        }
+        b.wait(1.0 / 60.0);
+    }
+    Err(format!("{flag} never became {on}: {}; hours {:?}", b.place(), b.sim.hours.iter().map(|h| h.now).collect::<Vec<_>>()))
+}
+pub fn hour(b: &Bot, dial: &str) -> f32 {
+    b.sim.hour_of(dial)
+}
+/// Jump on the way to somewhere, from a run.
+pub fn leap(b: &mut Bot, to: Vec3) -> Res {
+    use spire_sim::player::Input;
+    b.look_at(to.with_y(b.sim.player.eye().y))?;
+    let from = b.sim.player.pos;
+    let far = (to - from).with_y(0.0).length();
+    for k in 0..240 {
+        let p = &b.sim.player;
+        let gone = (p.pos - from).with_y(0.0).length();
+        // Off as late as it dares, and no further than the middle of it.
+        b.tick(Input { mv: if gone < far - 0.15 { glam::Vec2::Y } else { glam::Vec2::ZERO }, jump: k == 4, ..Default::default() });
+        if k > 20 && b.sim.player.grounded && (b.sim.player.pos - from).with_y(0.0).length() > far - 0.7 {
+            b.wait(0.2);
+            return Ok(());
+        }
+    }
+    Err(format!("did not land on {to:.2}: {}", b.place()))
+}
+
+/// Throw a spark at a wick.
+pub fn set_light(b: &mut Bot, id: &str) -> Res {
+    let i = b.sim.world.wicks.iter().position(|w| w.id == id).ok_or(format!("there is no {id}"))?;
+    for _ in 0..3 {
+        let at = b.sim.wick_pos(i).1;
+        b.burn(at)?;
+        if b.sim.wicks[i].lit {
+            return Ok(());
+        }
+    }
+    Err(format!("{id} did not catch, from {}", b.place()))
+}
+
+/// Push something round to a mark, by whichever of its handles goes that way.
+pub fn turn_to(b: &mut Bot, id: &str, mark: f32, handles: &[Vec3]) -> Res {
+    let k = b.sim.world.part(id).ok_or(format!("there is no {id}"))?;
+    for _ in 0..30 {
+        let far = mark - b.sim.parts[k].to;
+        if far.abs() < 0.5 {
+            return Ok(());
+        }
+        let pose = b.sim.poses[k];
+        let arm = |h: &Vec3| {
+            let at = pose.point(*h);
+            (at - pose.p).cross((at - b.sim.player.eye()).normalize()).y
+        };
+        let h = *handles.iter().max_by(|x, y| (arm(x) * far).total_cmp(&(arm(y) * far))).unwrap();
+        b.use_at(pose.point(h), |f| matches!(f, Focus::Turn(i) if i == k))?;
+        b.wait(0.7);
+        if (mark - b.sim.parts[k].to).abs() > far.abs() {
+            return Err(format!("{id} went the wrong way: {}", b.place()));
+        }
+    }
+    Err(format!("{id} never got to {mark}: {}", b.sim.parts[k].to))
+}
+
+/// The pond, the wheel and the miller's lamp.
+pub fn water(b: &mut Bot) -> Res {
+    here(b, "water-garden")?;
+    // Four. The lilies are on the mud, and the far step is a long way up.
+    if (hour(b, "water") - 16.0).abs() > 0.1 {
+        return Err(format!("it is {} here", hour(b, "water")));
+    }
+    b.walk_to(v3(-0.4, 0.0, 8.6), 0.2)?;
+    let w = b.sim.world.clone();
+    let d = w.dials.iter().find(|d| d.id == "water").unwrap();
+    send(b, d.at(9.0, 1.7).with_y(0.25))?;
+    b.wait(4.5);
+    let h = hour(b, "water");
+    if !(8.2..10.2).contains(&h) {
+        return Err(format!("the light by the dial makes it {h}"));
+    }
+    b.need("water:runs")?;
+    b.path(&[v3(-1.5, 0.0, 7.6), v3(-1.5, 0.0, 6.0), v3(-3.85, 0.0, 4.4), v3(-3.6, -1.0, 2.1)])?;
+    for p in [v3(-1.6, -1.0, 1.0), v3(0.8, -1.0, -0.5), v3(-1.1, -1.0, -2.45), v3(0.9, -1.0, -4.5), v3(0.9, -0.5, -6.9)] {
+        leap(b, p)?;
+    }
+    b.path(&[v3(0.9, 0.0, -9.0), v3(0.9, 0.0, -20.95), v3(3.0, 0.0, -20.95), v3(6.6, 1.2, -20.95)])?;
+    let wheel = w.part("mill-wheel").unwrap();
+    let plates: Vec<usize> = (0..w.roses.len()).filter(|&i| w.roses[i].part == Some(wheel)).collect();
+    // One of the two faces the stage as it comes up.
+    b.choose(Art::Gravitas)?;
+    let mut mine = None;
+    for _ in 0..3000 {
+        b.wait(1.0 / 60.0);
+        if let Some(&i) = plates.iter().find(|&&i| { let n = b.sim.rose(i).dir(Vec3::Z); n.z < -0.98 && n.y < 0.0 }) {
+            mine = Some(i);
+            break;
+        }
+    }
+    let i = mine.ok_or("no plate ever came round")?;
+    b.plumb_to(i)?;
+    // Up it goes. Call the light home so that it stops with the plate on top.
+    b.choose(Art::Ignis)?;
+    let mut up = 0.0;
+    for _ in 0..1800 {
+        b.wait(1.0 / 60.0);
+        up = b.sim.player.up().y;
+        if up > 0.93 {
+            break;
+        }
+    }
+    if up <= 0.93 {
+        return Err(format!("the wheel did not take anybody up: {}", b.place()));
+    }
+    b.press_throw();
+    until(b, "water:runs", false, 6.0)?;
+    b.wait(2.5);
+    b.upright()?;
+    b.path(&[v3(7.7, 5.6, -14.4), v3(9.2, 5.55, -14.4)])?;
+    b.use_thing("mill-book")?;
+    // Swing the lamp round, light it, and ask the shutters.
+    let lamp = w.part("mill-lamp").unwrap();
+    b.walk_to(v3(11.3, 5.55, -12.7), 0.2)?;
+    turn_to(b, "mill-lamp", -3.0, &[v3(0.15, 0.10, 0.39), v3(-0.15, 0.10, 0.39)])?;
+    if b.sim.parts[lamp].to != -3.0 {
+        return Err(format!("the lamp is at {}", b.sim.parts[lamp].to));
+    }
+    set_light(b, "mill-lamp")?;
+    b.sing()?;
+    b.need("mill-shutter")?;
+    until(b, "water:five", true, 8.0)?;
+    // Down the stair and out by the door.
+    b.path(&[v3(11.9, 5.55, -13.4), v3(12.4, 5.55, -11.35), v3(13.6, 5.55, -11.35), v3(13.6, 0.03, -17.4), v3(12.0, 0.03, -17.4), v3(11.7, 0.03, -11.9)])?;
+    b.use_thing("mill-bar")?;
+    b.wait(1.4);
+    b.path(&[v3(11.9, 0.02, -9.4), v3(6.7, 0.07, -8.45), v3(0.9, 0.02, -8.9), v3(0.9, -0.5, -6.9)])?;
+    // Over the bottom of the pond, a leaf at a time.
+    for p in [v3(0.9, -2.6, -4.6), v3(-1.1, -2.6, -2.5), v3(0.8, -2.6, -0.55), v3(-1.5, -2.6, 0.9), v3(-3.7, -2.4, 0.4)] {
+        leap(b, p)?;
+    }
+    b.path(&[v3(-3.85, 0.0, 4.4), v3(-1.5, 0.02, 5.6), v3(-1.5, 0.0, 7.8), v3(0.0, 0.02, 10.0)])?;
+    b.need("water:five")
+}

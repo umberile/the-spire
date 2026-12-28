@@ -99,6 +99,9 @@ pub const SWIM: u32 = 0x1000;
 /// Added to a vertex's material: blown glass, with the tint of what is in it.
 /// One sees into it, though not what stands behind.
 pub const BLOWN: u32 = 0x2000;
+/// Added to `Glow`: the top of a pond, which hardly stirs and shows what stands
+/// round it.
+pub const STILL: u32 = 0x4000;
 
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;

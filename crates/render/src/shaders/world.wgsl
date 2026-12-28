@@ -247,6 +247,27 @@ fn clear_of(at: vec2f, size: vec2f, far: f32, j: f32) -> f32 {
     }
     return smoothstep(0.05, 0.95, least);
 }
+/// A pond with a wood round it: brown where one looks down into it, and from
+/// further off whatever stands on the other side.
+fn pond(p: vec3f, dir: vec3f, dist: f32, frag: vec2f) -> vec3f {
+    // From underneath it is a green light with no edges.
+    if (dir.y > 0.0) { return V.amb_up.rgb * vec3f(0.16, 0.24, 0.10); }
+    let tilt = chop(p.xz, 0.05, 1.6, dist) * 0.085 + chop(p.xz, 0.33, 3.0, dist) * 0.050 * smoothstep(45.0, 5.0, dist) + chop(p.xz, 1.1, 4.0, dist) * 0.030 * smoothstep(9.0, 1.0, dist);
+    let n = normalize(vec3f(-tilt.x, 1.0, -tilt.y));
+    let c = saturate(-dot(dir, n));
+    let f = 0.035 + 0.965 * pow(1.0 - c, 5.0);
+    var r = reflect(dir, n);
+    r.y = max(abs(r.y), 0.008);
+    r = normalize(r);
+    let trees = smoothstep(0.42, 0.20, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
+    var up = mix(sky_soft(r), V.amb_up.rgb * vec3f(0.20, 0.27, 0.09), trees * 0.85);
+    let seen = mirrored(p, r, 0.05, frag);
+    up = up * (1.0 - seen.a) + seen.rgb;
+    let bed = V.amb_up.rgb * mix(vec3f(0.045, 0.062, 0.026), vec3f(0.115, 0.120, 0.050), pow(c, 1.4));
+    let s = max(dot(r, V.sun_dir.xyz), 0.0);
+    return mix(bed, up, f) + V.sun_col.rgb * (pow(s, 900.0) * 0.9 + pow(s, 60.0) * 0.03) * (1.0 - trees * 0.7);
+}
+
 /// What a smooth surface shows of the room, taken from the last picture drawn.
 /// Already multiplied by how sure it is.
 fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
@@ -416,6 +437,10 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let blade = m == GRASS || m == LEAVES;
     if (!front && !blade) { n = -n; }
 
+    if (m == GLOW && (i.mat & 0x4000u) != 0u) {
+        let g = air(i.pos, dir, dist, sky_soft(dir));
+        return vec4f(pond(i.pos, dir, dist, i.clip.xy) * i.color.rgb * g.through + g.add, 0.0);
+    }
     if (m == GLOW && (i.mat & 0x800u) != 0u) {
         if (dir.y < 0.0) {
             let g = air(i.pos, dir, dist, sky_soft(dir));

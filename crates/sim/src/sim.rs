@@ -458,7 +458,8 @@ impl Sim {
             if along - size * 1.3 > end + 0.05 {
                 return;
             }
-            let score = miss / size + along * 0.15;
+            // Whatever is mounted on a thing that turns comes before turning it.
+            let score = if matches!(f, Focus::Turn(_)) { 0.35 } else { miss / size } + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
                 best = Some((score, f, at, via));
             }

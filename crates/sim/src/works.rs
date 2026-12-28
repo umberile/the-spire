@@ -9,7 +9,7 @@ use crate::level::*;
 use crate::player::Player;
 use crate::sim::{Event, Sim, ABED, DT, RISING};
 use crate::world::{Hit, World};
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 /// Triangles of part `k` carry this in `Tri::body`, plus `k`.
 pub const PART: u32 = 1 << 24;
@@ -362,8 +362,12 @@ impl Sim {
                 let d = step(me.pos);
                 // Somebody whose floor a plumb plate is leans as it leans.
                 let turn = (new.q * old.q.inverse()).normalize();
-                if p.plumb && me.on == PART | k as u32 && me.tip >= 1.0 && (turn * me.up()).dot(me.up()) < 0.999_999_9 && self.stands_on_plate(k, &old) {
-                    self.player.frame = (turn * self.player.frame).normalize();
+                if p.plumb && !me.loose && me.on == PART | k as u32 && me.tip >= 1.0 && turn.dot(Quat::IDENTITY).abs() < 0.999_999_99 {
+                    if let Some(n) = self.stands_on_plate(k, &old) {
+                        // It went a little way round while they were falling to it.
+                        let right = Quat::IDENTITY.slerp(Quat::from_rotation_arc(me.up(), n), 0.05);
+                        self.player.frame = (turn * right * self.player.frame).normalize();
+                    }
                 }
                 self.player.pos += d;
                 carried = true;
@@ -397,9 +401,9 @@ impl Sim {
         }
     }
 
-    /// Whether the traveller's up is the way a plumb plate on this part faces.
-    fn stands_on_plate(&self, k: usize, at: &Iso) -> bool {
-        self.world.roses.iter().any(|r| r.part == Some(k) && at.dir(r.pose.dir(Vec3::Z)).dot(self.player.up()) > 0.995)
+    /// The way a plumb plate on this part faces, if it is the traveller's up.
+    fn stands_on_plate(&self, k: usize, at: &Iso) -> Option<Vec3> {
+        self.world.roses.iter().filter(|r| r.part == Some(k)).map(|r| at.dir(r.pose.dir(Vec3::Z))).find(|n| n.dot(self.player.up()) > 0.98)
     }
 
     /// Whether it waits on a plate that has all it needs and is a moment from
@@ -462,10 +466,11 @@ impl Sim {
         self.beams.clear();
         let mut met = vec![false; w.eyes.len()];
         for l in &w.lenses {
-            if !self.light_at(l.area, l.focus, 0.38) {
+            let at = l.on.map_or(Iso::ID, |k| self.poses[k]);
+            if !self.light_at(l.area, at.point(l.focus), 0.38) {
                 continue;
             }
-            let (mut at, mut d) = (l.pos, l.dir);
+            let (mut at, mut d) = (at.point(l.pos), at.dir(l.dir));
             for _ in 0..12 {
                 let hit = self.cast(l.area, at, d, 120.0, true).filter(|h| h.area == l.area);
                 let end = hit.map_or(at + d * 120.0, |h| h.pos);
@@ -761,6 +766,7 @@ impl Sim {
             Some((_, at, n)) => {
                 let from = p.eye() + p.look_rot() * Vec3::new(0.16, -0.22, -0.3);
                 if self.tip_to(n) {
+                    self.player.loose = false;
                     self.line = Some((p.area, from, at, 0.0));
                 }
             }
@@ -778,7 +784,9 @@ impl Sim {
         if self.player.up().y > 0.9999 {
             self.events.push(Event::Fizzle);
         } else {
-            self.tip_to(Vec3::Y);
+            if self.tip_to(Vec3::Y) {
+                self.player.loose = true;
+            }
         }
     }
 

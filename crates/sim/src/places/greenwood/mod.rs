@@ -7,6 +7,7 @@ pub mod kit;
 pub mod oak;
 pub mod porter;
 pub mod trees;
+pub mod water;
 
 use crate::dials::Dial;
 use crate::geo::*;
@@ -119,6 +120,8 @@ pub fn build() -> World {
     let sown = kit::sown(&mut w);
     let porter = porter::build(&mut w, &kinds, &sown);
     let green = green::build(&mut w, &kinds, &sown);
+    let water = water::build(&mut w, &kinds, &sown);
     w.link((porter, "green"), (green, "porter"));
+    w.link((green, "water"), (water, "green"));
     w
 }

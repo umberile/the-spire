@@ -116,8 +116,9 @@ impl Sim {
             let way = (p - top).with_y(0.0);
             if far < d.reach && way.length() > 0.10 && best.is_none_or(|b| far < b.0) {
                 let l = p.distance(top);
-                // Not through a wall. The dial itself is not in its own light.
-                if self.cast(d.area, p, (top - p) / l, l - 0.30, false).is_none() {
+                // Not through a wall. The dial itself is not in its own light,
+                // however low down the light is.
+                if self.cast(d.area, p, (top - p) / l, l - 0.54, false).is_none() {
                     best = Some((far, way));
                 }
             }
