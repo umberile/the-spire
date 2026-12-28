@@ -602,8 +602,8 @@ fn well_house(w: &mut World, b: &mut AreaBuilder, area: usize, t: &Iso) {
     }));
     // For whoever has just come out, the right way up for them.
     let face = |z: f32, s: f32, q: Quat| Iso::new(v3(0.0, -SLAB - (y0 + y1) * 0.5, z + s * 0.0312), q);
-    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 2.30, h: 1.2, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
-    b.a.signs.push(Sign { text: "GREENWOOD\nby well\n\nMind the evening.", pose: face(-1.72, -1.0, t.q * Quat::from_rotation_y(PI)), w: 2.30, h: 1.2, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
+    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 2.12, h: 0.62, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
+    b.a.signs.push(Sign { text: "GREENWOOD\nby well\n\nMind the evening.", pose: face(-1.72, -1.0, t.q * Quat::from_rotation_y(PI)), w: 2.12, h: 0.62, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
     b.a.beacons.push(Beacon { flag: "", pos: v3(0.0, -SLAB - 1.9, 0.75), size: 0.0, color: v3(1.0, 0.76, 0.48) * 0.42, reach: 4.5 });
     let on = Iso::new(v3(0.0, -SLAB, PLUMB), Quat::from_rotation_x(FRAC_PI_2));
     plate_at(w, b, area, "plate in the road", on, 0.62);
