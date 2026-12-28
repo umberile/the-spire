@@ -20,6 +20,11 @@ fn wood() -> Arc<World> {
     WOOD.get_or_init(|| Arc::new(places::by_name("greenwood").unwrap())).clone()
 }
 
+fn tower() -> Arc<spire_sim::world::World> {
+    static W: OnceLock<Arc<spire_sim::world::World>> = OnceLock::new();
+    W.get_or_init(|| Arc::new(places::tower())).clone()
+}
+
 /// At a spot in a named place, knowing what somebody would know by then.
 fn at(area: &str, p: glam::Vec3, yaw: f32) -> Bot {
     let w = wood();
@@ -224,7 +229,7 @@ fn the_boat_can_be_had_back() {
 #[test]
 fn a_game_left_at_the_boat_goes_on_to_the_end() {
     let old = serde_json::from_str(include_str!("saves/exchange-boat.json")).unwrap();
-    let mut b = Bot::new(Sim::load(Arc::new(places::tower()), &old).unwrap());
+    let mut b = Bot::new(Sim::load(tower(), &old).unwrap());
     b.wait(0.5);
     greenwood::here(&b, "above-the-exchange").unwrap();
     let r = greenwood::play(&mut b);
@@ -245,7 +250,7 @@ fn a_game_left_at_the_boat_goes_on_to_the_end() {
 #[test]
 fn a_game_left_at_the_gate_can_be_gone_on_with() {
     let old = serde_json::from_str(include_str!("saves/greenwood-gate.json")).unwrap();
-    let mut b = Bot::new(Sim::load(Arc::new(places::tower()), &old).unwrap());
+    let mut b = Bot::new(Sim::load(tower(), &old).unwrap());
     b.wait(0.5);
     greenwood::here(&b, "under-the-well").unwrap();
     assert!(b.sim.player.up().y < -0.999 && b.flag("night"));
