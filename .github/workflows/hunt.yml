@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: "hunt-${{ matrix.of }}", path: target/release/spire.exe, retention-days: 1 }
   hunt:
-    name: Split ${{ matrix.how }} ${{ matrix.n }}
+    name: Without ${{ matrix.n }}
     needs: build
     runs-on: windows-latest
     timeout-minutes: 50
@@ -36,12 +36,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { of: branch, warp: "", n: 1, how: "-Trap -Tries 6" }
-          - { of: branch, warp: "", n: 2, how: "-Trap -Tries 6" }
-          - { of: branch, warp: "", n: 3, how: "-Tries 14" }
-          - { of: branch, warp: "", n: 4, how: "-Tries 14" }
-          - { of: branch, warp: "", n: 5, how: "-Tries 14" }
-          - { of: branch, warp: "", n: 6, how: "-Tries 14" }
+          - { of: branch, warp: "", n: 1, how: "-Trap -Only 'none;noprobes;nomirror;nobeams;nosun;nolamps'" }
+          - { of: branch, warp: "", n: 2, how: "-Trap -Only 'nolampshadow;nolay;nosides;nosky;nostained;none'" }
+          - { of: branch, warp: "", n: 3, how: "-Trap -Only 'none;noprobes;nomirror;nobeams;nosun;nolamps'" }
+          - { of: branch, warp: "", n: 4, how: "-Trap -Only 'nolampshadow;nolay;nosides;nosky;nostained;none'" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

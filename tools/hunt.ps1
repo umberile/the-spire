@@ -62,7 +62,7 @@ if ($Trap) {
     $each = if ($Only) { $Only -split ';' } else { @('') * $Tries }
     $Tries = $each.Count
     for ($n = 1; $n -le $Tries; $n++) {
-        if ($Only) { $env:SPIRE_ONLY = $each[$n - 1] }
+        if ($Only) { $env:SPIRE_WORLD = (Resolve-Path "tools\hunt_wgsl\$($each[$n - 1]).wgsl").Path }
         $data = Join-Path $tmp "trap$n"; New-Item -ItemType Directory -Force $data | Out-Null
         '{"display":"Windowed","quality":0}' | Set-Content -Encoding ascii (Join-Path $data 'settings.json')
         $env:SPIRE_DATA = $data; $log = Join-Path $data 'logs\spire.log'; $t = Get-Date
