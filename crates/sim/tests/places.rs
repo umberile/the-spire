@@ -116,7 +116,16 @@ fn everything_rests_hangs_or_is_fixed() {
         // Start from floors and walls, and work outwards through whatever
         // touches what is already held up.
         let mut held: Vec<bool> = of.iter().map(|l| a.pieces[l.0].support == Support::Shell).collect();
+        // Trees stand by themselves, and hold up what hangs in them.
         let bounds: Vec<(Vec3, Vec3)> = of.iter().map(|l| l.1.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |b, v| (b.0.min(*v), b.1.max(*v)))).collect();
+        let trees = bark(w, a, &(0..of.len()).filter(|&k| a.pieces[of[k].0].support == Support::Hangs).map(|k| bounds[k]).collect::<Vec<_>>());
+        for k in 0..of.len() {
+            held[k] |= !trees.tris.is_empty() && of[k].1.iter().flatten().any(|v| {
+                let mut met = false;
+                trees.overlap(*v - 0.03, *v + 0.03, |o| met |= o.closest(*v).distance(*v) < 0.03);
+                met
+            });
+        }
         let sweep = |of_these: &[usize], f: &(dyn Fn(usize) -> Option<usize> + Sync)| -> Vec<usize> {
             std::thread::scope(|s| {
                 (0..4)
@@ -159,6 +168,29 @@ fn everything_rests_hangs_or_is_fixed() {
         bad.extend(seen.into_iter().map(|(n, (c, p, e))| format!("{}/{}: {c} loose part(s) of \"{n}\", first at {p:.2}, {e:.2} big", w.name, a.name)));
     }
     report("things touch nothing that stands", bad);
+}
+
+/// The wood of whichever trees have something hanging inside their reach.
+fn bark(w: &World, a: &Area, hung: &[(Vec3, Vec3)]) -> Bvh {
+    let mut all = vec![];
+    for g in a.groves.iter().filter(|g| g.cast.is_some() && g.on.is_none()) {
+        let m = &w.meshes[g.mesh[0]];
+        let wide = m.verts.iter().map(|v| v.p().length()).fold(0.0, f32::max);
+        for (at, size, _) in &g.inst {
+            let r = wide * size;
+            if !hung.iter().any(|(lo, hi)| at.p.clamp(*lo, *hi).distance(at.p) < r) {
+                continue;
+            }
+            for t in m.idx.chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| m.verts[i as usize]);
+                if v[0].mat & 0xff == Mat::Bark as u32 {
+                    let [x, y, z] = v.map(|v| at.point(v.p() * *size));
+                    all.extend(Tri::new(x, y, z, 0, 0, false));
+                }
+            }
+        }
+    }
+    Bvh::build(all)
 }
 
 /// Made ground: built things that other things are set into.
@@ -227,10 +259,15 @@ fn no_way_to_see_the_void() {
                         None if (a.open_sky || w.name == "lab") && (dir.y > -0.02 || w.name == "lab") => continue,
                         // Down is a sea of cloud, drawn wherever there is nothing else.
                         None if a.env.sea.is_some() && a.open_sky => continue,
+                        // And where the street is overhead, down is the sky.
+                        None if a.open_sky && a.openings.iter().any(|o| o.up.y < 0.0) => continue,
                         None => format!("nothing at all, looking {dir:.2}"),
                         Some((_, t)) if t.n.dot(dir) < 1e-3 => continue,
                         // Cloth and leaves have two faces in the same place.
                         Some((d, _)) if a.bvh.ray(eye, dir, d + 0.002, false).is_some() => continue,
+                        // The mill's windows are dark from the yard, and from in
+                        // there one looks out of them, as one does by day.
+                        Some((d, t)) if a.pieces[t.piece as usize].name == "mill" && t.mat == Mat::Slate as u8 && a.bvh.ray(eye + dir * (d + 0.01), dir, 6000.0, true).is_none_or(|(_, o)| o.n.dot(dir) < 1e-3) => continue,
                         // A ray can slip through the very edge where two faces
                         // meet. A real gap is still there a hair to one side.
                         Some((d, _)) if [Vec3::X, Vec3::Y, Vec3::Z].into_iter().any(|o| {
@@ -309,16 +346,29 @@ fn prompts_are_on_things_you_can_see() {
                 }
                 let mut near = f32::MAX;
                 a.bvh.overlap(t.pos - Vec3::splat(0.6), t.pos + Vec3::splat(0.6), |k| near = near.min(k.closest(t.pos).distance(t.pos)));
+                // Fruit, and rope, and whatever else one can put a hand through.
+                for q in a.pieces.iter().filter(|q| !q.solid) {
+                    for k in a.mesh.idx[q.first as usize..(q.first + q.count) as usize].chunks_exact(3) {
+                        let [x, y, z] = [k[0], k[1], k[2]].map(|i| a.mesh.verts[i as usize].p());
+                        if x.distance(t.pos) < 1.0 {
+                            near = Tri::new(x, y, z, 0, 0, false).map_or(near, |k| near.min(k.closest(t.pos).distance(t.pos)));
+                        }
+                    }
+                }
                 for p in w.parts.iter().filter(|p| p.area == ai || a.portals.iter().any(|q| q.to_area == p.area && q.pose.p.distance(t.pos) < 3.0)) {
                     // Words for something that has moved are where it has moved to.
                     let out = !t.when.is_empty() && p.by == Drive::Flag(t.when);
-                    let (iso, m) = (p.pose_at(if out { 1.0 } else { 0.0 }), &w.meshes[p.mesh]);
+                    // And something one rides in has two places to be.
+                    let ends: &[f32] = if out { &[1.0] } else if matches!(p.motion, Motion::Climb { .. }) { &[0.0, 1.0] } else { &[0.0] };
+                    let m = &w.meshes[p.mesh];
                     let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
-                    let l = iso.inv().point(at);
-                    for k in m.idx.chunks_exact(3) {
-                        let v = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
-                        if let Some(tri) = Tri::new(v[0], v[1], v[2], 0, 0, false) {
-                            near = near.min(tri.closest(l).distance(l));
+                    for x in ends {
+                        let l = p.pose_at(*x).inv().point(at);
+                        for k in m.idx.chunks_exact(3) {
+                            let v = [k[0], k[1], k[2]].map(|i| m.verts[i as usize].p());
+                            if let Some(tri) = Tri::new(v[0], v[1], v[2], 0, 0, false) {
+                                near = near.min(tri.closest(l).distance(l));
+                            }
                         }
                     }
                 }
@@ -541,7 +591,10 @@ fn loose_things_lie_still() {
             s.tick(&Input::default());
         }
         for (d, b) in w.bodies.iter().zip(&s.bodies) {
-            let m = d.pose.p.distance(b.pos);
+            // A scale pan goes down under what was put on it, and takes it along.
+            let pan = w.parts.iter().enumerate().find(|(_, p)| p.area == d.area && matches!(p.by, Drive::Plate(id) if w.plates.iter().any(|q| q.id == id && d.pose.p.cmpge(q.lo).all() && d.pose.p.cmple(q.hi).all())));
+            let sunk = pan.map_or(Vec3::ZERO, |(k, p)| s.part_pose(k).p - p.pose.p);
+            let m = (d.pose.p + sunk).distance(b.pos);
             if m > 0.15 || b.vel.length() > 0.02 {
                 bad.push(format!("{}: {} moved {m:.2} m by itself, from {:.2} to {:.2}", w.name, d.id, d.pose.p, b.pos));
             }
@@ -751,6 +804,14 @@ fn all_writing_is_in_plain_view() {
 /// looked and found it right: a bracket let into its wall, glass in its bars.
 /// A board hung across an arch is not on the list.
 const LET_IN: &[(&str, &str)] = &[
+    // In the Lampman's house: joists let into posts, and a skirting run into
+    // the side of the chimney.
+    ("timbers", "deck"),
+    ("timbers", "hearth"),
+    // And over his head: what hangs from the trusses goes up into them.
+    ("trusses", "the boards overhead"),
+    ("trusses", "high shelf"),
+    ("guides", "net to lean on"),
     // Beams under boards, a stair up through them, and a hoist down through them.
     ("upper floor", "beams"),
     ("upper floor", "stair"),
@@ -837,16 +898,25 @@ fn what_moves_with_something_touches_it() {
         for p in w.parts.iter().filter(|p| p.on.is_some() || p.motion == Motion::Here) {
             n += 1;
             let a = &w.areas[p.area];
-            let seen: Vec<Tri> = match p.on {
+            let mine = mesh_of(w, p.mesh, p.pose);
+            // Nothing to be seen of it, or it is on the wing.
+            if mine.is_empty() || p.flies {
+                continue;
+            }
+            // Some are made where they stand, with their middle a long way off.
+            let (lo, hi) = mine.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), t| (l.min(t.a).min(t.b).min(t.c), h.max(t.a).max(t.b).max(t.c)));
+            let near = |t: &Tri| (t.a.min(t.b).min(t.c) - hi).max(lo - t.a.max(t.b).max(t.c)).max_element() < 0.2;
+            let seen: Vec<Tri> = match p.on.filter(|&j| !w.meshes[w.parts[j].mesh].idx.is_empty()) {
                 Some(j) => mesh_of(w, w.parts[j].mesh, w.parts[j].pose),
+                // The room, and whatever else goes about in it, where that
+                // starts and where it ends up.
                 None => a.pieces.iter().flat_map(|q| a.mesh.idx[q.first as usize..(q.first + q.count) as usize].chunks_exact(3)).filter_map(|t| {
                     let [x, y, z] = [t[0], t[1], t[2]].map(|i| a.mesh.verts[i as usize].p());
                     Tri::new(x, y, z, 0, 0, false)
-                }).filter(|t| (t.a.min(t.b).min(t.c) - p.pose.p).max(p.pose.p - t.a.max(t.b).max(t.c)).max_element() < 2.0).collect(),
+                }).chain(w.parts.iter().filter(|q| q.area == p.area && q.id != p.id && q.motion != Motion::Here && q.on.is_none() && !q.flies).flat_map(|q| [0.0, 1.0].into_iter().flat_map(|x| mesh_of(w, q.mesh, q.pose_at(x))))).filter(near).collect(),
             };
             let under = Bvh::build(seen);
             // Between two flat faces no corner may be near, so look at both ways round.
-            let mine = mesh_of(w, p.mesh, p.pose);
             let gap = |of: &[Tri], to: &Bvh| of.iter().flat_map(|t| [t.a, t.b, t.c]).fold(f32::MAX, |g, v| {
                 let mut g = g;
                 to.overlap(v - 0.1, v + 0.1, |t| g = g.min(t.closest(v).distance(v)));
@@ -1033,6 +1103,8 @@ fn tumble(w: &Arc<World>, area: usize, at: Vec3, seed: u64) -> Result<u32, Strin
     let (lo, hi) = shell.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.lo), h.max(p.hi)));
     // Out of doors there is no lid.
     let hi = if w.areas[area].open_sky { hi + Vec3::Y * 60.0 } else { hi };
+    // Nor is there a floor, where the road is overhead.
+    let (lo, hi) = if w.areas[area].openings.iter().any(|o| o.up.y < 0.0) && w.areas[area].open_sky { ((lo - 60.0).with_y(w.areas[area].floor), hi + v3(60.0, 0.0, 60.0)) } else { (lo, hi) };
     let roses: Vec<usize> = (0..w.roses.len()).filter(|&i| w.roses[i].area == area).collect();
     let (mut air, mut falls) = (0.0f32, 0);
     let mut last = at;

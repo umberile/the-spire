@@ -688,7 +688,7 @@ pub fn sword(w: &mut World, b: &mut AreaBuilder, area: usize, foot: Vec3, rail: 
         g.bar(v3(0.02, LONG - 0.10, 0.028), v3(0.028, LONG - 0.24, 0.036), 0.007, 0.017, 8);
     });
     w.meshes.push(g.mesh);
-    w.parts.push(Part { on: None, id: "sword", area, pose: Iso::new(pin, Quat::IDENTITY), mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: side, angle: -turn }, by: Drive::Flag("sword"), speed: 0.55, noise: Noise::None, plumb: false });
+    w.parts.push(Part { on: None, id: "sword", area, pose: Iso::new(pin, Quat::IDENTITY), mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: side, angle: -turn }, by: Drive::Flag("sword"), speed: 0.55, noise: Noise::None, plumb: false, flies: false });
     let mid = foot + lean * 0.62;
     w.tuned.push(Tuned { id: "sword", area, pos: foot + Vec3::Y * 0.7, note: 523.25, flag: "sword", toggles: false, when: "", deaf: "", within: 2.6, faint: "", astride: None });
     b.interact(Interact::new("sword-leaning", "Look at the sword", Verb::Listen(&[

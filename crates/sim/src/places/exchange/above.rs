@@ -10,7 +10,7 @@ use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
 use crate::places::greenwood::kit::Hedges;
-use crate::places::greenwood::ride::{ferry, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, OUT, TRIP};
+use crate::places::greenwood::ride::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, OUT, TRIP};
 use crate::places::greenwood;
 use crate::world::World;
 use crate::places::props::{self, BRASS};
@@ -227,6 +227,7 @@ pub fn build() -> AreaBuilder {
     });
     gloom.shadowless = true;
     // The way over. It is a good way off, and has nothing on either side.
+    b.solid("bed of the gate", Support::Shell, |g| g.place(gate().p, gate().q, gate_bed));
     b.solid("water gate", Support::Rests, |g| g.place(gate().p, gate().q, water_gate));
     b.portal("sea gate", gate(), GATE);
     b.a.signs.push(Sign { text: "GREENWOOD", pose: Iso::new(gate().point(v3(0.0, 4.48, 0.372)), gate().q), w: 2.6, h: 0.16, size: 0.15, ink: [0.16, 0.14, 0.10], ..Default::default() });

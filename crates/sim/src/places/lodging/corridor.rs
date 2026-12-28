@@ -178,7 +178,7 @@ fn passing(w: &mut World, id: &'static str, pose: Iso, solid: bool, when: &'stat
     let mut g = Geo::default();
     f(&mut g);
     w.meshes.push(g.mesh);
-    w.parts.push(Part { on: None, id, area: 0, pose, mesh: w.meshes.len() - 1, hull: None, solid, motion: Motion::Here, by: Drive::While(when, until), speed: 1.0, noise: Noise::None, plumb: false });
+    w.parts.push(Part { on: None, id, area: 0, pose, mesh: w.meshes.len() - 1, hull: None, solid, motion: Motion::Here, by: Drive::While(when, until), speed: 1.0, noise: Noise::None, plumb: false, flies: false });
 }
 
 pub fn palm(g: &mut Geo) {
@@ -358,7 +358,7 @@ pub fn build() -> World {
     let wall = walls()[1].0;
     let hinge = Iso::new(wall.point(v3(GAP - 0.5, 0.0, 0.052)), wall.q);
     w.meshes.push(jib());
-    w.parts.push(Part { on: None, id: "papered-door", area: 0, pose: hinge, mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -1.95 }, by: Drive::Flag("papered-door"), speed: 0.55, noise: Noise::Wood, plumb: false });
+    w.parts.push(Part { on: None, id: "papered-door", area: 0, pose: hinge, mesh: w.meshes.len() - 1, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -1.95 }, by: Drive::Flag("papered-door"), speed: 0.55, noise: Noise::Wood, plumb: false, flies: false });
     b.portal("service", Iso::new(wall.point(v3(GAP, 0.0, -0.075)), wall.q), Hole { x: 0.0, ..JIB });
     b.door("papered-door");
     let above = wall.point(v3(GAP, 2.285, 0.006));

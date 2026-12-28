@@ -403,7 +403,7 @@ fn room(w: &mut World, area: usize, day: bool) -> AreaBuilder {
             g.bar(v3(s * 0.045, 0.036, 0.002), v3(s * 0.006, 0.138, 0.004), 0.0016, 0.0016, 5);
         }
         w.meshes.push(g.mesh);
-        w.parts.push(Part { on: Some(leaf), id: "card-712", area, pose: at, mesh: w.meshes.len() - 1, hull: None, solid: false, motion: Motion::Here, by: Drive::While("", ""), speed: 1.0, noise: Noise::None, plumb: false });
+        w.parts.push(Part { on: Some(leaf), id: "card-712", area, pose: at, mesh: w.meshes.len() - 1, hull: None, solid: false, motion: Motion::Here, by: Drive::While("", ""), speed: 1.0, noise: Noise::None, plumb: false, flies: false });
         let card = w.parts.len() - 1;
         for (text, when, until) in [("BEING MADE UP", "", "room-ready"), ("READY", "room-ready", "")] {
             b.a.signs.push(Sign { text, pose: Iso::new(v3(0.0, -0.004, 0.0026), Quat::IDENTITY), w: 0.155, h: 0.06, size: if when.is_empty() { 0.017 } else { 0.034 }, ink: [0.45, 0.08, 0.07], when, until, on: Some(card), ..Default::default() });

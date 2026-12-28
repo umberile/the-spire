@@ -264,7 +264,7 @@ fn flywheel(r: f32) -> Mesh {
 fn spin(w: &mut World, id: &'static str, area: usize, pose: Iso, mesh: Mesh, axis: Vec3, rate: f32, by: &'static str) {
     w.meshes.push(mesh);
     let mesh = w.meshes.len() - 1;
-    w.parts.push(Part { on: None, id, area, pose, mesh, hull: None, solid: false, motion: Motion::Spin { axis, rate }, by: Drive::Flag(by), speed: 0.22, noise: Noise::None, plumb: false });
+    w.parts.push(Part { on: None, id, area, pose, mesh, hull: None, solid: false, motion: Motion::Spin { axis, rate }, by: Drive::Flag(by), speed: 0.22, noise: Noise::None, plumb: false, flies: false });
 }
 
 fn engine(w: &mut World, b: &mut AreaBuilder) {
@@ -390,7 +390,7 @@ fn engine(w: &mut World, b: &mut AreaBuilder) {
         g.at(v3(0.0, 0.070, 0.0), |g| g.lathe(&[v2(0.345, -0.01), v2(0.34, 0.006), v2(0.305, 0.006), v2(0.30, -0.01)], 40));
         w.meshes.push(g.mesh);
         let mesh = w.meshes.len() - 1;
-        w.parts.push(Part { on: None, id: ["plate-1", "plate-2", "plate-3"][i], area: 0, pose: at, mesh, hull: None, solid: true, motion: Motion::Slide(v3(0.0, -0.060, 0.0)), by: Drive::Plate(id), speed: 1.2, noise: Noise::Stone, plumb: false });
+        w.parts.push(Part { on: None, id: ["plate-1", "plate-2", "plate-3"][i], area: 0, pose: at, mesh, hull: None, solid: true, motion: Motion::Slide(v3(0.0, -0.060, 0.0)), by: Drive::Plate(id), speed: 1.2, noise: Noise::Stone, plumb: false, flies: false });
         b.solid(["plate one's frame", "plate two's frame", "plate three's frame"][i], Support::Fixed, |g| g.place(at.p, at.q, |g| {
             g.mat(Mat::Iron, BLACK);
             let (o, n) = (e + 0.075, e + 0.012);
@@ -425,7 +425,7 @@ fn engine(w: &mut World, b: &mut AreaBuilder) {
         g.place(v3(0.0, 0.15, 0.074), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(0.085, -0.01), v2(0.08, 0.008), v2(0.0, 0.010)], 24));
         w.meshes.push(g.mesh);
         let mesh = w.meshes.len() - 1;
-        w.parts.push(Part { on: None, id: ["gauge-1", "gauge-2", "gauge-3"][i], area: 0, pose: Iso::new(post.p + Vec3::Y * 0.17, post.q), mesh, hull: None, solid: false, motion: Motion::Slide(v3(0.0, 2.34, 0.0)), by: Drive::Plate(id), speed: 0.7, noise: Noise::Iron, plumb: false });
+        w.parts.push(Part { on: None, id: ["gauge-1", "gauge-2", "gauge-3"][i], area: 0, pose: Iso::new(post.p + Vec3::Y * 0.17, post.q), mesh, hull: None, solid: false, motion: Motion::Slide(v3(0.0, 2.34, 0.0)), by: Drive::Plate(id), speed: 0.7, noise: Noise::Iron, plumb: false, flies: false });
     }
     w.rules.push(Rule { flag: "one-steady", when: vec![When::Flag("steady-1")], text: "The plate goes down under it and stays down. By the wall a weight climbs to the top of its rods.", keeps: true });
     w.rules.push(Rule {
@@ -654,12 +654,12 @@ fn cars(w: &mut World) {
         let me = w.parts.len();
         let ids = [["car-0", "car-1", "car-2", "car-3"][i], ["car-gate-0", "car-gate-1", "car-gate-2", "car-gate-3"][i], ["dial-0", "dial-1", "dial-2", "dial-3"][i]];
         let noise = Noise::Engine;
-        w.parts.push(Part { on: None, id: ids[0], area, pose, mesh: first, hull: Some(first + 1), solid: true, motion: Motion::Climb { by: Vec3::Y * TOP, soft: 0.12 }, by: Drive::Flag("ascend"), speed: 1.0 / RIDE, noise, plumb: false });
+        w.parts.push(Part { on: None, id: ids[0], area, pose, mesh: first, hull: Some(first + 1), solid: true, motion: Motion::Climb { by: Vec3::Y * TOP, soft: 0.12 }, by: Drive::Flag("ascend"), speed: 1.0 / RIDE, noise, plumb: false, flies: false });
         let shut = GAP * 2.0 + 0.12;
         let at = Iso::new(C, Quat::from_rotation_y(shut));
-        w.parts.push(Part { on: Some(me), id: ids[1], area, pose: at, mesh: first + 2, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -shut }, by: Drive::Flag("car-moves"), speed: 0.9, noise: Noise::Iron, plumb: false });
+        w.parts.push(Part { on: Some(me), id: ids[1], area, pose: at, mesh: first + 2, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -shut }, by: Drive::Flag("car-moves"), speed: 0.9, noise: Noise::Iron, plumb: false, flies: false });
         let face = Iso::new(C + v3(0.0, 1.98, -CAGE + 0.10) + v3(0.0, -0.002, 0.018), Quat::from_rotation_x(0.10) * Quat::from_rotation_z(2.35));
-        w.parts.push(Part { on: Some(me), id: ids[2], area, pose: face, mesh: first + 3, hull: None, solid: false, motion: Motion::Turn { axis: Vec3::Z, angle: -4.7 }, by: Drive::Flag("ascend"), speed: 1.0 / RIDE, noise: Noise::None, plumb: false });
+        w.parts.push(Part { on: Some(me), id: ids[2], area, pose: face, mesh: first + 3, hull: None, solid: false, motion: Motion::Turn { axis: Vec3::Z, angle: -4.7 }, by: Drive::Flag("ascend"), speed: 1.0 / RIDE, noise: Noise::None, plumb: false, flies: false });
         w.wicks.push(WickDef { id: format!("car-lantern-{i}"), area, pos: v3(0.0, 3.01, 0.0), body: None, part: Some(me), fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
     }
     w.rules.push(Rule { flag: "car-moves", when: vec![When::Moves("car-0")], text: "", keeps: false });
@@ -770,7 +770,7 @@ pub fn pen_gate(w: &mut World, id: &'static str, area: usize, y: f32, by: &'stat
     }
     w.meshes.push(g.mesh);
     let mesh = w.meshes.len() - 1;
-    w.parts.push(Part { on: None, id, area, pose: Iso::new(C + v3(0.0, y, SH + 0.045), Quat::IDENTITY), mesh, hull: None, solid: true, motion: Motion::Slide(v3(1.46, 0.0, 0.0)), by: Drive::Flag(by), speed: 1.1, noise: Noise::Iron, plumb: false });
+    w.parts.push(Part { on: None, id, area, pose: Iso::new(C + v3(0.0, y, SH + 0.045), Quat::IDENTITY), mesh, hull: None, solid: true, motion: Motion::Slide(v3(1.46, 0.0, 0.0)), by: Drive::Flag(by), speed: 1.1, noise: Noise::Iron, plumb: false, flies: false });
 }
 
 fn furniture(w: &mut World, b: &mut AreaBuilder) {

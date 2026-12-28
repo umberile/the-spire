@@ -40,7 +40,7 @@ fn sun() -> Vec3 {
 
 pub fn part(w: &mut World, id: &'static str, area: usize, pose: Iso, mesh: Mesh, motion: Motion, by: Drive, speed: f32, noise: Noise) -> usize {
     w.meshes.push(mesh);
-    w.parts.push(Part { on: None, id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise, plumb: false });
+    w.parts.push(Part { on: None, id, area, pose, mesh: w.meshes.len() - 1, hull: None, solid: true, motion, by, speed, noise, plumb: false, flies: false });
     w.parts.len() - 1
 }
 

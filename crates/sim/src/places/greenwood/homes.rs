@@ -94,7 +94,7 @@ fn room(b: &mut AreaBuilder, lo: Vec3, hi: Vec3, back: &[Hole], beams: &[f32], p
         for s in [-1.0f32, 1.0] {
             g.bevel(v3(s * (half + 0.05) - 0.05, 0.0, lo.z - 0.02), v3(s * (half + 0.05) + 0.05, FRONT.spring + 0.02, lo.z + 0.03), 0.008);
         }
-        g.bevel(v3(-half - 0.12, FRONT.spring, lo.z - 0.02), v3(half + 0.12, FRONT.spring + 0.12, lo.z + 0.035), 0.008);
+        g.bevel(v3(-half - 0.12, FRONT.spring - 0.004, lo.z - 0.02), v3(half + 0.12, FRONT.spring + 0.12, lo.z + 0.035), 0.008);
     });
 }
 
@@ -115,7 +115,7 @@ fn street_window(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static s
     }));
     let mut g = Geo::default();
     g.mat(Mat::Glow, [0.72, 0.61, 0.43]);
-    g.quad(v3(-wide * 0.5, sill, -0.0765), v3(wide * 0.5, sill, -0.0765), v3(wide * 0.5, top, -0.0765), v3(-wide * 0.5, top, -0.0765));
+    g.quad(v3(-wide * 0.5, sill, -0.0740), v3(wide * 0.5, sill, -0.0740), v3(wide * 0.5, top, -0.0740), v3(-wide * 0.5, top, -0.0740));
     let me = part(w, if id == "lampman window" { "lampman-day" } else { "end-day" }, area, at, g.mesh, Motion::Here, Drive::While("", "green:dusk"), 1.0, Noise::None);
     w.parts[me].solid = false;
     b.a.beacons.push(Beacon { flag: "house:day", pos: v3(x, (sill + top) * 0.5, 0.75), size: 0.0, color: v3(1.0, 0.82, 0.58) * 0.95, reach: 7.5 });
@@ -247,7 +247,8 @@ pub fn lampman(w: &mut World) -> usize {
             g.boxy(v3(a, DECK - 0.05, EDGE), v3(c, DECK, HI.z));
         }
         g.mat(Mat::Wood, shade(BEAM, 1.15));
-        for z in [EDGE + 0.09, 4.75, 6.25] {
+        // The last of them short of the chimney.
+        for z in [EDGE + 0.09, 4.50, 5.76] {
             g.bevel(v3(LO.x, DECK - 0.26, z - 0.09), v3(HI.x, DECK - 0.045, z + 0.09), 0.015);
         }
         // Boarded in, to the height of a man's belt, but for the gap.
@@ -316,10 +317,10 @@ pub fn lampman(w: &mut World) -> usize {
         g.place(v3(0.30, 0.0, 4.55), Quat::from_rotation_y(-FRAC_PI_2 + 0.25), chair);
         // Lamp glasses along the window, largest first.
         g.mat(Mat::Wood, shade(BEAM, 1.3));
-        g.bevel(v3(1.70, 0.82, IN), v3(4.20, 0.87, IN + 0.34), 0.008);
+        g.bevel(v3(1.70, 0.82, IN), v3(4.20, 0.87, IN + 0.41), 0.008);
         for k in 0..7 {
             let s = 1.0 - 0.09 * k as f32;
-            g.at(v3(1.92 + 0.34 * k as f32, 0.87, IN + 0.18), |g| {
+            g.at(v3(1.92 + 0.34 * k as f32, 0.87, IN + 0.315), |g| {
                 g.mat(Mat::Bronze, shade(BRASS, 0.7));
                 g.lathe(&[v2(0.0, 0.0), v2(0.055 * s, 0.0), v2(0.055 * s, 0.03 * s), v2(0.035 * s, 0.05 * s), v2(0.0, 0.05 * s)], 14);
                 g.mat(Mat::Marble, [0.74, 0.78, 0.78]);
@@ -328,7 +329,7 @@ pub fn lampman(w: &mut World) -> usize {
         }
     });
     b.ghost("rag rug", Support::Rests, |g| g.at(v3(1.75, 0.004, 4.25), |g| rug(g, 0.62, 1.35, 71)));
-    b.solid("lamp shelves", Support::Rests, |g| g.place(v3(3.65, 0.0, HI.z - 0.005), Quat::from_rotation_y(PI), |g| {
+    b.solid("lamp shelves", Support::Rests, |g| g.place(v3(3.65, 0.0, HI.z - 0.028), Quat::from_rotation_y(PI), |g| {
         shelves(g, 1.5, 2.05, 5, 0.0, 72);
         // Everybody's lamps, each with its label, in for the winter.
         let mut r = Rng::new(73);
@@ -675,6 +676,8 @@ pub fn end_house(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     for (z, k) in [(2.20f32, 0.88f32), (2.75, 0.60)] {
         g.with(Affine3A::from_scale_rotation_translation(Vec3::splat(k), Quat::from_rotation_y(-FRAC_PI_2), v3(HI2.x - 0.20, 0.004, z)), |g| fittings::boots(g, &shoe, [0.20, 0.13, 0.08]));
     }
+    // They hang still, so what is laid on them from three sides may be laid on flat.
+    g.mesh.verts.iter_mut().for_each(|v| v.mat &= !FROM_SIDES);
     let me = part(w, "coats", area, Iso::ID, g.mesh, Motion::Here, Drive::While("", "green:night"), 1.0, Noise::None);
     w.parts[me].solid = false;
     b.interact(Interact::new("coats", "Look at the coats", Verb::Listen(&["Two coats and two pairs of boots, one of each a good deal smaller. The small ones have never been out in anything."]), pegs + v3(-0.15, 1.25, 0.0), 0.45, 2.3).until("green:night"));

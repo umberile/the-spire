@@ -161,21 +161,33 @@ fn bean(bare: bool) -> Mesh {
 }
 
 /// A tree with something on it, and a trunk one can walk into.
-fn fruiting(b: &mut AreaBuilder, later: &mut Vec<(Vec3, f32, f32)>, at: Vec3, k: usize, bitten: bool) {
+#[allow(clippy::too_many_arguments)]
+fn fruiting(w: &World, kinds: &Kinds, b: &mut AreaBuilder, later: &mut Vec<(Vec3, f32, f32)>, at: Vec3, k: usize, bitten: bool) -> Vec<Vec3> {
     let mut r = Rng::new(6000 + k as u64);
     let size = r.range(0.62, 0.72);
-    later.push((at, r.f() * TAU, size));
+    let turn = r.f() * TAU;
+    later.push((at, turn, size));
     b.rough(&format!("trunk {k}"), Support::Rests, |g| {
         g.mat(Mat::Bark, [0.33, 0.27, 0.21]);
         g.at(at, |g| g.cylinder(Vec3::Y * -0.1, 0.17, 2.6, 8));
     });
-    b.ghost(&format!("fruit {k}"), Support::Fixed, |g| {
-        for _ in 0..if bitten { 30 } else { 26 } {
-            let a = r.f() * TAU;
-            let d = r.range(0.9, 1.9);
-            peach(g, at + v3(a.cos() * d, r.range(1.75, 2.7) + (1.9 - d) * 0.3, a.sin() * d), r.range(0.85, 1.12), bitten);
+    // Each of them under a twig, wherever there is one to reach.
+    let twigs: Vec<Vec3> = kinds.twigs(w, 3, at - Vec3::Y * 0.05, turn, size).into_iter().filter(|p| {
+        let d = v2(p.x - at.x, p.z - at.z).length();
+        (1.78..3.1).contains(&p.y) && (0.7..2.2).contains(&d)
+    }).collect();
+    let mut hung: Vec<Vec3> = vec![];
+    b.ghost(&format!("fruit {k}"), Support::Hangs, |g| {
+        let want = if bitten { 30 } else { 26 };
+        for _ in 0..want * 12 {
+            let p = twigs[r.int(twigs.len())] - Vec3::Y * 0.050;
+            if hung.len() < want && hung.iter().all(|q| q.distance(p) > 0.20) {
+                peach(g, p, r.range(0.85, 1.12), bitten);
+                hung.push(p);
+            }
         }
     });
+    hung
 }
 
 fn lookout(w: &mut World, b: &mut AreaBuilder, area: usize) {
@@ -256,7 +268,7 @@ fn lookout(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
     });
     // Four slopes to a roof, and the top of it left off on purpose.
-    b.solid("lookout roof", Support::Rests, |g| {
+    b.solid("lookout roof", Support::Fixed, |g| {
         let y0 = DECK + h - 0.02;
         for i in 0..4 {
             g.place(v3(mid.x, 0.0, mid.y), Quat::from_rotation_y(FRAC_PI_2 * i as f32), |g| {
@@ -302,7 +314,7 @@ fn lookout(w: &mut World, b: &mut AreaBuilder, area: usize) {
         });
         // A box for a seat, and a cushion that came from somewhere better.
         g.mat(Mat::Wood, [0.55, 0.44, 0.28]);
-        g.place(v3(LO.x + 0.55, DECK, HI.y - 0.42), Quat::from_rotation_y(0.2), |g| {
+        g.place(v3(LO.x + 0.55, DECK, HI.y - 0.45), Quat::from_rotation_y(0.2), |g| {
             g.bevel(v3(-0.24, 0.0, -0.19), v3(0.24, 0.34, 0.19), 0.008);
             g.mat(Mat::Cloth, [0.52, 0.12, 0.10]);
             g.bevel(v3(-0.22, 0.34, -0.18), v3(0.22, 0.42, 0.18), 0.035);
@@ -423,6 +435,7 @@ fn bees(w: &mut World, b: &mut AreaBuilder, yews: &mut Hedges, area: usize) {
             let me = part(w, id, area, Iso::new(p, Quat::IDENTITY), swarm(6350 + 7 * k as u64 + j as u64, n, size), Motion::Spin { axis: axis.normalize(), rate }, Drive::Flag("orchard:bees"), 6.0, Noise::None);
             w.parts[me].solid = false;
             w.parts[me].on = Some(on);
+            w.parts[me].flies = true;
         }
     }
     let mut g = Geo::default();
@@ -506,11 +519,11 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     let mut later = vec![];
     let rows = [(-11.2f32, -10.6f32), (-6.6, -11.4), (4.9, -11.3), (9.4, -11.2), (13.3, -9.4), (6.6, -6.9), (11.2, -5.4), (-9.6, 6.0), (-5.0, 7.4), (-0.6, 6.6), (3.6, 7.8), (-2.6, 11.2), (2.0, 11.6), (6.6, 11.4), (13.0, 0.4), (13.2, 11.2)];
     for (k, (x, z)) in rows.iter().enumerate() {
-        fruiting(&mut b, &mut later, v3(*x, 0.0, *z), k, false);
+        fruiting(w, kinds, &mut b, &mut later, v3(*x, 0.0, *z), k, false);
     }
     // One of them behind bars, and somebody has been.
     let old = v3(-11.4, 0.0, 10.4);
-    fruiting(&mut b, &mut later, old, 30, true);
+    let bitten = fruiting(w, kinds, &mut b, &mut later, old, 30, true);
     b.solid("peach fence", Support::Rests, |g| {
         g.mat(Mat::Iron, [0.34, 0.27, 0.16]);
         let n = 28;
@@ -527,7 +540,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         }
         // A tuft of something, caught on a spike.
         g.mat(Mat::Grass, [0.86, 0.58, 0.14]);
-        let a = -0.785f32;
+        let a = -TAU * 3.0 / 28.0;
         let p = old + v3(a.cos() * r0, 1.42, a.sin() * r0);
         let mut r = Rng::new(6410);
         for _ in 0..16 {
@@ -541,8 +554,15 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         }
     });
     let q = Quat::from_rotation_y(FRAC_PI_2 + 0.785);
+    b.ghost("peach board's irons", Support::Fixed, |g| {
+        g.mat(Mat::Iron, [0.34, 0.27, 0.16]);
+        for x in [-0.32f32, 0.32] {
+            let on = |y: f32, z: f32| old + q * v3(x, y, z);
+            g.bar(on(0.92, 1.578), on(1.20, (1.55f32 * 1.55 - x * x).sqrt()), 0.007, 0.007, 5);
+        }
+    });
     board(&mut b, "peach board", Iso::new(old + q * v3(0.0, 0.80, 1.585), q), (0.86, 0.38), 0.060, "DO NOT PICK\nBears once in three thousand\nyears. Expected this afternoon.", [0.78, 0.73, 0.58], [0.42, 0.10, 0.07]);
-    b.interact(Interact::new("peaches", "Look at the tree", Verb::Listen(&["It has borne. There is one bite out of every peach on it, and a tuft of short gold hair on the railings."]), old + v3(0.55, 1.95, -0.55), 0.8, 3.0));
+    b.interact(Interact::new("peaches", "Look at the tree", Verb::Listen(&["It has borne. There is one bite out of every peach on it, and a tuft of short gold hair on the railings."]), bitten.iter().copied().min_by(|p, q| { let d = |p: &Vec3| p.distance(old + v3(0.9, 1.9, -0.9)); d(p).total_cmp(&d(q)) }).unwrap(), 0.8, 3.0));
 
     // Half-way down, so many at each height.
     let mut r = Rng::new(6420);
@@ -561,6 +581,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         g.turn(0.25, bird);
         let me = part(w, ["bird-0", "bird-1"][k], area, Iso::new(p, Quat::from_rotation_y(t) * Quat::from_rotation_x(-0.35)), g.mesh, Motion::Here, Drive::While("", "orchard-blade"), 1.0, Noise::None);
         w.parts[me].solid = false;
+        w.parts[me].flies = true;
     }
     b.interact(Interact::new("bird", "Look at the blackbird", Verb::Listen(&["It was on its way somewhere. You could count the feathers. One black eye is on you, and it is the only thing about it that looks impatient."]), v3(-7.3, 1.15, 2.3), 0.22, 2.4).until("orchard-blade"));
 

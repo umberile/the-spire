@@ -83,7 +83,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     }
     let mut g = Geo::default();
     super::green::wedge(&mut g);
-    let me = part(w, "wedged", area, Iso::yaw(v3(1.52, 0.022, -Z + 1.42), 1.4), g.mesh, Motion::Here, Drive::Flag("porter-wedge"), 1.0, Noise::None);
+    let me = part(w, "wedged", area, Iso::yaw(v3(1.52, 0.002, -Z + 1.42), 1.4), g.mesh, Motion::Here, Drive::Flag("porter-wedge"), 1.0, Noise::None);
     w.parts[me].solid = false;
     b.portal("green", Iso::new(v3(0.0, 0.022, -Z), Quat::IDENTITY), GATE);
     b.door("town-gate-l");
@@ -129,6 +129,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         for (i, (x, z)) in [(-3.1f32, 3.1f32), (3.1, 3.1), (-3.1, -3.1), (3.1, -3.1)].into_iter().enumerate() {
             yews.boxed(g, v3(x - 0.55, 0.0, z - 0.55), v3(x + 0.55, 1.05, z + 0.55), 80 + i as u64);
             yews.boxed(g, v3(x - 0.34, 1.0, z - 0.34), v3(x + 0.34, 1.62, z + 0.34), 90 + i as u64);
+            stems(g, &Iso::ID, &[vec![v3(x, 0.6, z), v3(x, 1.2, z)]]);
         }
     });
 

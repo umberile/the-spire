@@ -202,10 +202,10 @@ pub fn ferry(w: &mut World, area: usize, s: &Shore) {
     leaf.boxy(v3(-0.05, 0.52, -GAP), v3(0.05, 2.5, GAP));
     w.meshes.extend([skiff(), skiff_hull(), Mesh::default(), leaf.mesh]);
     let me = w.parts.len();
-    w.parts.push(Part { on: None, id: s.boat, area, pose: s.home, mesh: m, hull: Some(m + 1), solid: true, motion: Motion::Climb { by: s.by, soft: 0.14 }, by: Drive::Flag("ferry"), speed: 1.0 / TAKES, noise: Noise::Wood, plumb: false });
+    w.parts.push(Part { on: None, id: s.boat, area, pose: s.home, mesh: m, hull: Some(m + 1), solid: true, motion: Motion::Climb { by: s.by, soft: 0.14 }, by: Drive::Flag("ferry"), speed: 1.0 / TAKES, noise: Noise::Wood, plumb: false, flies: false });
     // Shut from the first moment of it to the last.
     let side = s.home.point(v3(-beam(0.0) * 0.86 - 0.05, 0.0, -2.0 * GAP - 0.02));
-    w.parts.push(Part { on: Some(me), id: if sea { "ferry-side-sea" } else { "ferry-side-wood" }, area, pose: Iso::new(side, s.home.q), mesh: m + 2, hull: Some(m + 3), solid: true, motion: Motion::Slide(s.home.q * v3(0.0, 0.0, 2.0 * GAP + 0.02)), by: Drive::Flag(moves), speed: 2.5, noise: Noise::None, plumb: false });
+    w.parts.push(Part { on: Some(me), id: if sea { "ferry-side-sea" } else { "ferry-side-wood" }, area, pose: Iso::new(side, s.home.q), mesh: m + 2, hull: Some(m + 3), solid: true, motion: Motion::Slide(s.home.q * v3(0.0, 0.0, 2.0 * GAP + 0.02)), by: Drive::Flag(moves), speed: 2.5, noise: Noise::None, plumb: false, flies: false });
 
     // A rope from the post to the bow, which lets go by itself.
     let mut g = Geo::default();
@@ -236,6 +236,13 @@ pub fn ferry(w: &mut World, area: usize, s: &Shore) {
     let a = &mut w.areas[area];
     a.interacts.push(Interact::new(if sea { "to-the-greenwood" } else { "to-high-water" }, "Push off", Verb::Hail { flag: "ferry", note: 0.0 }, hand, 0.62, 2.6).after(aboard));
     a.interacts.push(Interact::new(if sea { "sea-bell" } else { "wood-bell" }, "Ring for the boat", Verb::Hail { flag: "ferry", note: 1480.0 }, s.bell.point(v3(0.0, -0.12, 0.185)), 0.20, 2.4).after(away));
+}
+
+/// What it stands on, where nobody will see it.
+pub fn gate_bed(g: &mut Geo) {
+    let e = GATE.w * 0.5 + 2.8;
+    g.mat(Mat::Rubble, [0.36, 0.35, 0.29]);
+    g.taper(&[v2(-e, -1.5), v2(e, -1.5), v2(e, 1.5), v2(-e, 1.5)], -3.4, -1.66, 0.8, Vec2::ZERO);
 }
 
 /// A gate standing in the sea with nothing on either side of it. `x` across,
@@ -279,6 +286,7 @@ pub fn water_gate(g: &mut Geo) {
     g.bevel(v3(-x, 4.56, -0.50), v3(x, 4.70, 0.50), 0.02);
     g.loft(2, Vec3::Y, false, true, 4, |i| v3(if i == 0 { -x } else { x }, 0.0, 0.0), |_, k| [v2(-0.44, 4.69), v2(0.44, 4.69), v2(0.06, 5.00), v2(-0.06, 5.00)][k]);
     // Green as far up as it is always wet, and a dark line above.
+    let deep = deep + 0.08;
     for (up, out, dye) in [(0.055f32, 0.012f32, [0.085f32, 0.110, 0.060]), (0.130, 0.006, shade(STONE, 0.42))] {
         g.mat(Mat::Carved, dye);
         for s in [-1.0f32, 1.0] {
@@ -392,6 +400,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
 
     // The gate, from this side of it.
     let gate = Iso::yaw(v3(BOAT_X, WATER, SEAWARD), PI);
+    b.solid("bed of the gate", Support::Shell, |g| g.place(gate.p, gate.q, gate_bed));
     b.solid("water gate", Support::Rests, |g| g.place(gate.p, gate.q, water_gate));
     b.portal("sea", gate, GATE);
     b.a.signs.push(Sign { text: "HIGH WATER", pose: Iso::new(gate.point(v3(0.0, 4.48, 0.372)), gate.q), w: 2.6, h: 0.16, size: 0.15, ink: [0.16, 0.14, 0.10], ..Default::default() });
@@ -620,7 +629,7 @@ fn lamp_post(b: &mut AreaBuilder, w: &mut World, area: usize) {
         0.15 * smooth(rim, rim - 1.1, d) + 0.03 * noise2(v2(x, z) * 1.3, 42) * smooth(rim, rim - 1.0, d)
     };
     let top = |x: f32, z: f32| { let d = deep(x, z); lie_of(x, z) + if d > 0.004 { d } else { -0.06 } };
-    b.solid("a little snow", Support::Rests, |g| {
+    b.solid("a little snow", Support::Shell, |g| {
         g.mat(Mat::Wax, [0.86, 0.90, 0.97]);
         let n = 46;
         let at = |i: usize| (i as f32 / n as f32 * 2.0 - 1.0) * (SNOW + 0.9);
@@ -667,7 +676,7 @@ fn lamp_post(b: &mut AreaBuilder, w: &mut World, area: usize) {
     b.interact(Interact::new("wood-lamp-post", "Look at the lamp-post", Verb::Listen(&[
         "An iron lamp-post, alight, in the middle of a wood. There is snow on it, and round it, and nowhere else.",
         "Somebody has been standing under it. The prints are small and cloven and go off in a hurry, and there is a parcel they did not come back for.",
-    ]), foot + Vec3::Y * 1.35, 0.55, 3.4));
+    ]), foot + v3(-0.10, 1.35, 0.10), 0.55, 3.4));
 }
 
 /// Sitting on the bank with a rod out, since four o'clock.
@@ -687,7 +696,7 @@ fn angler(w: &mut World, b: &mut AreaBuilder, area: usize, yews: &mut Hedges) ->
     let tip = at.point(v3(-0.25, 2.05, 3.05));
     let float = v3(tip.x - 0.10, WATER + 0.012, tip.z + 0.25);
     b.ghost("rod and line", Support::Hangs, |g| {
-        let (a, c) = (at.point(v3(0.20, 0.66, 0.18)), at.point(v3(-0.16, 1.62, 2.1)));
+        let (a, c) = (at.point(v3(0.215, 0.795, 0.27)), at.point(v3(-0.16, 1.62, 2.1)));
         g.mat(Mat::Wood, [0.62, 0.46, 0.24]);
         g.bar(a, a.lerp(c, 0.5), 0.015, 0.011, 7);
         g.bar(a.lerp(c, 0.5), c, 0.0095, 0.007, 6);

@@ -74,6 +74,9 @@ fn rails(g: &mut Geo, half: f32, y0: f32, y1: f32) {
         for k in 0..=n {
             let y = y0 + 0.06 + (y1 - y0 - 0.12) * k as f32 / n as f32;
             g.bevel(v3(s * half - 0.035, y - 0.035, -0.10), v3(s * half + 0.035, y + 0.035, 1.02), 0.008);
+            // Out to it from under the boards.
+            let (a, c) = (s * half * 0.62, s * (half + 0.030));
+            g.bevel(v3(a.min(c), y - 0.030, -0.125), v3(a.max(c), y + 0.030, -0.048), 0.006);
         }
         g.mat(Mat::Wood, shade(BOARDS, 0.95));
         g.bevel(v3(s * half - 0.045, y0, 1.0), v3(s * half + 0.045, y1, 1.055), 0.012);
@@ -121,7 +124,8 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) -> [Mesh; 4] {
             let z = F + 0.7 + (OUT - F - 1.2) * k as f32 / 5.0;
             let up = 12.45 + 0.9 * ((z - 0.2) / (OUT + 1.2)).powi(2);
             for s in [-1.0f32, 1.0] {
-                g.bar(AT + v3(s * 0.90, G + 0.12, z), AT + v3(s * 0.18, up, z), 0.016, 0.016, 6);
+                // Up from the joists.
+                g.bar(AT + v3(s * 0.98 * 0.72, G + 0.08, z), AT + v3(s * 0.12, up, z), 0.016, 0.016, 6);
             }
         }
     });

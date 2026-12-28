@@ -40,7 +40,7 @@ pub fn head() -> Iso {
 /// The well-head, its lid, and the shaft.
 pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let at = head();
-    b.solid("well", Support::Rests, |g| g.place(at.p, at.q, |g| {
+    b.solid("well", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Rubble, [0.80, 0.74, 0.62]);
         g.lathe(&[v2(1.02, -0.2), v2(1.0, 0.72), v2(0.72, 0.72), v2(0.72, -1.0)], 30);
         g.mat(Mat::Carved, COPING);
@@ -51,7 +51,9 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
         g.mat(Mat::Wood, houses::BEAM);
         for s in [-1.0f32, 1.0] {
-            g.bevel(v3(s * 1.0 - 0.08, 0.80, -0.08), v3(s * 1.0 + 0.08, 3.10, 0.08), 0.015);
+            g.bevel(v3(s * 1.0 - 0.08, 0.80, -0.08), v3(s * 1.0 + 0.08, 3.68, 0.08), 0.015);
+            // What carries the eaves.
+            g.bevel(v3(s * 1.0 - 0.055, 2.90, -0.88), v3(s * 1.0 + 0.055, 3.01, 0.88), 0.012);
             g.bar(v3(s * 0.98, 2.35, 0.0), v3(s * 0.55, 2.98, 0.0), 0.04, 0.04, 6);
         }
         g.bar(v3(-1.02, 2.80, 0.0), v3(1.02, 2.80, 0.0), 0.07, 0.07, 12);
@@ -256,7 +258,7 @@ impl House {
         // Mouldings: over the ground floor, under the parapet, and on top of it.
         g.mat(Mat::Carved, shade(self.stone, 1.12));
         for (y, tall, out) in [(TALL, 0.16, 0.07), (h - 0.52, 0.12, 0.10), (h - 0.40, 0.10, 0.20), (h - 0.02, 0.10, 0.09)] {
-            g.bevel(v3(-x, y, -T * 0.9), v3(x, y + tall, out), 0.02);
+            g.bevel(v3(-x + 0.004, y, -T * 0.9), v3(x - 0.004, y + tall, out), 0.02);
         }
         // The roof, which is low, and the stacks.
         g.mat(Mat::Slate, [0.26, 0.28, 0.31]);
@@ -331,7 +333,7 @@ impl House {
         g.sweep(&ngon(6, 0.009, 0.0), &ring, Vec3::Z, true, false);
         g.mat(Mat::Carved, shade(self.stone, 1.05));
         g.bevel(v3(o.x - l - 0.10, -0.02, -0.30), v3(o.x + l + 0.10, 0.17, 0.62), 0.012);
-        g.bevel(v3(o.x - l - 0.10, 0.10, -0.30), v3(o.x + l + 0.10, 0.34, 0.31), 0.012);
+        g.bevel(v3(o.x - l - 0.10, 0.10, -0.30), v3(o.x + l + 0.10, 0.345, 0.31), 0.012);
         if near {
             g.mat(Mat::Carved, shade(self.stone, 1.16));
             for s in [-1.0f32, 1.0] {
@@ -513,7 +515,9 @@ fn lamps(b: &mut AreaBuilder, t: &Iso, rows: &[Vec<House>; 2]) {
     for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() {
         // One between every other pair of houses, turn about.
         for k in rows[i].iter().skip(i).step_by(2) {
-            at.push(v3(s * (ROAD + 0.42), KERB, k.z - k.w * 0.5));
+            if k.z - k.w * 0.5 > AWAY + 0.5 {
+                at.push(v3(s * (ROAD + 0.42), KERB, k.z - k.w * 0.5));
+            }
         }
     }
     b.solid("street lamps", Support::Hangs, |g| g.place(t.p, t.q, |g| {
@@ -587,7 +591,7 @@ fn well_house(w: &mut World, b: &mut AreaBuilder, area: usize, t: &Iso) {
     }));
     // A notice right across it, so that nobody starts up the street from under
     // the hole they have just come out of.
-    let (y0, y1) = (0.0f32, 1.72f32);
+    let (y0, y1) = (0.28f32, 1.96f32);
     b.solid("notice", Support::Hangs, |g| g.place(t.p, t.q, |g| {
         g.mat(Mat::Wood, [0.055, 0.075, 0.105]);
         g.bevel(v3(-half + 0.10, y0 + 0.02, -1.75), v3(half - 0.10, y1, -1.69), 0.01);
@@ -598,7 +602,7 @@ fn well_house(w: &mut World, b: &mut AreaBuilder, area: usize, t: &Iso) {
     }));
     // For whoever has just come out, the right way up for them.
     let face = |z: f32, s: f32, q: Quat| Iso::new(v3(0.0, -SLAB - (y0 + y1) * 0.5, z + s * 0.0312), q);
-    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 1.30, h: 1.20, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
+    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 1.30, h: 1.0, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
     b.a.signs.push(Sign { text: "GREENWOOD\nby well\n\nMind the evening.", pose: face(-1.72, -1.0, t.q * Quat::from_rotation_y(PI)), w: 1.30, h: 1.0, size: 0.125, ink: [1.5, 1.42, 1.2], ..Default::default() });
     b.a.beacons.push(Beacon { flag: "", pos: v3(0.0, -SLAB - 1.9, 0.75), size: 0.0, color: v3(1.0, 0.76, 0.48) * 0.42, reach: 4.5 });
     let on = Iso::new(v3(0.0, -SLAB, PLUMB), Quat::from_rotation_x(FRAC_PI_2));
@@ -728,6 +732,6 @@ fn gate(b: &mut AreaBuilder, t: &Iso) {
     })));
     let at = |x: f32, y: f32, z: f32| t.point(v3(x, y, GATE + z));
     b.a.beacons.push(Beacon { flag: "", pos: at(0.0, 2.9, 1.2), size: 0.0, color: v3(1.0, 0.70, 0.38) * 0.45, reach: 8.0 });
-    board(b, "terms", Iso::new(at(-2.55, 1.62, 0.055), t.q), (1.16, 1.22), 0.074, "THE INVERTED QUARTER\n\nThe ground of this Quarter\nis the property of\nC. VAEL, Esq.\nand is no longer here.\n\nHOLD THE RAIL.\n\nOsric Fenn, for the Council", [0.05, 0.08, 0.13], [1.5, 1.42, 1.2]);
+    board(b, "terms", Iso::new(at(-2.55, 1.62, 0.030), t.q), (1.16, 1.22), 0.074, "THE INVERTED QUARTER\n\nThe ground of this Quarter\nis the property of\nC. VAEL, Esq.\nand is no longer here.\n\nHOLD THE RAIL.\n\nOsric Fenn, for the Council", [0.05, 0.08, 0.13], [1.5, 1.42, 1.2]);
     b.interact(Interact::new("the-rail", "Take hold of the rail", Verb::Finish("inverted"), at(0.72, 1.0, 0.60), 0.34, 2.6));
 }

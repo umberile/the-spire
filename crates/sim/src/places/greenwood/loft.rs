@@ -247,9 +247,10 @@ fn deck(b: &mut AreaBuilder) {
         g.mat(Mat::Wood, shade(PLANK, 0.75));
         g.bevel(v3(X0, SKY, EDGE - 0.05), v3(X1, DECK - 0.004, EDGE + 0.03), 0.008);
         g.mat(Mat::Wood, shade(PLANK, 0.85));
-        for (p, q) in [(v2(lo.x - 0.05, lo.z - 0.05), v2(lo.x, hi.z + 0.05)), (v2(hi.x, lo.z - 0.05), v2(hi.x + 0.05, hi.z + 0.05)), (v2(lo.x, lo.z - 0.05), v2(hi.x, lo.z)), (v2(lo.x, hi.z), v2(hi.x, hi.z + 0.05))] {
+        let e = 0.005;
+        for (p, q) in [(v2(lo.x - 0.05, lo.z - 0.05), v2(lo.x + e, hi.z + 0.05)), (v2(hi.x - e, lo.z - 0.05), v2(hi.x + 0.05, hi.z + 0.05)), (v2(lo.x, lo.z - 0.05), v2(hi.x, lo.z + e)), (v2(lo.x, hi.z - e), v2(hi.x, hi.z + 0.05))] {
             // The lid goes away through the side at -x.
-            let y = if q.x <= lo.x { DECK - 0.15 } else { SKY };
+            let y = if q.x <= lo.x + e { DECK - 0.15 } else { SKY };
             g.boxy(v3(p.x, y, p.y), v3(q.x, DECK - 0.004, q.y));
         }
     });
@@ -368,10 +369,11 @@ fn gallery(w: &mut World, b: &mut AreaBuilder, area: usize) {
                 g.boxy(v3(x - 0.06, OVER + 0.07, EDGE), v3(x + 0.06, OVER + 0.27, BACK));
             }
         }
-        for (a, c) in [(lo.x - 0.10, lo.x), (hi.x, hi.x + 0.10)] {
+        let e = 0.005;
+        for (a, c) in [(lo.x - 0.10, lo.x + e), (hi.x - e, hi.x + 0.10)] {
             g.boxy(v3(a, OVER - 0.02, lo.z - 0.10), v3(c, OVER + 0.27, hi.z + 0.10));
         }
-        for (a, c) in [(lo.z - 0.10, lo.z), (hi.z, hi.z + 0.10)] {
+        for (a, c) in [(lo.z - 0.10, lo.z + e), (hi.z - e, hi.z + 0.10)] {
             g.boxy(v3(lo.x, OVER - 0.02, a), v3(hi.x, OVER + 0.27, c));
         }
         g.bevel(v3(X0, OVER - 0.13, EDGE - 0.06), v3(X1, OVER + 0.30, EDGE + 0.03), 0.015);
@@ -478,7 +480,8 @@ fn lid(w: &mut World, b: &mut AreaBuilder, area: usize) {
 /// What the basket runs up and down in, open towards the back. It is also what
 /// stops somebody who comes in at a run from going on into the rafters.
 fn cage(b: &mut AreaBuilder) {
-    let r = BASKET + 0.19;
+    // Standing on the rim of the hatch.
+    let r = HALF + 0.035;
     let side = [(v2(-r, r), v2(-r, -r)), (v2(-r, -r), v2(r, -r)), (v2(r, -r), v2(r, r))];
     b.solid("guides", Support::Rests, |g| g.at(HATCH, |g| {
         g.mat(Mat::Iron, IRON);
@@ -800,7 +803,7 @@ fn sun(w: &mut World, b: &mut AreaBuilder, area: usize) {
     w.meshes.push(g.mesh);
     w.bright.push(w.meshes.len() - 1);
     let mesh = w.meshes.len() - 1;
-    w.parts.push(Part { on: None, id: "sun", area, pose: Iso::new(SUN, Quat::IDENTITY), mesh, hull: None, solid: false, motion: Motion::Climb { by: SETS, soft: 0.2 }, by: Drive::Flag("evening"), speed: 1.0 / RIDE, noise: Noise::Iron, plumb: false });
+    w.parts.push(Part { on: None, id: "sun", area, pose: Iso::new(SUN, Quat::IDENTITY), mesh, hull: None, solid: false, motion: Motion::Climb { by: SETS, soft: 0.2 }, by: Drive::Flag("evening"), speed: 1.0 / RIDE, noise: Noise::Iron, plumb: false, flies: false });
 
     let mut g = Geo::default();
     let (l, h, d) = (0.26, 0.115, 0.13);
@@ -837,10 +840,10 @@ pub fn cars(w: &mut World, loft: usize, green: usize) {
     for (k, (area, on, y)) in [(loft, hoist, OVER + FLOOR), (green, None, DECK + FLOOR)].into_iter().enumerate() {
         let at = HATCH.with_y(y);
         let me = w.parts.len();
-        w.parts.push(Part { on, id: ["basket-loft", "basket-green"][k], area, pose: Iso::new(at, Quat::IDENTITY), mesh: first, hull: Some(first + 1), solid: true, motion: Motion::Climb { by: Vec3::NEG_Y * DROP, soft: 0.12 }, by: Drive::Flag("evening"), speed: 1.0 / RIDE, noise: Noise::Wood, plumb: false });
+        w.parts.push(Part { on, id: ["basket-loft", "basket-green"][k], area, pose: Iso::new(at, Quat::IDENTITY), mesh: first, hull: Some(first + 1), solid: true, motion: Motion::Climb { by: Vec3::NEG_Y * DROP, soft: 0.12 }, by: Drive::Flag("evening"), speed: 1.0 / RIDE, noise: Noise::Wood, plumb: false, flies: false });
         // Its gate stands open wherever it stops.
         let hinge = at + v3(-0.50, 0.0, BASKET - 0.02);
-        w.parts.push(Part { on: Some(me), id: ["basket-gate-loft", "basket-gate-green"][k], area, pose: Iso::new(hinge, Quat::IDENTITY), mesh: first + 2, hull: Some(first + 3), solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -1.9 }, by: Drive::Any(&["basket-open", "landed"]), speed: 0.9, noise: Noise::Wood, plumb: false });
+        w.parts.push(Part { on: Some(me), id: ["basket-gate-loft", "basket-gate-green"][k], area, pose: Iso::new(hinge, Quat::IDENTITY), mesh: first + 2, hull: Some(first + 3), solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: -1.9 }, by: Drive::Any(&["basket-open", "landed"]), speed: 0.9, noise: Noise::Wood, plumb: false, flies: false });
         w.wicks.push(WickDef { id: format!("basket-lantern-{k}"), area, pos: v3(0.72, 1.80, 0.72), body: None, part: Some(me), fuel: Fuel::Candle, lit: true, shadow: false, mesh: None });
         if k == 1 {
             // It would be seen from below, standing about on top of the sky.
@@ -1003,7 +1006,7 @@ fn ropes(b: &mut AreaBuilder) {
             let s = if k % 2 == 0 { 1.0f32 } else { -1.0 };
             let p = v3(MID + s * r.range(2.4, 13.5), 0.0, r.range(FAR + 1.0, -1.0));
             let y = SKY + if k % 5 == 0 { 3.4 + 2.5 * r.f() } else { 5.5 + 5.0 * r.f() };
-            let top = roof(p.x) - 0.05;
+            let top = roof(p.x) - 0.008;
             if y > top - 0.6 || (p.x - TRAY.x).abs() < 1.4 && (p.z - TRAY.z).abs() < 1.4 || (p.x - CORD.x).abs() < 1.2 && (p.z - CORD.z).abs() < 1.2 {
                 continue;
             }
@@ -1025,8 +1028,8 @@ fn ropes(b: &mut AreaBuilder) {
             g.mat(Mat::Wood, [0.30, 0.18, 0.11]);
             g.place(v3(HATCH.x + 0.06, RIDGE - 0.80, z), Quat::from_rotation_z(FRAC_PI_2), |g| g.lathe(&[v2(0.0, -0.05), v2(0.24, -0.05), v2(0.20, 0.0), v2(0.24, 0.05), v2(0.0, 0.05)], 22));
             g.mat(Mat::Iron, IRON);
-            g.bar(v3(HATCH.x - 0.06, RIDGE - 0.80, z), v3(HATCH.x - 0.06, RIDGE - 0.15, z), 0.02, 0.02, 6);
-            g.bar(v3(HATCH.x + 0.18, RIDGE - 0.80, z), v3(HATCH.x + 0.18, RIDGE - 0.15, z), 0.02, 0.02, 6);
+            g.bar(v3(HATCH.x - 0.06, RIDGE - 0.80, z), v3(HATCH.x - 0.06, RIDGE - 0.04, z), 0.02, 0.02, 6);
+            g.bar(v3(HATCH.x + 0.18, RIDGE - 0.80, z), v3(HATCH.x + 0.18, RIDGE - 0.10, z), 0.02, 0.02, 6);
         }
     });
     for (k, (text, _)) in names.into_iter().enumerate() {
@@ -1185,7 +1188,7 @@ fn things(w: &mut World, b: &mut AreaBuilder, area: usize) {
     w.parts[me].motion = Motion::Slide(face * Vec3::X * 2.05);
     w.parts[me].solid = false;
     b.interact(Interact::new("moon-curtain", "Draw the curtain", Verb::Set("moon-seen"), rod + v3(0.0, -1.0, 0.0), 0.8, 2.8).until("moon-seen"));
-    b.interact(Interact::new("moon", "Look at the moon", Verb::Listen(&["The moon, on a stand. Somebody has drawn a hare on it, standing at a bowl, pounding something. It looks as though it has been told to have it ready by a certain time.", "There is a label. GOES BY HERSELF. PLEASE DO NOT HELP."]), moon, 0.8, 3.0).after("moon-seen"));
+    b.interact(Interact::new("moon", "Look at the moon", Verb::Listen(&["The moon, on a stand. Somebody has drawn a hare on it, standing at a bowl, pounding something. It looks as though it has been told to have it ready by a certain time.", "There is a label. GOES BY HERSELF. PLEASE DO NOT HELP."]), moon + face * v3(0.0, 0.0, 0.17), 0.8, 3.0).after("moon-seen"));
     // A sheet of tin, hung up by two corners.
     let tin = v3(13.4, DECK + 1.9, 9.3);
     b.solid("thunder", Support::Hangs, |g| {

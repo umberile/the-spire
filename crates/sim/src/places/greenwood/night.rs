@@ -215,6 +215,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     way(&mut b, "green", c[1], c[2], -W0);
     b.solid("paths", Support::Rests, |g| {
         path(g, v2(1.95, -0.95), v2(W1 + 0.3, 0.95));
+        // As wide as the arch, under the arch.
+        path(g, v2(W1 - 0.42, -1.25), v2(W1 + 0.3, 1.25));
         g.mat(Mat::Cobble, shade(PATH, 0.96));
         g.at(Vec3::Y * -0.10, |g| g.cylinder(Vec3::ZERO, 2.35, 0.120, 40));
         g.mat(Mat::Carved, COPING);
@@ -308,8 +310,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         }
         w.meshes.push(hull.mesh);
         let bare = w.meshes.len() - 1;
-        let go = v3(o.to.x, 0.0, o.to.y) * (o.wide + 0.02);
-        let me = part(w, o.id, area, Iso::new(v3(o.at.x, 0.0, o.at.y), Quat::IDENTITY), g.mesh, Motion::Slide(go), Drive::Flag(o.flag), 0.62, Noise::Wood);
+        let go = v3(o.to.x, 0.0, o.to.y) * (o.wide + 0.033);
+        let me = part(w, o.id, area, Iso::new(v3(o.at.x, -0.006, o.at.y), Quat::IDENTITY), g.mesh, Motion::Slide(go), Drive::Flag(o.flag), 0.62, Noise::Wood);
         w.parts[me].hull = Some(bare);
         later.push((y, Some(me)));
     }
@@ -510,6 +512,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
             let me = part(w, ids[k][j], area, Iso::new(p - Vec3::Y * 4.0, Quat::IDENTITY), g.mesh, Motion::Spin { axis: axis.normalize(), rate: [0.42, -0.31][j] }, Drive::Flag("night:dark"), 1.0, Noise::None);
             w.parts[me].solid = false;
             w.parts[me].on = Some(on);
+            w.parts[me].flies = true;
         }
     }
 

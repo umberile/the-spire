@@ -442,6 +442,8 @@ pub struct Part {
     pub noise: Noise,
     /// The slate on it is a plumb plate, and goes on being one as it moves.
     pub plumb: bool,
+    /// It is in the air and means to be: a bird, a bee.
+    pub flies: bool,
 }
 
 impl Part {

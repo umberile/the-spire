@@ -240,7 +240,7 @@ fn stonework(w: &mut World, b: &mut AreaBuilder) {
             w.meshes.push(g.mesh);
             let mesh = w.meshes.len() - 1;
             let id = [["works-0", "works-1", "works-2", "works-3"][i], ["works-4", "works-5", "works-6", "works-7"][i]][j];
-            w.parts.push(Part { on: None, id, area: 1, pose: Iso::new(p.point(c + Vec3::Y * y), p.q), mesh, hull: None, solid: false, motion: Motion::Spin { axis: Vec3::Z, rate }, by: Drive::Flag("engine"), speed: 0.3, noise: Noise::None, plumb: false });
+            w.parts.push(Part { on: None, id, area: 1, pose: Iso::new(p.point(c + Vec3::Y * y), p.q), mesh, hull: None, solid: false, motion: Motion::Spin { axis: Vec3::Z, rate }, by: Drive::Flag("engine"), speed: 0.3, noise: Noise::None, plumb: false, flies: false });
         }
     }
 }
@@ -1246,7 +1246,7 @@ pub fn stars(w: &mut World) -> AreaBuilder {
         f(&mut g);
         w.meshes.push(g.mesh);
         let mesh = w.meshes.len() - 1;
-        w.parts.push(Part { on: None, id, area: 3, pose: Iso::new(at, q), mesh, hull: None, solid: false, motion, by: Drive::Flag("ascend"), speed: 1.0 / chamber::RIDE, noise: Noise::None, plumb: false });
+        w.parts.push(Part { on: None, id, area: 3, pose: Iso::new(at, q), mesh, hull: None, solid: false, motion, by: Drive::Flag("ascend"), speed: 1.0 / chamber::RIDE, noise: Noise::None, plumb: false, flies: false });
         w.parts.len() - 1
     };
     // Open sides towards the car as it goes by, two thirds of the way up.

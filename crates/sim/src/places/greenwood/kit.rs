@@ -113,6 +113,16 @@ pub struct Hedges {
     near: Vec<(Vec3, Geo, Geo)>,
 }
 
+/// The wood inside something clipped, which is what holds its rounds together.
+pub fn stems(g: &mut Geo, at: &Iso, ways: &[Vec<Vec3>]) {
+    g.mat(Mat::Bark, [0.16, 0.13, 0.09]);
+    for w in ways {
+        for p in w.windows(2) {
+            g.bar(at.point(p[0]), at.point(p[1]), 0.022, 0.018, 5);
+        }
+    }
+}
+
 impl Hedges {
     pub fn run(&mut self, g: &mut Geo, a: Vec2, b: Vec2, w: f32, h: f32, seed: u64) {
         let (at, l) = run(a, b);
@@ -562,7 +572,7 @@ pub fn sundial(w: &mut World, b: &mut AreaBuilder, area: usize, d: &'static str,
     let mut s = Geo::default();
     s.mat(Mat::Ash, [0.030, 0.030, 0.034]);
     // What it throws, lying on the numbers. It points to twelve at midnight.
-    let y = 0.0016;
+    let y = 0.0026;
     let edge = [v3(-0.007, y, 0.0), v3(-0.0085, y, 0.30), v3(0.0, y, 0.372), v3(0.0085, y, 0.30), v3(0.007, y, 0.0)];
     for k in 1..4 {
         s.tri(edge[0], edge[k], edge[k + 1]);
@@ -644,6 +654,9 @@ pub fn skep(g: &mut Geo) {
         g.bar(v3(x * 1.1, 0.0, z * 1.1), v3(x, 0.43, z), 0.026, 0.024, 6);
     }
     g.mat(Mat::Bark, [0.74, 0.58, 0.32]);
+    // Straw all the way through, under the coils of it.
+    let body: Vec<Vec2> = (0..=8).map(|k| { let t = k as f32 / 8.0; v2(0.218 * (1.0 - t.powf(2.6)).max(0.0).sqrt(), 0.465 + 0.435 * t) }).collect();
+    g.lathe(&body, 16);
     for k in 0..11 {
         let t = k as f32 / 10.0;
         let (y, r) = (0.48 + 0.42 * t, 0.225 * (1.0 - t.powf(2.6)).max(0.02).sqrt());

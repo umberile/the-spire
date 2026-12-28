@@ -148,7 +148,8 @@ fn banks(b: &mut AreaBuilder) {
     b.solid("leat", Support::Shell, |g| {
         g.mat(Mat::Rubble, [0.44, 0.40, 0.33]);
         g.boxy(v3(L.0 - 0.4, -4.0, Z0 - 0.4), v3(L.1 + 0.4, -3.6, N));
-        for (a, c) in [(L.0 - 0.40, L.0), (L.1, L.1 + 0.42)] {
+        // A hair back from the wall of the pond, where they meet.
+        for (a, c) in [(L.0 - 0.40, L.0 - 0.006), (L.1 + 0.006, L.1 + 0.42)] {
             g.boxy(v3(a, -3.8, Z0), v3(c, -0.02, N - 0.3));
         }
         g.mat(Mat::Carved, shade(COPING, 0.86));
@@ -175,7 +176,8 @@ fn banks(b: &mut AreaBuilder) {
         for k in 0..13 {
             let (y, z) = (-0.2 * (k + 1) as f32, S - 0.28 * k as f32);
             g.mat(Mat::Carved, shade(COPING, 0.72 + 0.05 * (k * 7 % 4) as f32 - 0.016 * k as f32));
-            g.bevel(v3(-4.7, BED - 0.1, z - if k == 12 { 0.95 } else { 0.29 }), v3(-3.0, y, z + 0.02), 0.012);
+            let e = 0.005 * (k % 2) as f32;
+            g.bevel(v3(-4.7 + e, BED - 0.1, z - if k == 12 { 0.95 } else { 0.29 }), v3(-3.0 - e, y, z + 0.02), 0.012);
         }
     });
     // And up out of it on the other, if it is high enough.
@@ -183,7 +185,7 @@ fn banks(b: &mut AreaBuilder) {
         g.mat(Mat::Carved, shade(COPING, 0.80));
         g.bevel(v3(-0.4, BED - 0.1, N - 0.1), v3(2.2, -0.25, N + 0.42), 0.015);
         g.mat(Mat::Carved, shade(COPING, 0.70));
-        g.bevel(v3(-0.4, BED - 0.1, N + 0.30), v3(2.2, -0.55, N + 1.0), 0.015);
+        g.bevel(v3(-0.41, BED - 0.1, N + 0.30), v3(2.21, -0.55, N + 1.0), 0.015);
     });
 }
 
@@ -242,7 +244,7 @@ fn mill_walls(b: &mut AreaBuilder) {
             let (ez, sz) = (e.min(z1), z);
             // Not over the stair.
             let x = if ez > WELL.2 - 0.01 && sz < WELL.3 + 0.01 { WELL.0 } else { x1 };
-            g.bevel(v3(x0, LOFT - 0.05, sz + 0.002), v3(x, LOFT, ez - 0.002), 0.005);
+            g.bevel(v3(x0 + 0.014, LOFT - 0.05, sz + 0.002), v3(x, LOFT, ez - 0.002), 0.005);
             z = e;
         }
         g.mat(Mat::Wood, shade(BEAM, 0.9));
@@ -399,7 +401,7 @@ fn works(w: &mut World, b: &mut AreaBuilder, area: usize) {
             g.at(Vec3::Y * y, |g| g.lathe(&[v2(0.858, 0.0), v2(0.868, 0.0), v2(0.868, 0.03), v2(0.858, 0.03)], 28));
         }
         g.mat(Mat::Wood, [0.50, 0.40, 0.26]);
-        g.with(glam::Affine3A::from_rotation_translation(Quat::from_rotation_x(0.6), v3(0.55, 0.44, 0.98)), |g| g.boxy(v3(-0.10, -0.03, 0.0), v3(0.10, 0.0, 0.40)));
+        g.with(glam::Affine3A::from_rotation_translation(Quat::from_rotation_x(0.6), v3(0.55, 0.44, 0.78)), |g| g.boxy(v3(-0.10, -0.03, 0.0), v3(0.10, 0.0, 0.40)));
     }));
     // Bearings.
     b.solid("bearing", Support::Rests, |g| {
@@ -431,7 +433,7 @@ fn works(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.a.signs.push(Sign { text: "SHUT\nWHILE SHE TURNS", pose: Iso::new(v3(0.0, 1.12, 0.021), Quat::IDENTITY), w: 1.3, h: 0.44, size: 0.145, ink: [3.0, 2.8, 2.3], on: Some(hatch), ..Default::default() });
     b.solid("loft ledge", Support::Fixed, |g| {
         g.mat(Mat::Wood, [0.44, 0.36, 0.25]);
-        g.bevel(v3(7.36, LOFT - 0.09, AXLE.z - 0.78), v3(MX.0 + 0.2, LOFT, AXLE.z + 0.78), 0.01);
+        g.bevel(v3(7.36, LOFT - 0.09, AXLE.z - 0.78), v3(MX.0 + 0.012, LOFT, AXLE.z + 0.78), 0.01);
         for s in [-0.6f32, 0.6] {
             g.bar(v3(7.45, LOFT - 0.10, AXLE.z + s), v3(MX.0 + 0.02, LOFT - 0.62, AXLE.z + s), 0.04, 0.04, 6);
         }
@@ -578,7 +580,8 @@ fn loft(w: &mut World, b: &mut AreaBuilder, area: usize) {
     });
     b.solid("hoist", Support::Hangs, |g| {
         g.mat(Mat::Iron, IRON);
-        let p = v3(9.6, EAVES, AXLE.z + 1.2);
+        // From the third of the tie beams.
+        let p = v3(9.6, EAVES, MZ.0 + 1.0 + (MZ.1 - MZ.0 - 2.0) * 2.0 / 3.0);
         g.bar(p + v3(0.0, 0.05, 0.0), p - Vec3::Y * 0.12, 0.012, 0.012, 6);
         g.place(p - Vec3::Y * 0.22, Quat::from_rotation_z(FRAC_PI_2), |g| g.lathe(&[v2(0.0, -0.035), v2(0.12, -0.035), v2(0.09, 0.0), v2(0.12, 0.035), v2(0.0, 0.035)], 18));
         g.mat(Mat::Leather, [0.52, 0.42, 0.27]);
@@ -629,7 +632,12 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
             g.lathe(&[v2(0.98, 0.0), v2(0.98, 0.075), v2(0.95, 0.085), v2(0.62, 0.085), v2(0.62, 0.145), v2(0.60, 0.15), v2(0.0, 0.15)], 40);
         });
     });
-    b.solid("footbridge", Support::Rests, |g| {
+    b.solid("footbridge", Support::Fixed, |g| {
+        // Two bearers, from bank to bank.
+        g.mat(Mat::Wood, [0.34, 0.28, 0.19]);
+        for z in [-8.72f32, -8.21] {
+            g.bevel(v3(L.0 - 0.34, -0.15, z - 0.06), v3(L.1 + 0.34, 0.006, z + 0.06), 0.01);
+        }
         for k in 0..7 {
             g.mat(Mat::Wood, shade([0.48, 0.40, 0.28], 0.86 + 0.05 * (k * 3 % 4) as f32));
             let (a, c) = (L.0 - 0.45 + 3.0 * k as f32 / 7.0, L.0 - 0.45 + 3.0 * (k + 1) as f32 / 7.0);
@@ -719,7 +727,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     w.parts[me].solid = false;
 
     // What the hour does to it, painted on a post that stands in it.
-    let post = v3(-6.1, 0.0, S - 0.42);
+    let post = v3(-6.1, 0.0, S - 1.35);
     b.solid("gauge", Support::Rests, |g| {
         g.mat(Mat::Wood, [0.80, 0.76, 0.64]);
         g.bevel(v3(post.x - 0.16, BED - 0.1, post.z - 0.05), v3(post.x + 0.16, 0.42, post.z + 0.03), 0.01);
@@ -751,6 +759,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         for (i, (x, z)) in [(-2.55f32, 7.35f32), (2.55, 7.35), (-2.3, 9.5), (2.3, 9.5)].into_iter().enumerate() {
             yews.boxed(g, v3(x - 0.48, 0.0, z - 0.48), v3(x + 0.48, 1.30, z + 0.48), 5500 + 4 * i as u64);
             yews.lump(g, &Iso::ID, v3(x, 1.62, z), Vec3::splat(0.40), 5520 + i as u64);
+            stems(g, &Iso::ID, &[vec![v3(x, 0.8, z), v3(x, 1.5, z)]]);
         }
         yews.run(g, v2(-X + 0.75, 5.9), v2(-X + 0.75, Z1 - 0.4), 0.9, 1.5, 5540);
         yews.run(g, v2(X - 0.75, 5.9), v2(X - 0.75, Z1 - 0.4), 0.9, 1.5, 5550);

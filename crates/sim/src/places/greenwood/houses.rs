@@ -18,6 +18,13 @@ pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: 
     let mut r = Rng::new(seed);
     g.mat(Mat::Plaster, lime);
     g.at(v3(0.0, 0.0, -t * 0.5), |g| g.front(x0, x1, y0, y1, t, holes));
+    // No two carpenters set a frame quite alike, so no two houses side by side
+    // have their timbers in one plane.
+    let set = 0.0019 * (seed % 5) as f32;
+    g.at(v3(0.0, set * 0.5, set), |g| frame(g, &mut r, x0, x1, y0, y1, holes));
+}
+
+fn frame(g: &mut Geo, r: &mut Rng, x0: f32, x1: f32, y0: f32, y1: f32, holes: &[Hole]) {
     let beam = |g: &mut Geo, r: &mut Rng, a: Vec3, c: Vec3, wide: f32| {
         g.mat(Mat::Wood, shade(BEAM, r.range(0.85, 1.2)));
         let d = c - a;
@@ -39,7 +46,7 @@ pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: 
                     let e = if ok { x1 } else { x - 0.05 };
                     if e - f > 0.1 {
                         g.mat(Mat::Wood, shade(BEAM, r.range(0.9, 1.15)));
-                        g.bevel(v3(f, y - 0.09, -0.05), v3(e, y + 0.09, 0.042), 0.008);
+                        g.bevel(v3(f - 0.003, y - 0.093, -0.05), v3(e + 0.003, y + 0.093, 0.042), 0.008);
                     }
                 }
             }
@@ -55,18 +62,18 @@ pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: 
             spans = spans.iter().flat_map(|&(a, b)| [(a, b.min(o.sill - 0.10)), (a.max(o.top() + 0.10), b)]).filter(|s| s.1 - s.0 > 0.15).collect();
         }
         for (a, b) in spans {
-            beam(g, &mut r, v3(x, a, 0.0), v3(x, b, 0.0), if k == 0 || k == n { 0.20 } else { 0.14 });
+            beam(g, r, v3(x, a, 0.0), v3(x, b, 0.0), if k == 0 || k == n { 0.20 } else { 0.14 });
         }
     }
     // Posts and a rail round every opening.
     for o in holes {
         for s in [-1.0f32, 1.0] {
-            beam(g, &mut r, v3(o.x + s * (o.w * 0.5 + 0.06), (o.sill - 0.08).max(y0), 0.002), v3(o.x + s * (o.w * 0.5 + 0.06), (o.top() + 0.12).min(y1), 0.002), 0.12);
+            beam(g, r, v3(o.x + s * (o.w * 0.5 + 0.064), (o.sill - 0.08).max(y0), 0.002), v3(o.x + s * (o.w * 0.5 + 0.064), (o.top() + 0.12).min(y1), 0.002), 0.12);
         }
         g.mat(Mat::Wood, BEAM);
-        g.bevel(v3(o.x - o.w * 0.5 - 0.12, o.top(), -0.05), v3(o.x + o.w * 0.5 + 0.12, o.top() + 0.13, 0.046), 0.008);
+        g.bevel(v3(o.x - o.w * 0.5 - 0.12, o.top() - 0.004, -0.05), v3(o.x + o.w * 0.5 + 0.12, o.top() + 0.13, 0.046), 0.008);
         if o.sill > y0 + 0.2 {
-            g.bevel(v3(o.x - o.w * 0.5 - 0.14, o.sill - 0.11, -0.05), v3(o.x + o.w * 0.5 + 0.14, o.sill, 0.080), 0.010);
+            g.bevel(v3(o.x - o.w * 0.5 - 0.14, o.sill - 0.11, -0.05), v3(o.x + o.w * 0.5 + 0.14, o.sill + 0.004, 0.080), 0.010);
         }
     }
     // Curved braces in some of the outer panels.
@@ -76,7 +83,8 @@ pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: 
         if n > 2 && up && clear(mid, (ya + yb) * 0.5) && clear(b, ya + 0.1) {
             let bow = |t: f32| v3(a + (b - a) * t, yb - (yb - ya) * t.powf(1.5), 0.0);
             for i in 0..5 {
-                beam(g, &mut r, bow(i as f32 / 5.0), bow((i + 1) as f32 / 5.0), 0.13);
+                let back = Vec3::Z * -0.0016 * (i + 2) as f32;
+                beam(g, r, bow(i as f32 / 5.0) + back, bow((i + 1) as f32 / 5.0) + back, 0.13);
             }
         }
     }
@@ -86,6 +94,8 @@ pub fn timbered(g: &mut Geo, x0: f32, x1: f32, y0: f32, y1: f32, t: f32, holes: 
 /// ridge `up` above them. It hangs over by `over`.
 pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, over: f32, tile: Tint, seed: u64) {
     let mut r = Rng::new(seed);
+    // Nor are any two side by side of a height, by the thickness of a line.
+    let y = y - 0.0029 * (seed % 2) as f32;
     let mid = (z0 + z1) * 0.5;
     let half = (z1 - z0) * 0.5;
     let (a, b) = (x0 - over, x1 + over);
@@ -102,6 +112,9 @@ pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, ov
         let (p, q) = (ridge - out * 0.10, eave - out * 0.10);
         let f = |x: f32, p: Vec3| p.with_x(x);
         if s > 0.0 { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) } else { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) }
+        // And one along the ends of the rafters, up to the last of the tiles.
+        let (p, q) = (q, eave + down * 0.047 - out * 0.008);
+        if s > 0.0 { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) } else { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) }
         // Courses of tiles, each tipped a little over the one below.
         let wide = 0.17;
         for k in 0..n {
@@ -111,7 +124,7 @@ pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, ov
             for j in 0..m {
                 let (xa, xb) = (a + (b - a) * j as f32 / m as f32, a + (b - a) * (j + 1) as f32 / m as f32);
                 g.mat(Mat::Tile, shade(tile, r.range(0.78, 1.16)));
-                let lift = out * (0.022 + 0.012 * r.f());
+                let lift = out * (0.022 + 0.004 * r.int(4) as f32);
                 let (p, q) = (top - out * 0.012, foot + lift);
                 let c = [f(xa, p), f(xb, p), f(xb, q), f(xa, q)];
                 if s > 0.0 { g.quad(c[3], c[2], c[1], c[0]) } else { g.quad(c[2], c[3], c[0], c[1]) }
@@ -221,7 +234,7 @@ pub fn gatehouse(g: &mut Geo, lit: Option<Tint>) {
         g.bevel(v3(-hw - 0.05, 3.02, z - 0.11), v3(hw + 0.05, y0 + 0.02, z + 0.11), 0.012);
     }
     g.mat(Mat::Wood, [0.40, 0.32, 0.22]);
-    g.boxy(v3(-hw, y0 - 0.03, -hd), v3(hw, y0 + 0.05, hd));
+    g.boxy(v3(-hw, y0 - 0.024, -hd), v3(hw, y0 + 0.05, hd));
     let win = Hole { x: 0.0, w: 1.65, sill: 4.15, spring: 5.10, rise: 0.0 };
     for k in 0..2 {
         g.place(Vec3::ZERO, Quat::from_rotation_y(PI * k as f32), |g| {
@@ -315,13 +328,13 @@ impl House {
         g.mat(Mat::Rubble, [0.86, 0.80, 0.68]);
         // The plinth, broken for the door.
         let (l, r) = (self.door - DOOR.w * 0.5, self.door + DOOR.w * 0.5);
-        for (a, b) in [(-h - 0.05, l), (r, h + 0.05)] {
+        for (a, b) in [(-h - 0.05, l - 0.006), (r + 0.006, h + 0.05)] {
             g.boxy(v3(a, -0.4, -0.35), v3(b, 0.42, 0.06));
         }
         g.boxy(v3(-h - 0.05, -0.4, -self.d - 0.05), v3(-h + 0.3, 0.42, -0.35));
         g.boxy(v3(h - 0.3, -0.4, -self.d - 0.05), v3(h + 0.05, 0.42, -0.35));
         g.mat(Mat::Carved, [0.80, 0.74, 0.62]);
-        g.bevel(v3(l - 0.12, -0.3, -T - 0.10), v3(r + 0.12, 0.16, 0.34), 0.015);
+        g.bevel(v3(l - 0.12, -0.3, -T - 0.10), v3(r + 0.12, 0.164, 0.34), 0.015);
         timbered(g, -h, h, 0.40, LOW, T, &low, self.lime, self.seed);
         for (k, o) in low.iter().enumerate().skip(1) {
             casement(g, *o, T, None);
@@ -335,23 +348,26 @@ impl House {
         for (y0, y1, z0) in [(0.40, LOW + 0.1, 0.0), (LOW + 0.1, HIGH, JETTY)] {
             for s in [-1.0f32, 1.0] {
                 g.place(v3(s * h, 0.0, 0.0), Quat::from_rotation_y(s * PI * 0.5), |g| {
-                    let (a, b) = if s > 0.0 { (-z0, self.d) } else { (-self.d, z0) };
+                    // Its end a hair behind the front, and not in line with next door's.
+                    let e = 0.004 + 0.0017 * (self.seed % 5) as f32;
+                    let (a, b) = if s > 0.0 { (-z0 + e, self.d) } else { (-self.d, z0 - e) };
                     timbered(g, a, b, y0, y1, T, &[], shade(self.lime, 0.95), self.seed + 3);
                 });
             }
             g.mat(Mat::Plaster, shade(self.lime, 0.9));
-            g.quad(v3(h, y0, -self.d), v3(-h, y0, -self.d), v3(-h, y1, -self.d), v3(h, y1, -self.d));
+            let z = -self.d - 0.006;
+            g.quad(v3(h, y0, z), v3(-h, y0, z), v3(-h, y1, z), v3(h, y1, z));
         }
         // The floor above looks out over the one below, on the ends of its joists.
         g.mat(Mat::Wood, shade(BEAM, 0.6));
-        g.boxy(v3(-h + 0.01, LOW - 0.14, -T), v3(h - 0.01, LOW + 0.34, -0.03));
+        g.boxy(v3(-h + 0.01, LOW - 0.14, -T + 0.01), v3(h - 0.01, LOW + 0.34, -0.03));
         g.mat(Mat::Wood, shade(BEAM, 1.05));
         let n = (self.w / 0.62).round() as usize;
         for k in 0..=n {
             let x = -h + 0.10 + (self.w - 0.2) * k as f32 / n as f32;
             g.bevel(v3(x - 0.075, LOW - 0.10, -0.3), v3(x + 0.075, LOW + 0.08, JETTY + 0.07), 0.012);
         }
-        g.quad(v3(-h, LOW + 0.081, 0.0), v3(-h, LOW + 0.081, JETTY), v3(h, LOW + 0.081, JETTY), v3(h, LOW + 0.081, 0.0));
+        g.quad(v3(-h, LOW + 0.079, 0.0), v3(h, LOW + 0.079, 0.0), v3(h, LOW + 0.079, JETTY), v3(-h, LOW + 0.079, JETTY));
         g.bevel(v3(-h - 0.03, LOW + 0.08, JETTY - 0.20), v3(h + 0.03, LOW + 0.30, JETTY + 0.06), 0.012);
         g.at(v3(0.0, 0.0, JETTY), |g| {
             timbered(g, -h, h, LOW + 0.1, HIGH, T, &high, self.lime, self.seed + 1);

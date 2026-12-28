@@ -11,6 +11,7 @@ use super::{dial, houses, sky, FOUR};
 use crate::geo::*;
 use crate::level::*;
 use crate::places::ascent::chair;
+use crate::places::exchange::town::IRON;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
 use crate::places::lodging::fittings;
@@ -70,7 +71,8 @@ fn street() -> Vec<Shop> {
                 side,
                 x: x + w[i] * 0.5,
                 name: names[i],
-                house: House { w: w[i], d: r.range(6.4, 7.6), gabled: (k * 5 + i as u64) % 3 == 0, shop: !names[i].is_empty(), door: doors[i], paint: PAINTS[(k * 5 % 6) as usize], lime, tile: shade(TILE, r.range(0.82, 1.12)), seed: 700 + k * 11, open: open[i] },
+                house: House { w: w[i], // One of them a course deeper, or its tiles would lie in line with next door's.
+                d: r.range(6.4, 7.6) + if k == 21 { 0.06 } else { 0.0 }, gabled: (k * 5 + i as u64) % 3 == 0, shop: !names[i].is_empty(), door: doors[i], paint: PAINTS[(k * 5 % 6) as usize], lime, tile: shade(TILE, r.range(0.82, 1.12)), seed: 700 + k * 11, open: open[i] },
             });
             x += w[i];
         }
@@ -134,6 +136,11 @@ pub fn sitter(y: &mut Hedges, g: &mut Geo, at: &Iso, seed: u64) {
     ].into_iter().enumerate() {
         y.lump(g, at, c, h, seed * 20 + i as u64);
     }
+    // What it all grows on, up from between the shoes.
+    let s = |x: f32| [vec![v3(0.0, 1.10, 0.0), v3(0.285 * x, 0.98, 0.08), v3(0.22 * x, 0.81, 0.30)], vec![v3(0.0, 0.58, 0.14), v3(0.11 * x, 0.50, 0.34), v3(0.11 * x, 0.27, 0.38), v3(0.11 * x, -0.06, 0.38)]];
+    stems(g, at, &[vec![v3(0.0, 0.58, 0.14), v3(0.0, 0.88, -0.02), v3(0.0, 1.22, 0.0)]]);
+    stems(g, at, &s(-1.0));
+    stems(g, at, &s(1.0));
 }
 
 /// Where the neck is, and which hats there are.
@@ -261,7 +268,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         for k in 0..4 {
             g.place(Vec3::ZERO, Quat::from_rotation_y(FRAC_PI_2 * k as f32), |g| {
                 for (a, c) in [(-i, -1.35), (1.35, i)] {
-                    g.bevel(v3(a, -0.1, -i - 0.16), v3(c, 0.085, -i), 0.015);
+                    g.bevel(v3(a, -0.1, -i - 0.16), v3(c, 0.085, -i + 0.006), 0.015);
                 }
             });
         }
@@ -424,13 +431,15 @@ fn town_dial(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.lathe(&[v2(1.30, 0.0), v2(1.30, 0.075), v2(1.27, 0.085), v2(0.86, 0.085), v2(0.86, 0.145), v2(0.84, 0.15), v2(0.0, 0.15)], 40);
     });
     let top = sundial(w, b, area, "green", "green-shadow", v3(0.0, 0.15, 0.0), true);
-    b.solid("dome", Support::Rests, |g| g.at(top - Vec3::Y * 0.02, |g| {
+    b.solid("dome", Support::Fixed, |g| g.at(top - Vec3::Y * 0.02, |g| {
         g.mat(Mat::Bronze, shade(BRASS, 0.55));
         g.lathe(&[v2(0.425, 0.0), v2(0.445, 0.0), v2(0.445, 0.030), v2(0.425, 0.034)], 48);
         for k in 0..6 {
-            let a = TAU * (k as f32 + 0.5) / 6.0;
+            // Each comes down in the widest gap there is, between one and two,
+            // five and six, and nine and ten.
+            let a = TAU * (k as f32 + 1.167) / 6.0;
             let rib: Vec<Vec3> = (0..=10).map(|i| { let t = FRAC_PI_2 * i as f32 / 10.0; v3(a.cos() * 0.432 * t.cos(), 0.02 + 0.40 * t.sin(), a.sin() * 0.432 * t.cos()) }).collect();
-            g.sweep(&ngon(5, 0.0065, 0.0), &rib, Vec3::Y, false, false);
+            g.sweep(&ngon(5, 0.0055, 0.0), &rib, Vec3::Y, false, false);
         }
         g.at(Vec3::Y * 0.42, |g| g.lathe(&[v2(0.030, -0.01), v2(0.034, 0.0), v2(0.018, 0.012), v2(0.022, 0.03), v2(0.0, 0.05)], 14));
         // A hasp, and the padlock.
@@ -467,7 +476,7 @@ fn market(w: &mut World, b: &mut AreaBuilder, area: usize) {
             }
         }
         g.mat(Mat::Cobble, shade(PATH, 0.88));
-        g.boxy(v3(-hw, -0.1, -d), v3(hw, 0.05, 0.0));
+        g.boxy(v3(-hw - 0.006, -0.1, -d - 0.006), v3(hw + 0.006, 0.05, 0.006));
         g.mat(Mat::Wood, shade(BEAM, 1.1));
         for z in [-0.24f32, -d * 0.5, -d + 0.24] {
             g.bevel(v3(-hw - 0.08, y0 - 0.20, z - 0.14), v3(hw + 0.08, y0 + 0.02, z + 0.14), 0.02);
@@ -526,7 +535,7 @@ fn market(w: &mut World, b: &mut AreaBuilder, area: usize) {
             w.parts[me].solid = false;
         }
         if !name.is_empty() {
-            board(b, &format!("name of {id}"), Iso::new(at.point(p + v3(0.0, -0.72, -0.075)), at.q), (0.92, 0.15), 0.090, name, [0.74, 0.68, 0.53], [0.12, 0.09, 0.06]);
+            board(b, &format!("name of {id}"), Iso::new(at.point(p + v3(0.0, -0.72, -0.066)), at.q), (0.92, 0.15), 0.090, name, [0.74, 0.68, 0.53], [0.12, 0.09, 0.06]);
         }
     }
     b.interact(Interact::new("clocks", "Look at the clocks", Verb::Listen(&["One large clock, and four small ones underneath for the four gardens. Under them, in gilt: WHEN ALL FOUR ARE AGREED."]), at.point(v3(0.0, 4.55, 0.3)), 1.5, 9.0).facing(at.dir(Vec3::Z)));
@@ -747,6 +756,16 @@ fn trimmings(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let dyes: [Tint; 5] = [[0.78, 0.26, 0.18], [0.86, 0.62, 0.20], [0.34, 0.50, 0.46], [0.84, 0.76, 0.58], [0.60, 0.30, 0.42]];
     let mut glow = Geo::default();
     b.ghost("lantern strings", Support::Fixed, |g| {
+        // Each end of each on a hook, going in under somebody's eaves.
+        g.mat(Mat::Iron, IRON);
+        let hall = h.dir(Vec3::X);
+        for (i, (a, c)) in ties.iter().enumerate() {
+            let into = |k: usize| -side(k).dir(Vec3::Z);
+            let (p, q) = [(-hall, into(2)), (-hall, into(0)), (into(3), into(2)), (into(1), into(2))][i];
+            for (e, d) in [(*a, p), (*c, q)] {
+                g.bar(e - d * 0.03, e + d * 0.62, 0.011, 0.011, 6);
+            }
+        }
         for (i, (a, c)) in ties.iter().enumerate() {
             let l = a.distance(*c);
             let sag = l * 0.075;
@@ -783,10 +802,11 @@ glow.at(p - Vec3::Y * 0.10, |g| paper_lantern(g, big, [dye[0] * 0.42, dye[1] * 0
         for (i, (x, z)) in [(-0.45f32, 0.02f32), (0.12, -0.05), (0.52, 0.10)].into_iter().enumerate() {
             g.at(v3(x, 0.78, z), |g| {
                 g.mat(Mat::Wood, [0.55, 0.42, 0.28]);
-                g.lathe(&[v2(0.07, 0.0), v2(0.07, 0.012), v2(0.014, 0.022), v2(0.012, 0.16), v2(0.05, 0.18), v2(0.0, 0.20)], 14);
+                let hh = [0.23f32, 0.10, 0.12][i];
+                // As tall as the hat wants.
+                g.lathe(&[v2(0.07, 0.0), v2(0.07, 0.012), v2(0.014, 0.022), v2(0.012, 0.085 + hh), v2(0.05, 0.100 + hh), v2(0.03, 0.118 + hh), v2(0.0, 0.122 + hh)], 14);
                 let dye = [[0.09, 0.13, 0.11], [0.62, 0.52, 0.34], [0.30, 0.12, 0.10]][i];
                 g.mat(Mat::Cloth, dye);
-                let hh = [0.23f32, 0.10, 0.12][i];
                 g.at(Vec3::Y * 0.12, |g| g.lathe(&[v2(0.092, 0.006), v2(0.150, 0.0), v2(0.158, 0.012), v2(0.150, 0.012), v2(0.094, 0.014), v2(0.090, hh * 0.5), v2(if i == 0 { 0.104 } else { 0.080 }, hh), v2(0.0, hh + 0.006)], 26));
                 g.mat(Mat::Cloth, [0.55, 0.20, 0.14]);
                 g.at(Vec3::Y * 0.12, |g| g.lathe(&[v2(0.0945, 0.016), v2(0.0935, 0.052), v2(0.088, 0.052)], 26));

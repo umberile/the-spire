@@ -184,6 +184,12 @@ impl Kinds {
         all[k].inst.push((Iso::yaw(at, turn), size, tone));
     }
 
+    /// Where the bark of such a tree is, if it stands there.
+    pub fn twigs(&self, w: &World, sort: usize, at: Vec3, turn: f32, size: f32) -> Vec<Vec3> {
+        let to = Iso::yaw(at, turn);
+        w.meshes[self.first + sort * 4].verts.iter().filter(|v| v.mat & 0xff == Mat::Bark as u32).map(|v| to.point(v.p() * size)).collect()
+    }
+
     /// A wood all round a place, clear of `keep`, out to `far`.
     pub fn wood(&self, w: &mut World, area: usize, seed: u64, n: usize, far: f32, lie: &dyn Fn(f32, f32) -> f32, keep: &dyn Fn(Vec2) -> bool) {
         self.plant_all(w, area, &stand(seed, n, far, lie, keep));
