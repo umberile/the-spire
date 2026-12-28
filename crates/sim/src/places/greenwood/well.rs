@@ -390,7 +390,7 @@ fn terrace() -> [Vec<House>; 2] {
 
 /// A gas lamp. Its light is this high.
 const LAMP: f32 = 3.32;
-fn gas_lamp(g: &mut Geo) {
+pub fn gas_lamp(g: &mut Geo) {
     g.mat(Mat::Iron, shade(IRON, 0.6));
     g.lathe(&[v2(0.17, -0.02), v2(0.17, 0.10), v2(0.12, 0.16), v2(0.10, 0.62), v2(0.065, 0.72), v2(0.045, 0.80), v2(0.036, 2.86), v2(0.060, 2.90), v2(0.036, 2.96), v2(0.050, 3.04), v2(0.0, 3.04)], 12);
     g.bar(v3(-0.26, 2.78, 0.0), v3(0.26, 2.78, 0.0), 0.012, 0.012, 6);

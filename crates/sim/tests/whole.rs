@@ -1,5 +1,5 @@
 //! The whole of what there is, in one sitting: from the pass, with nothing in
-//! your hands, to the top of the first city.
+//! your hands, to the bottom of the second city.
 use spire_sim::bot::Bot;
 use spire_sim::places;
 use spire_sim::sim::{Event, Sim};
@@ -13,7 +13,7 @@ fn it_can_be_played_from_one_end_to_the_other() {
     if let Err(e) = scripts::whole(&mut b) {
         panic!("{e}\nafter {:?}", &b.seen[b.seen.len().saturating_sub(6)..]);
     }
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the boat did not finish it");
+    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "not at the end of the street");
     println!("finished in {:.0} minutes of play", b.ticks as f32 / 3600.0);
     // Not a check: how fast this machine is, is not the game's doing.
     for (a, (n, all, worst, at)) in b.sim.world.areas.iter().zip(&b.took).filter(|x| x.1.0 > 0) {

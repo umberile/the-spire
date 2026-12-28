@@ -639,6 +639,14 @@ impl Sim {
                     Verb::Set(flag) => {
                         self.flags.insert(flag.to_string());
                     }
+                    Verb::Hail { flag, note } => {
+                        if !self.flags.remove(flag) {
+                            self.flags.insert(flag.to_string());
+                        }
+                        if note > 0.0 {
+                            self.events.push(Event::Tinkle { area, pos: t.pos, note });
+                        }
+                    }
                     Verb::Sit(id) => self.sit(id),
                     Verb::Sleep(id) => self.lie_down(id),
                     Verb::Finish(doc) => {
@@ -923,6 +931,7 @@ impl Sim {
                 When::Read(d) => self.journal.iter().any(|j| j == d),
                 When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
                 When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
+                When::Aboard(p) => w.part(p).is_some_and(|k| self.player.grounded && self.player.on == PART | k as u32),
                 When::Since(f, t) => self.ages.get(f).is_some_and(|a| *a >= t),
                 When::Unseen(p) => w.part(p).is_some_and(|k| {
                     let to = self.poses[k].p - self.player.eye();

@@ -10,6 +10,7 @@ pub mod night;
 pub mod oak;
 pub mod orchard;
 pub mod porter;
+pub mod ride;
 pub mod trees;
 pub mod water;
 pub mod well;
@@ -32,8 +33,12 @@ pub const FOUR: f32 = 16.0;
 
 /// A dial in the middle of a place, at this height.
 pub fn dial(id: &'static str, area: usize, p: Vec3, reach: f32, blade: &'static str, rest: &'static [(&'static str, f32)]) -> Dial {
-    Dial { id, area, pose: Iso::yaw(p, NORTH), reach, blade, rest, pace: 3.0 }
+    Dial { id, area, pose: Iso::yaw(p, NORTH), reach, blade, rest, pace: 3.0, deaf: "evening" }
 }
+
+/// What a garden's own dial goes back to. The sun is only the largest light:
+/// once that has been let go, there is nothing left for them to disagree with.
+pub const REST: &[(&str, f32)] = &[("", FOUR), ("evening", 18.4), ("night", 21.5)];
 
 /// What the light does through a whole day. Hour, zenith, horizon, glow, light
 /// from above, light from below, exposure, night.
@@ -136,6 +141,8 @@ pub fn build() -> World {
     w.link((green, "sky"), (loft, "green"));
     let street = well::street(&mut w);
     w.link((green, "well"), (street, "green"));
+    let ride = ride::build(&mut w, &kinds, &sown);
+    w.link((ride, "porter"), (porter, "ride"));
     // To stay, and not only on the way past.
     w.rules.push(Rule {
         flag: "five",

@@ -25,7 +25,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.a.open_sky = true;
     b.a.day = Some(("porter", sky));
     b.a.env = sky(FOUR);
-    w.dials.push(dial("porter", area, v3(0.0, 0.15 + PLATE, 0.0), 2.6, "", &[("", FOUR)]));
+    w.dials.push(dial("porter", area, v3(0.0, 0.15 + PLATE, 0.0), 2.6, "", super::REST));
     spans(w, "porter", &[("porter:open", 5.6, 15.0), ("porter:five", 16.5, 18.2), ("porter:night", 20.0, 5.0)]);
 
     let ground = lie(26.0);

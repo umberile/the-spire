@@ -29,5 +29,6 @@ pub fn whole(b: &mut Bot) -> Result<(), String> {
     ascent::ride(b, true)?;
     ascent::arrive(b)?;
     lodging::play(b)?;
-    exchange::play(b)
+    exchange::play(b)?;
+    greenwood::play(b)
 }

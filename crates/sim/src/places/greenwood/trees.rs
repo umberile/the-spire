@@ -186,21 +186,52 @@ impl Kinds {
 
     /// A wood all round a place, clear of `keep`, out to `far`.
     pub fn wood(&self, w: &mut World, area: usize, seed: u64, n: usize, far: f32, lie: &dyn Fn(f32, f32) -> f32, keep: &dyn Fn(Vec2) -> bool) {
-        let mut r = Rng::new(seed);
-        let mut stood: Vec<(Vec2, f32)> = vec![];
-        for _ in 0..n * 30 {
-            if stood.len() >= n {
-                break;
-            }
-            let p = Vec2::from_angle(r.f() * TAU) * far * r.f().sqrt();
-            let sort = if r.chance(0.50) { 0 } else if r.chance(0.7) { 1 } else { 3 };
-            let room = SORTS[sort].wide * 0.62;
-            if !keep(p) || stood.iter().any(|s| s.0.distance(p) < room + s.1) {
-                continue;
-            }
-            stood.push((p, room));
-            self.plant_sized(w, area, sort, v3(p.x, lie(p.x, p.y) - 0.1, p.y), r.f() * TAU, r.range(0.85, 1.12), r.range(0.84, 1.16));
+        self.plant_all(w, area, &stand(seed, n, far, lie, keep));
+    }
+    pub fn plant_all(&self, w: &mut World, area: usize, all: &[Stood]) {
+        for t in all {
+            self.plant_sized(w, area, t.sort, t.at, t.turn, t.size, t.tone);
         }
+    }
+}
+
+/// One tree of a wood, before it is planted.
+#[derive(Clone, Copy, Debug)]
+pub struct Stood {
+    pub at: Vec3,
+    pub sort: usize,
+    pub turn: f32,
+    pub size: f32,
+    pub tone: f32,
+}
+
+/// Where the trees of a wood would stand.
+pub fn stand(seed: u64, n: usize, far: f32, lie: &dyn Fn(f32, f32) -> f32, keep: &dyn Fn(Vec2) -> bool) -> Vec<Stood> {
+    let mut r = Rng::new(seed);
+    let mut stood: Vec<(Vec2, f32)> = vec![];
+    let mut all = vec![];
+    for _ in 0..n * 30 {
+        if stood.len() >= n {
+            break;
+        }
+        let p = Vec2::from_angle(r.f() * TAU) * far * r.f().sqrt();
+        let sort = if r.chance(0.50) { 0 } else if r.chance(0.7) { 1 } else { 3 };
+        let room = SORTS[sort].wide * 0.62;
+        if !keep(p) || stood.iter().any(|s| s.0.distance(p) < room + s.1) {
+            continue;
+        }
+        stood.push((p, room));
+        all.push(Stood { at: v3(p.x, lie(p.x, p.y) - 0.1, p.y), sort, turn: r.f() * TAU, size: r.range(0.85, 1.12), tone: r.range(0.84, 1.16) });
+    }
+    all
+}
+
+/// Something to walk into, inside the trunks of these.
+pub fn trunks(g: &mut Geo, all: &[Stood], near: impl Fn(Vec2) -> bool) {
+    for t in all.iter().filter(|t| near(v2(t.at.x, t.at.z))) {
+        let s = &SORTS[t.sort];
+        g.mat(Mat::Bark, s.bark);
+        g.cylinder(t.at, s.r * t.size * 0.86, 2.6, 10);
     }
 }
 

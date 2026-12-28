@@ -158,6 +158,83 @@ fn bees_let_nobody_in_by_day() {
     }
 }
 
+/// On the boards over the Exchange, with the wood across the water.
+fn waiting() -> Bot {
+    static BOTH: OnceLock<Arc<World>> = OnceLock::new();
+    let w = BOTH.get_or_init(|| Arc::new(places::by_name("crossing").unwrap())).clone();
+    let mut sim = Sim::new(w.clone());
+    for art in Art::ALL {
+        sim.flags.insert(art.flag().into());
+    }
+    sim.chosen = Some(Art::Ignis);
+    sim.player = Player::new(w.area_named("above-the-exchange").unwrap(), Iso::yaw(v3(0.3, -2.17, 8.2), 0.0));
+    sim.prev = sim.player;
+    Bot::new(sim)
+}
+
+#[test]
+fn the_boat_goes_over_by_itself() {
+    let mut b = waiting();
+    let r = greenwood::crossing(&mut b);
+    ok(&b, "over, and up the ride", r);
+}
+
+/// One boat in two places: where it goes through, they lie on each other.
+#[test]
+fn the_two_boats_are_one_boat() {
+    let b = waiting();
+    let w = &b.sim.world;
+    let (sea, wood) = (w.part("boat-sea").unwrap(), w.part("boat-wood").unwrap());
+    let gate = w.areas[w.parts[sea].area].portals.iter().find(|p| p.name == "sea gate").unwrap();
+    for k in 0..=20 {
+        let x = k as f32 / 20.0;
+        let (a, c) = (w.parts[sea].pose_at(x), w.parts[wood].pose_at(x));
+        let there = a.then(&gate.xf);
+        assert!(there.p.distance(c.p) < 0.002 && there.dir(Vec3::Z).distance(c.dir(Vec3::Z)) < 0.001, "at {x}: {:?} and {:?}", there.p, c.p);
+    }
+}
+
+/// It goes both ways, comes when it is rung for, and can be left at any point.
+#[test]
+fn the_boat_can_be_had_back() {
+    let mut b = waiting();
+    let (sea, wood) = ((v3(2.12, -2.4, 8.12), "to-the-greenwood"), (v3(-2.12, -0.8, 20.15), "to-high-water"));
+    let r = (|| {
+        greenwood::over(&mut b, sea.0, sea.1, "the-ride")?;
+        greenwood::over(&mut b, wood.0, wood.1, "above-the-exchange")?;
+        greenwood::over(&mut b, sea.0, sea.1, "the-ride")?;
+        // Pushed off, and out again before it has gone anywhere.
+        b.walk_to(wood.0, 0.12)?;
+        b.wait(0.4);
+        b.use_thing(wood.1)?;
+        b.sim.player.pos = v3(0.3, -0.57, 19.6);
+        b.wait(33.0);
+        b.need("ferry:wood-away")?;
+        greenwood::here(&b, "the-ride")?;
+        b.walk_to(v3(0.45, -0.57, 20.6), 0.1)?;
+        b.use_thing("wood-bell")?;
+        b.wait(33.0);
+        greenwood::over(&mut b, wood.0, wood.1, "above-the-exchange")
+    })();
+    ok(&b, "there and back, twice", r);
+}
+
+/// The tower's own save from the end of the last floor, which goes on.
+#[test]
+fn a_game_left_at_the_boat_goes_on_to_the_end() {
+    let old = serde_json::from_str(include_str!("saves/exchange-boat.json")).unwrap();
+    let mut b = Bot::new(Sim::load(Arc::new(places::tower()), &old).unwrap());
+    b.wait(0.5);
+    greenwood::here(&b, "above-the-exchange").unwrap();
+    let r = greenwood::play(&mut b);
+    ok(&b, "the whole of the Greenwood", r);
+    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "not at the end of the street");
+    // To start the next floor from: SPIRE_SAVE=$PWD/crates/sim/tests/saves/next.json
+    if let Some(to) = std::env::var_os("SPIRE_SAVE") {
+        std::fs::write(to, serde_json::to_string(&b.sim.save()).unwrap()).unwrap();
+    }
+}
+
 /// Only the oak, for whoever has the crank.
 #[test]
 fn the_oak_can_be_climbed_to_the_sky() {

@@ -284,6 +284,9 @@ pub enum Verb {
     Finish(&'static str),
     /// Sets this flag for good: opens a door, pulls a pin.
     Set(&'static str),
+    /// Sets this flag, or takes it away again: sends something off, or calls it
+    /// back. With a small bell, if `note` is more than nothing.
+    Hail { flag: &'static str, note: f32 },
     /// Sit down in a learning circle.
     Sit(&'static str),
     /// Lie down in this bed.
@@ -631,6 +634,8 @@ pub enum When {
     At(&'static str, f32),
     /// This part is on the move.
     Moves(&'static str),
+    /// The traveller is standing on this part.
+    Aboard(&'static str),
     /// The flag has been set for this many seconds.
     Since(&'static str, f32),
     /// The traveller is near this part and facing away from it.

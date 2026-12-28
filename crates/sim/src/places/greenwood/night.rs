@@ -5,7 +5,7 @@
 use super::green::board;
 use super::kit::*;
 use super::trees::Kinds;
-use super::{dial, sky, FOUR};
+use super::{dial, sky};
 use crate::geo::*;
 use crate::level::*;
 use crate::places::figures::ball;
@@ -203,7 +203,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.a.open_sky = true;
     b.a.day = Some(("night", sky));
     b.a.env = sky(0.0);
-    let d = dial("night", area, Vec3::Y * (0.15 + PLATE), 2.6, "", &[("", FOUR)]);
+    let d = dial("night", area, Vec3::Y * (0.15 + PLATE), 2.6, "", super::REST);
     let his = d.at(24.0, 1.90).with_y(0.0);
     w.dials.push(d);
     spans(w, "night", &[("night:nine", 19.5, 22.4), ("night:midnight", 22.8, 1.3), ("night:three", 1.6, 4.9), ("night:morning", 7.3, 10.9), ("night:afternoon", 13.1, 15.9), ("night:five", 16.2, 17.8), ("night:dark", 19.4, 5.0)]);

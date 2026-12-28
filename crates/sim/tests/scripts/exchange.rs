@@ -316,8 +316,9 @@ pub fn belfry(b: &mut Bot) -> Result<(), String> {
     here(b, "above-the-exchange")?;
     b.path(&[v3(-1.9, 0.0, -2.0), v3(-2.75, 0.0, -2.0), v3(-2.75, 0.0, -0.6), v3(0.0, 0.0, 0.8)])?;
     b.use_thing("lookout-book")?;
-    b.path(&[v3(0.0, 0.0, 1.6), v3(0.0, 0.0, 4.0), v3(0.3, 0.0, 8.2)])?;
-    b.use_thing("to-the-greenwood")
+    b.path(&[v3(0.0, 0.0, 1.6), v3(0.0, 0.0, 4.0), v3(0.3, 0.0, 8.2), v3(2.12, 0.0, 8.12)])?;
+    b.wait(0.4);
+    b.need("ferry:sea-aboard")
 }
 
 pub fn play(b: &mut Bot) -> Result<(), String> {

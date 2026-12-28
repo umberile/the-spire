@@ -120,7 +120,7 @@ pub fn board(b: &mut AreaBuilder, name: &str, at: Iso, (w, h): (f32, f32), size:
 
 /// Somebody at tea, clipped out of yew and sitting on a chair at the origin,
 /// facing +z. The head is for a part of its own.
-fn sitter(y: &mut Hedges, g: &mut Geo, at: &Iso, seed: u64) {
+pub fn sitter(y: &mut Hedges, g: &mut Geo, at: &Iso, seed: u64) {
     for (i, (c, h)) in [
         (v3(0.0, 0.58, 0.14), v3(0.23, 0.12, 0.29)),
         (v3(0.0, 0.88, -0.02), v3(0.235, 0.34, 0.18)),
@@ -137,8 +137,8 @@ fn sitter(y: &mut Hedges, g: &mut Geo, at: &Iso, seed: u64) {
 }
 
 /// Where the neck is, and which hats there are.
-const NECK: Vec3 = Vec3::new(0.0, 1.21, 0.0);
-fn head(y: &mut Hedges, g: &mut Geo, hat: usize, seed: u64) {
+pub const NECK: Vec3 = Vec3::new(0.0, 1.21, 0.0);
+pub fn head(y: &mut Hedges, g: &mut Geo, hat: usize, seed: u64) {
     let id = Iso::ID;
     y.lump(g, &id, v3(0.0, 0.155, 0.0), v3(0.125, 0.165, 0.140), seed * 30);
     y.lump(g, &id, v3(0.0, 0.135, 0.145), v3(0.032, 0.045, 0.045), seed * 30 + 1);

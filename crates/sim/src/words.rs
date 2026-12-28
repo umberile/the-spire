@@ -833,6 +833,30 @@ A. Quay
 
 ~Well, well. Third clause, reverse side. Somebody turned it over. C.V."),
     // The Greenwood.
+    d("ferry-book", "The ferry book", Kind::Ledger,
+"One line to a crossing. That is the rule, and I did not make it.
+
+OUT. Two sisters, for the herring market.
+
+BACK. Two sisters. No herring. They say there is no market there now, only water, and that you can hear it.
+
+OUT. Mr Vael, with a small case. Tipped.
+
+BACK. Mr Vael, with the same case, carrying it as though it were full. Asked for the tip.
+
+OUT. Nobody. It went without me.
+
+BACK. Nobody, and lower in the water.
+
+BACK. A young man with a box, who says he has been away three days. He gave me his mother's name and I had to tell him I did not know the street. He is sitting on the shore.
+
+OUT. Nobody.
+
+BACK. Nobody.
+
+~The young man has gone. He has left the box. I have not touched it, and I should not think you need telling.
+
+~I used to put the hour as well. It is the same hour all the way down."),
     d("gate-book", "The gate book", Kind::Ledger,
 "MONDAY. Opened at sunrise, twenty to six. Shut at three, so that everybody is home for their tea.
 

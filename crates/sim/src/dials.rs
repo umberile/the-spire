@@ -25,6 +25,9 @@ pub struct Dial {
     pub rest: &'static [(&'static str, f32)],
     /// Hours it can go through in a second.
     pub pace: f32,
+    /// Once this is set (never, if empty) no flame is believed any more: there
+    /// is an evening, and it goes by that.
+    pub deaf: &'static str,
 }
 
 /// Set while a dial says something from one hour up to another, and not
@@ -166,7 +169,7 @@ impl Sim {
         self.prev_hours.clone_from(&self.hours);
         for (i, d) in w.dials.iter().enumerate() {
             let alive = d.blade.is_empty() || self.flags.contains(d.blade);
-            let way = if alive { self.light_on(d) } else { None };
+            let way = if alive && (d.deaf.is_empty() || !self.flags.contains(d.deaf)) { self.light_on(d) } else { None };
             let rest = d.at_rest(self);
             let h = &mut self.hours[i];
             h.life += (alive as u8 as f32 - h.life).clamp(-0.6 * DT, 0.6 * DT);
@@ -296,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_light_on_one_side_puts_the_shadow_on_the_other() {
-        let d = Dial { id: "d", area: 0, pose: Iso::yaw(Vec3::ZERO, 0.7), reach: 3.0, blade: "", rest: &[("", 16.0)], pace: 3.0 };
+        let d = Dial { id: "d", area: 0, pose: Iso::yaw(Vec3::ZERO, 0.7), reach: 3.0, blade: "", rest: &[("", 16.0)], pace: 3.0, deaf: "" };
         for h in 0..48 {
             let h = h as f32 * 0.5;
             assert!(gap(d.hour(d.way(h)), h).abs() < 1e-3, "{h}: {}", d.hour(d.way(h)));

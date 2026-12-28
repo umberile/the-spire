@@ -609,7 +609,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.a.open_sky = true;
     b.a.day = Some(("water", sky));
     b.a.env = sky(FOUR);
-    w.dials.push(dial("water", area, DIAL + Vec3::Y * (0.15 + PLATE), 2.6, "", &[("", FOUR)]));
+    w.dials.push(dial("water", area, DIAL + Vec3::Y * (0.15 + PLATE), 2.6, "", super::REST));
     spans(w, "water", &[("water:runs", 4.5, 10.6), ("water:five", 16.5, 18.2)]);
 
     let ground = lie(34.0);

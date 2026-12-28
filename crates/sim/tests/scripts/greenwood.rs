@@ -70,6 +70,58 @@ pub fn leap(b: &mut Bot, to: Vec3) -> Res {
     Err(format!("did not land on {to:.2}: {}", b.place()))
 }
 
+/// Into the boat, wherever it is, and over.
+pub fn over(b: &mut Bot, middle: Vec3, push: &str, to: &str) -> Res {
+    b.walk_to(middle, 0.12)?;
+    b.wait(0.4);
+    b.use_thing(push)?;
+    b.wait(0.6);
+    if !b.flag("ferry:sea-moves") && !b.flag("ferry:wood-moves") {
+        return Err(format!("the boat did not go: {}", b.place()));
+    }
+    // Trying all the way to get out of it.
+    for k in 0..60 * 29 {
+        let way = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z][k / 150 % 4];
+        let h = b.sim.player.heading();
+        let mv = glam::Vec2::new(way.dot(h.cross(Vec3::Y)), way.dot(h));
+        b.tick(Input { mv, jump: k % 90 == 0, ..Default::default() });
+    }
+    b.wait(4.0);
+    here(b, to)
+}
+
+/// Over from High Water, a look about on the way up, and into the garden.
+pub fn crossing(b: &mut Bot) -> Res {
+    here(b, "above-the-exchange")?;
+    over(b, v3(2.12, -2.4, 8.12), "to-the-greenwood", "the-ride")?;
+    b.need("ferry:wood-tied")?;
+    b.path(&[v3(-2.12, -0.9, 20.15), v3(-0.3, -0.6, 20.0), v3(-0.2, -0.6, 17.0), v3(-1.6, 0.0, 15.2)])?;
+    b.need("greenwood-landing")?;
+    b.use_thing("ferry-book")?;
+    b.path(&[v3(-1.6, 0.0, 12.0), v3(-2.0, 0.0, 7.0), v3(-3.4, 0.0, 2.0), v3(-1.2, 0.5, -3.4)])?;
+    b.use_thing("wood-lamp-post")?;
+    b.path(&[v3(-5.2, 0.0, -6.0), v3(-5.4, 0.0, -12.0), v3(-4.2, 0.0, -22.0), v3(-3.0, 0.0, -33.0), v3(-3.0, 0.0, -36.4)])?;
+    b.need("angler-looked")?;
+    let from = b.sim.player.area;
+    b.walk(v3(-3.0, 0.0, -39.5), 0.05, 10.0, |s| s.player.area != from)?;
+    b.wait(0.3);
+    here(b, "porters-garden")
+}
+
+/// All of it, from High Water to the rail at the end of the street.
+pub fn play(b: &mut Bot) -> Res {
+    crossing(b)?;
+    b.walk_to(v3(0.0, 0.0, 10.1), 0.2)?;
+    agreed(b)?;
+    b.wait(14.0);
+    end_house(b)?;
+    lampman(b)?;
+    oak(b)?;
+    loft(b)?;
+    down(b)?;
+    well(b)
+}
+
 /// Throw a spark at a wick.
 pub fn set_light(b: &mut Bot, id: &str) -> Res {
     let i = b.sim.world.wicks.iter().position(|w| w.id == id).ok_or(format!("there is no {id}"))?;

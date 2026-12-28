@@ -452,7 +452,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.a.open_sky = true;
     b.a.day = Some(("orchard", sky));
     b.a.env = sky(FOUR);
-    w.dials.push(dial("orchard", area, DIAL + Vec3::Y * (0.15 + PLATE), 8.0, "orchard-blade", &[("", FOUR)]));
+    w.dials.push(dial("orchard", area, DIAL + Vec3::Y * (0.15 + PLATE), 8.0, "orchard-blade", super::REST));
     spans(w, "orchard", &[("orchard:bees", 6.0, 20.0), ("orchard:sleep", 20.0, 6.0), ("orchard:five", 16.5, 18.2)]);
 
     let ground = lie(32.0);

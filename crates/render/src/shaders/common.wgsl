@@ -141,7 +141,8 @@ fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
     var r = reflect(dir, n);
     r.y = abs(r.y) + 0.02;
     let s = max(dot(normalize(r), V.sun_dir.xyz), 0.0);
-    let deep = mix(vec3f(0.012, 0.055, 0.058), vec3f(0.03, 0.115, 0.105), pow(c, 1.5));
+    // As much light in it as there is over it: none to speak of by night.
+    let deep = mix(vec3f(0.012, 0.055, 0.058), vec3f(0.03, 0.115, 0.105), pow(c, 1.5)) * clamp(V.amb_up.z / 0.30, 0.10, 1.0);
     return mix(deep, sky_soft(normalize(r)), f) + V.sun_col.rgb * (pow(s, 420.0) * 1.6 + pow(s, 40.0) * 0.035);
 }
 
