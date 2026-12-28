@@ -465,10 +465,6 @@ fn vbl<'a>(stride: usize, mode: VertexStepMode, at: &'a [VertexAttribute]) -> Op
 
 /// What nearly everything is drawn with.
 pub fn world_shader() -> String {
-    // TEMPORARY, with .github/workflows/hunt.yml.
-    if let Some(f) = std::env::var_os("SPIRE_WORLD") {
-        return std::fs::read_to_string(f).unwrap();
-    }
     format!("{}{}\n{}", textures::prelude(), include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"))
 }
 
