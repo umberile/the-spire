@@ -74,6 +74,8 @@ fn pane(g: &mut Geo) {
 fn with_pane(y: &mut Hedges, g: &mut Geo, at: &Iso, l: f32, t: f32, seed: u64) {
     let (w, lo, hi) = PANE;
     let e = w * 0.5 + 0.03;
+    let (p, q) = (at.point(v3(-e - 0.02, lo - 0.05, -t * 0.5 - 0.4)), at.point(v3(e + 0.02, hi + 0.05, t * 0.5 + 0.4)));
+    y.clear.push((p.min(q), p.max(q)));
     let mut one = |g: &mut Geo, a: Vec3, b: Vec3, k: u64| {
         // Corners in the frame of the hedge, which is square to the garden.
         let (p, q) = (at.point(a), at.point(b));

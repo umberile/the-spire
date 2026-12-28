@@ -113,6 +113,8 @@ pub fn surround(g: &mut Geo, at: &Iso, o: Hole, t: f32) {
 pub struct Hedges {
     /// Round what, what grows there, and how near it is all to be seen.
     all: Vec<(Vec3, Foliage, f32)>,
+    /// What is kept clear in it, to be seen through.
+    pub clear: Vec<(Vec3, Vec3)>,
 }
 
 /// The wood inside something clipped, which is what holds its rounds together.
@@ -210,8 +212,11 @@ impl Hedges {
                 let face = (n + v3(r.s(), r.s(), r.s()) * 0.40).normalize();
                 let l = l * r.range(0.8, 1.2);
                 let lit = (n + (p - heart).normalize_or(n) * 0.35 + v3(r.s(), r.s(), r.s()) * 0.18).normalize();
-                let q = at.point(p - along * l * 0.5) - c;
-                g.hang(q, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, Leaf::BOUGH + 3);
+                let (foot, tip) = (at.point(p - along * l * 0.5), at.point(p + along * l * 0.5));
+                if self.clear.iter().any(|(lo, hi)| (0..=4).any(|k| { let p = foot.lerp(tip, k as f32 / 4.0); p.cmpgt(*lo).all() && p.cmplt(*hi).all() })) {
+                    continue;
+                }
+                g.hang(foot - c, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, Leaf::BOUGH + 3);
             }
         }
         self.all.push((c, g, 6.0));
