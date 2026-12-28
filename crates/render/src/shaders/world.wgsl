@@ -7,7 +7,11 @@ struct VIn {
     @location(5) m0: vec4f,
     @location(6) m1: vec4f,
     @location(7) m2: vec4f,
-    @location(8) extra: vec4f, // tint, reach at which it shrinks away (0: never)
+    // Its tint, and 0; or for what is on fire, from where, and less than 0; or
+    // for what is sown by the thousand, how light it is, how near and how far
+    // off this copy of it is the one to be seen, and the reach at which it
+    // shrinks away.
+    @location(8) extra: vec4f,
 }
 struct VOut {
     @builtin(position) @invariant clip: vec4f,
@@ -23,8 +27,11 @@ fn place(v: VIn) -> vec3f {
     var p = vec4f(v.pos, 1.0);
     let o = vec3f(v.m0.w, v.m1.w, v.m2.w);
     if (v.extra.w > 0.0) {
-        let k = 1.0 - smoothstep(v.extra.w * 0.65, v.extra.w, distance(o, V.cam.xyz));
-        p = vec4f(v.pos * k, 1.0);
+        let far = distance(o, V.cam.xyz);
+        let k = 1.0 - smoothstep(v.extra.w * 0.65, v.extra.w, far);
+        // Each has its own distance at which it is changed for a plainer one,
+        // so that they never change by the bedful.
+        p = vec4f(v.pos * k * f32(far >= v.extra.y && far < v.extra.z), 1.0);
     }
     if ((v.mat & 0x1000u) != 0u) {
         // Something that swims, nose along x: it bends more towards the tail.
@@ -50,7 +57,8 @@ fn place(v: VIn) -> vec3f {
     o.normal = vec3f(dot(v.m0.xyz, n), dot(v.m1.xyz, n), dot(v.m2.xyz, n));
     o.uv = v.uv;
     o.burn = vec4f(v.extra.xyz, max(-v.extra.w, 0.0));
-    o.color = vec4f(v.color.rgb * select(v.extra.rgb, vec3f(1.0), v.extra.w < 0.0), v.color.a);
+    let tone = select(select(v.extra.rgb, v.extra.xxx, v.extra.w > 0.0), vec3f(1.0), v.extra.w < 0.0);
+    o.color = vec4f(v.color.rgb * tone, v.color.a);
     o.mat = v.mat;
     return o;
 }
@@ -78,51 +86,6 @@ fn this_side(p: vec3f) -> bool {
 }
 @fragment fn fs_deep_clip(i: Deep) {
     if (this_side(i.pos)) { discard; }
-}
-
-// Leaves are cut out along their outlines, as softly as the picture's own dots
-// allow: each dot is kept in as many parts as the leaf covers of it.
-struct Sprig {
-    @builtin(position) @invariant clip: vec4f,
-    @location(0) @interpolate(perspective, centroid) pos: vec3f,
-    @location(1) @interpolate(perspective) uv: vec2f,
-    @location(2) @interpolate(flat) mat: u32,
-}
-@vertex fn vs_sprig(v: VIn) -> Sprig {
-    var o: Sprig;
-    o.pos = place(v);
-    o.clip = V.vp * vec4f(o.pos - V.cam.xyz, 1.0);
-    o.uv = v.uv;
-    o.mat = v.mat;
-    return o;
-}
-fn covered(i: Sprig) -> u32 {
-    let dx = dpdx(i.uv); let dy = dpdy(i.uv);
-    if ((i.mat & 0xffu) != LEAVES) { return 0xfu; }
-    let a = textureSampleGrad(tex_albedo, samp, i.uv, LEAVES, dx, dy).a;
-    // Shrunk copies of the outline run together: far off, what counts is how
-    // much of the square was leaf.
-    let small = log2(max(length(dx), length(dy)) * 1024.0 + 1e-6);
-    let edge = 0.5 - 0.045 * clamp(small - 2.0, 0.0, 5.0);
-    let soft = clamp(max(length(dx), length(dy)) * 1024.0 * 0.08, 0.05, 0.5);
-    let n = u32(clamp((a - edge) / soft + 0.5, 0.0, 1.0) * 4.0 + 0.5);
-    let odd = (u32(i.clip.x) + u32(i.clip.y)) & 1u;
-    if (n == 0u) { return 0u; }
-    if (n == 1u) { return select(8u, 4u, odd == 1u); }
-    if (n == 2u) { return select(9u, 5u, odd == 1u); }
-    if (n == 3u) { return select(11u, 7u, odd == 1u); }
-    return 0xfu;
-}
-struct Kept { @builtin(sample_mask) mask: u32 }
-@fragment fn fs_sprig(i: Sprig) -> Kept {
-    let c = covered(i);
-    if (c == 0u) { discard; }
-    return Kept(c);
-}
-@fragment fn fs_sprig_clip(i: Sprig) -> Kept {
-    let c = covered(i);
-    if (this_side(i.pos) || c == 0u) { discard; }
-    return Kept(c);
 }
 
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
@@ -413,7 +376,7 @@ fn lay_on(uv: vec2f, m: u32, l: Lie) -> Laid {
     var one = uv;
     var two = uv;
     var f = 0.0;
-    if (m == PLASTER || m == RUBBLE) {
+    if (m == PLASTER || m == RUBBLE || m == LAWN) {
         let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
         let k = floor(u);
         f = u - k;
@@ -444,7 +407,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var n = normalize(i.normal);
     let dnx = dpdx(n); let dny = dpdy(n);
     // Blades of grass are lit alike from either side.
-    let blade = m == GRASS || m == LEAVES;
+    let blade = m == GRASS;
     if (!front && !blade) { n = -n; }
 
     // Every call is written out in full wherever it stands, and there is a limit
@@ -523,7 +486,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
     n = normalize(n * sqrt(max(1.0 - dot(sm, sm), 0.05)) + tt * im * sm.x + bb * im * sm.y + bend);
     // The litter's bumps on a blade would bend it in and out of a low sun.
     if (m == GRASS) { n = geo_n; }
-    if (m == LEAVES) { n = normalize(geo_n + (tt * im * sm.x + bb * im * sm.y) * 0.8); }
     // A last grain, for when a surface is right under the nose.
     let close = smoothstep(3.6, 0.8, dist);
     if (close > 0.0 && METAL[m] < 0.5) {
@@ -537,8 +499,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var base = al.rgb * tint;
     // A blade of grass is its own colour; the litter texture is for the ground.
     if (m == GRASS) { base = tint * (0.8 + al.g * 1.6); su = vec4f(0.5, 0.5, 0.72, 1.0); }
-    // Pale on the sheet, so that one tint does for a blade and for a leaf.
-    if (m == LEAVES) { base *= 1.9; }
+    if (m == LAWN) {
+        // Its tint is the colour it comes out as. Where that is not green the
+        // turf is worn through, to earth or to sand.
+        let k = smoothstep(1.02, 1.25, tint.g / max(tint.r, 1e-3));
+        let q = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.63, 0.0) - 0.5;
+        base = tint * mix(vec3f(1.0 + (q.r * 0.5 + q.a * 0.7) * smoothstep(30.0, 4.0, dist)), al.rgb * vec3f(7.0, 4.9, 16.8), k);
+        n = normalize(mix(geo_n, n, 0.55 * k));
+        su = vec4f(0.5, 0.5, 0.86, mix(1.0, su.w, k));
+    }
     var rough = select(su.z, 0.60 + 0.30 * su.z, (i.mat & 0x200u) != 0u);
     let stone = STONE[m];
     let weather = V.horizon.w;
@@ -605,12 +574,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
     seen += dpdyFine(seen) * (0.5 - odd.y);
     seen = max(seen, vec4f(0.0));
     shine = shine * max(1.0 - seen.a, 0.0) + seen.rgb;
-    if (m == LEAVES) {
-        // Inside a tree the light has mostly been through other leaves, and
-        // there is little of the sky left in it to shine.
-        hemi = mix(hemi, dot(hemi, vec3f(0.33)) * vec3f(1.02, 1.12, 0.66), 0.7);
-        shine *= 0.22;
-    }
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
     let f0 = mix(vec3f(0.035), s.base, s.metal);

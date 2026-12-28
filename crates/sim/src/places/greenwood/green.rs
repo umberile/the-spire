@@ -382,9 +382,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     b.a.beyond = vec![(v3(-far, 2.6, -far), v3(far, 60.0, -S + 0.3)), (v3(-far, 2.6, S - 0.3), v3(far, 60.0, far)), (v3(-far, 2.6, -far), v3(-S + 0.3, 60.0, far)), (v3(S - 0.3, 2.6, -far), v3(far, 60.0, far))];
     b.a.turned = "You get down again. There are some very old tiles up here, and most of them belong to somebody.";
     w.areas.push(b.finish());
-    let m = w.meshes.len();
-    w.meshes.extend(leaves);
-    w.areas[area].groves.push(Grove { name: "the long oak", mesh: [m, m + 1, m + 2], from: [30.0, 75.0], cast: Some(m + 3), inst: vec![(Iso::new(super::oak::AT, Quat::IDENTITY), 1.0, 1.0)], on: None });
+    let leaves = w.grow(leaves, 6150);
+    w.areas[area].groves.push(Grove { name: "the long oak", wood: None, bare: 0.0, leaves, reach: 22.0, inst: vec![(Iso::new(super::oak::AT, Quat::IDENTITY), 1.0, 1.0)], on: None });
     for (y, on) in yews {
         y.plant_on(w, area, on);
     }

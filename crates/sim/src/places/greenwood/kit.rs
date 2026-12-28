@@ -17,10 +17,11 @@ use glam::{Affine3A, Quat, Vec2, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
 
 /// Old garden wall, the colour of a loaf.
-pub const BRICK: Tint = [1.0, 0.70, 0.52];
+/// What is laid over the bricks' own colour.
+pub const BRICK: Tint = [1.0, 0.97, 0.93];
 pub const COPING: Tint = [0.80, 0.74, 0.62];
 pub const YEW: Tint = [0.120, 0.190, 0.062];
-pub const TURF: Tint = [0.235, 0.330, 0.090];
+pub const TURF: Tint = [0.150, 0.215, 0.062];
 pub const PATH: Tint = [0.72, 0.58, 0.46];
 pub const LEAD: Tint = [0.33, 0.35, 0.37];
 
@@ -67,7 +68,7 @@ pub fn way(b: &mut AreaBuilder, name: &str, from: Vec2, to: Vec2, x: f32) {
 pub fn wall(g: &mut Geo, a: Vec2, b: Vec2, h: f32, holes: &[Hole]) {
     let (at, l) = run(a, b);
     g.place(at.p, at.q, |g| {
-        g.mat(Mat::Rubble, BRICK);
+        g.mat(Mat::Brick, BRICK);
         let split = std::mem::replace(&mut g.split, 3.0);
         g.wall(0.0, l, -0.4, h, THICK, holes);
         g.split = split;
@@ -77,7 +78,7 @@ pub fn wall(g: &mut Geo, a: Vec2, b: Vec2, h: f32, holes: &[Hole]) {
             if k == 0 || k == n || holes.iter().any(|o| (o.x - x).abs() < o.w * 0.5 + 0.7) {
                 continue;
             }
-            g.mat(Mat::Rubble, shade(BRICK, 0.94));
+            g.mat(Mat::Brick, shade(BRICK, 0.94));
             g.boxy(v3(x - 0.27, -0.4, -THICK * 0.5 - 0.11), v3(x + 0.27, h - 0.02, THICK * 0.5 + 0.11));
         }
         g.mat(Mat::Carved, COPING);
@@ -110,7 +111,8 @@ pub fn surround(g: &mut Geo, at: &Iso, o: Hole, t: f32) {
 /// sees is the sprigs standing off it, which are planted when all are done.
 #[derive(Default)]
 pub struct Hedges {
-    near: Vec<(Vec3, Geo, Geo)>,
+    /// Round what, what grows there, and how near it is all to be seen.
+    all: Vec<(Vec3, Foliage, f32)>,
 }
 
 /// The wood inside something clipped, which is what holds its rounds together.
@@ -143,26 +145,23 @@ impl Hedges {
     pub fn trained(&mut self, at: &[Vec3], n: Vec3, r: f32, l: f32, many: usize, sort: usize, green: Tint, seed: u64) {
         let mut q = Rng::new(seed);
         let c = at.iter().copied().sum::<Vec3>() / at.len() as f32;
-        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
-        for (g, many, l) in [(&mut fine, many, l), (&mut plain, many.div_ceil(3), l * 1.6)] {
-            for p in at {
-                for _ in 0..many {
-                    let tone = q.range(0.72, 1.28);
-                    g.tint = [green[0] * tone * q.range(0.9, 1.3), green[1] * tone, green[2] * tone];
-                    g.open = q.range(0.65, 1.0);
-                    g.sway = 0.015;
-                    let along = v3(q.s(), q.s() + 0.2, q.s()).normalize_or(Vec3::Y);
-                    let along = (along - n * along.dot(n) * 0.6 + n * 0.15).normalize_or(Vec3::Y);
-                    let p = *p + v3(q.s(), q.s(), q.s()) * r;
-                    // Never in the wall behind.
-                    let p = p + n * (0.03 - (p - at[0]).dot(n)).max(0.0);
-                    let lit = (n + Vec3::Y * 0.4 + v3(q.s(), q.s(), q.s()) * 0.35).normalize();
-                    let face = (n + v3(q.s(), q.s(), q.s()) * 0.45).normalize();
-                    g.sprig(p - along * l * 0.45 - c, along, face, lit, l * q.range(0.75, 1.25), -0.08, sort);
-                }
+        let mut g = Foliage { sway: 0.015, ..Default::default() };
+        for p in at {
+            for _ in 0..many {
+                let tone = q.range(0.78, 1.22);
+                g.tint = [green[0] * tone * q.range(0.9, 1.3), green[1] * tone, green[2] * tone];
+                g.open = q.range(0.65, 1.0);
+                let along = v3(q.s(), q.s() + 0.2, q.s()).normalize_or(Vec3::Y);
+                let along = (along - n * along.dot(n) * 0.6 + n * 0.15).normalize_or(Vec3::Y);
+                let p = *p + v3(q.s(), q.s(), q.s()) * r;
+                // Never in the wall behind.
+                let p = p + n * (0.03 - (p - at[0]).dot(n)).max(0.0);
+                let lit = (n + Vec3::Y * 0.4 + v3(q.s(), q.s(), q.s()) * 0.35).normalize();
+                let face = (n + v3(q.s(), q.s(), q.s()) * 0.45).normalize();
+                g.hang(p - along * l * 0.45 - c, along, face, lit, l * q.range(0.75, 1.25), -0.08, sort);
             }
         }
-        self.near.push((c, fine, plain));
+        self.all.push((c, g, 9.0));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -176,7 +175,7 @@ impl Hedges {
             let d = Vec3::splat(0.17);
             g.boxy(lo + v3(if on0 { 0.0 } else { d.x }, 0.0, d.z), hi - v3(if on1 { 0.0 } else { d.x }, d.y, d.z));
         });
-        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        let mut g = Foliage { sway: 0.012, ..Default::default() };
         let d = hi - lo;
         let mut faces = vec![(v3(lo.x, lo.y, hi.z), Vec3::X * d.x, Vec3::Y * d.y), (v3(hi.x, lo.y, lo.z), Vec3::NEG_X * d.x, Vec3::Y * d.y), (v3(lo.x, hi.y, hi.z), Vec3::X * d.x, Vec3::NEG_Z * d.z)];
         if !on1 {
@@ -188,29 +187,26 @@ impl Hedges {
         for (o, u, v) in faces {
             let (lu, lv) = (u.length(), v.length());
             let n = u.cross(v).normalize();
-            for (g, thick, l) in [(&mut fine, 34.0, 0.40), (&mut plain, 12.0, 0.70)] {
-                let l = f32::min(l, (lu.min(lv) * 0.9).max(0.24));
-                let many = (lu * lv * thick * (0.40f32 / l).powf(if thick > 10.0 { 1.5 } else { 0.0 })) as usize;
-                for _ in 0..many.max(4) {
-                    let p = o + u * r.f() + v * r.f();
-                    let lump = noise3((at.point(p)) * 0.9 + s) - 0.5;
-                    let p = p + n * (lump * 0.09 + r.range(-0.07, 0.03));
-                    let high = ((p.y - lo.y) / d.y).clamp(0.0, 1.0);
-                    let tone = r.range(0.80, 1.28) * mix(0.78, 1.12, high) * (1.0 + 0.5 * lump);
-                    g.tint = [YEW[0] * tone * r.range(0.9, 1.35), YEW[1] * tone, YEW[2] * tone];
-                    g.open = mix(0.62, 1.0, high);
-                    g.sway = 0.012;
-                    let along = v3(r.s(), r.s() + 0.25, r.s()).normalize_or(Vec3::Y);
-                    let along = (along - n * along.dot(n) * 0.72).normalize_or(Vec3::Y);
-                    let face = (n + v3(r.s(), r.s(), r.s()) * 0.35).normalize();
-                    let l = l * r.range(0.8, 1.2);
-                    let lit = (n + (p - heart).normalize_or(n) * 0.35 + v3(r.s(), r.s(), r.s()) * 0.22).normalize();
-                    let q = at.point(p - along * l * 0.5) - c;
-                    g.sprig(q, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, 3);
-                }
+            let l = f32::min(0.40, (lu.min(lv) * 0.9).max(0.24));
+            let many = (lu * lv * 46.0 * (0.40 / l).powf(1.5)) as usize;
+            for _ in 0..many.max(6) {
+                let p = o + u * r.f() + v * r.f();
+                let lump = noise3((at.point(p)) * 0.9 + s) - 0.5;
+                let p = p + n * (lump * 0.09 + r.range(-0.09, 0.03));
+                let high = ((p.y - lo.y) / d.y).clamp(0.0, 1.0);
+                let tone = r.range(0.84, 1.20) * mix(0.84, 1.10, high) * (1.0 + 0.5 * lump);
+                g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
+                g.open = mix(0.66, 1.0, high);
+                let along = v3(r.s(), r.s() + 0.25, r.s()).normalize_or(Vec3::Y);
+                let along = (along - n * along.dot(n) * 0.72).normalize_or(Vec3::Y);
+                let face = (n + v3(r.s(), r.s(), r.s()) * 0.40).normalize();
+                let l = l * r.range(0.8, 1.2);
+                let lit = (n + (p - heart).normalize_or(n) * 0.35 + v3(r.s(), r.s(), r.s()) * 0.18).normalize();
+                let q = at.point(p - along * l * 0.5) - c;
+                g.hang(q, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, Leaf::BOUGH + 3);
             }
         }
-        self.near.push((c, fine, plain));
+        self.all.push((c, g, 7.0));
     }
 
     pub fn plant(self, w: &mut World, area: usize) {
@@ -219,10 +215,10 @@ impl Hedges {
 
     /// All of it on one part, in that part's own terms.
     pub fn plant_on(self, w: &mut World, area: usize, on: Option<usize>) {
-        for (c, fine, plain) in self.near {
-            let m = w.meshes.len();
-            w.meshes.extend([fine.mesh, plain.mesh]);
-            w.areas[area].groves.push(Grove { name: "yew", mesh: [m, m + 1, m + 1], from: [13.0, 1e9], cast: None, inst: vec![(Iso::new(c, Quat::IDENTITY), 1.0, 1.0)], on });
+        for (c, g, reach) in self.all {
+            let seed = w.leaves.len() as u64;
+            let leaves = w.grow(g, seed);
+            w.areas[area].groves.push(Grove { name: "yew", wood: None, bare: 0.0, leaves, reach, inst: vec![(Iso::new(c, Quat::IDENTITY), 1.0, 1.0)], on });
         }
     }
 
@@ -234,26 +230,23 @@ impl Hedges {
             g.mat(Mat::Grass, shade(YEW, 0.42));
             g.with(Affine3A::from_scale_rotation_translation((half - 0.055).max(Vec3::splat(0.02)), Quat::IDENTITY, c), |g| ball(g, 12));
         });
-        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
+        let mut g = Foliage { sway: 0.004, ..Default::default() };
         let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
-        for (g, thick, l) in [(&mut fine, 210.0, 0.17f32), (&mut plain, 60.0, 0.30)] {
-            let l = l.min(half.min_element() * 1.5);
-            for _ in 0..(face * thick) as usize + 14 {
-                let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
-                let n = (d / half).normalize();
-                let p = c + d * half * r.range(0.86, 1.0);
-                let tone = r.range(0.80, 1.28) * mix(0.72, 1.14, d.y * 0.5 + 0.5);
-                g.tint = [YEW[0] * tone * r.range(0.9, 1.35), YEW[1] * tone, YEW[2] * tone];
-                g.open = mix(0.55, 1.0, d.y * 0.5 + 0.5);
-                g.sway = 0.004;
-                let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
-                let along = (along - n * along.dot(n) * 0.80).normalize_or(Vec3::Y);
-                let up = (n + v3(r.s(), r.s(), r.s()) * 0.30).normalize();
-                let l = l * r.range(0.8, 1.2);
-                g.sprig(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, 3);
-            }
+        let l = f32::min(0.18, half.min_element() * 1.5);
+        for _ in 0..(face * 230.0) as usize + 14 {
+            let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
+            let n = (d / half).normalize();
+            let p = c + d * half * r.range(0.86, 1.0);
+            let tone = r.range(0.84, 1.20) * mix(0.80, 1.12, d.y * 0.5 + 0.5);
+            g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
+            g.open = mix(0.62, 1.0, d.y * 0.5 + 0.5);
+            let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
+            let along = (along - n * along.dot(n) * 0.80).normalize_or(Vec3::Y);
+            let up = (n + v3(r.s(), r.s(), r.s()) * 0.30).normalize();
+            let l = l * r.range(0.8, 1.2);
+            g.hang(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, Leaf::BOUGH + 3);
         }
-        self.near.push((mid, fine, plain));
+        self.all.push((mid, g, 5.0));
     }
 
     /// Somebody clipped out of one bush: limbs that run together, each a string
@@ -276,32 +269,29 @@ impl Hedges {
             }
         });
         let mid = at.point(all.iter().map(|a| a.0).sum::<Vec3>() / all.len() as f32);
-        let (mut fine, mut plain) = (Geo::new(Mat::Leaves), Geo::new(Mat::Leaves));
-        for (g, thick, most) in [(&mut fine, 420.0, 0.105f32), (&mut plain, 130.0, 0.19)] {
-            for (i, &(c, half)) in all.iter().enumerate() {
-                let l = most.min(half.min_element() * 1.3);
-                let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
-                for _ in 0..(face * thick) as usize + 6 {
-                    let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
-                    let out = c + d * half;
-                    if all.iter().enumerate().any(|(j, &(c, h))| j != i && ((out - c) / h).length_squared() < 0.94) {
-                        continue;
-                    }
-                    let n = (d / half).normalize();
-                    let p = c + d * half * r.range(0.90, 1.0);
-                    let tone = r.range(0.84, 1.20) * mix(0.74, 1.12, n.y * 0.5 + 0.5);
-                    g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
-                    g.open = mix(0.58, 1.0, n.y * 0.5 + 0.5);
-                    g.sway = 0.003;
-                    let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
-                    let along = (along - n * along.dot(n) * 0.92).normalize_or(Vec3::Y);
-                    let up = (n + v3(r.s(), r.s(), r.s()) * 0.22).normalize();
-                    let l = l * r.range(0.8, 1.2);
-                    g.sprig(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, 3);
+        let mut g = Foliage { sway: 0.003, ..Default::default() };
+        for (i, &(c, half)) in all.iter().enumerate() {
+            let l = f32::min(0.11, half.min_element() * 1.3);
+            let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
+            for _ in 0..(face * 440.0) as usize + 6 {
+                let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
+                let out = c + d * half;
+                if all.iter().enumerate().any(|(j, &(c, h))| j != i && ((out - c) / h).length_squared() < 0.94) {
+                    continue;
                 }
+                let n = (d / half).normalize();
+                let p = c + d * half * r.range(0.90, 1.0);
+                let tone = r.range(0.86, 1.16) * mix(0.82, 1.10, n.y * 0.5 + 0.5);
+                g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
+                g.open = mix(0.64, 1.0, n.y * 0.5 + 0.5);
+                let along = v3(r.s(), r.s() + 0.2, r.s()).normalize_or(Vec3::Y);
+                let along = (along - n * along.dot(n) * 0.92).normalize_or(Vec3::Y);
+                let up = (n + v3(r.s(), r.s(), r.s()) * 0.22).normalize();
+                let l = l * r.range(0.8, 1.2);
+                g.hang(at.point(p - along * l * 0.5) - mid, at.dir(along), at.dir(up), at.dir(n), l, 0.0, Leaf::BOUGH + 3);
             }
         }
-        self.near.push((mid, fine, plain));
+        self.all.push((mid, g, 4.0));
     }
 }
 
@@ -323,7 +313,7 @@ pub fn lie(flat: f32) -> impl Fn(f32, f32) -> f32 {
 
 pub fn land(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, hole: Option<(Vec2, Vec2)>) {
     let n = 48;
-    g.mat(Mat::Grass, shade(TURF, 0.80));
+    g.mat(Mat::Lawn, TURF);
     // Fine in the middle and coarse at the edge.
     let c = |i: usize| { let t = i as f32 / n as f32 * 2.0 - 1.0; far * t * (0.35 + 0.65 * t * t) };
     for i in 0..n {
@@ -351,7 +341,7 @@ pub fn land_round(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, lo: Vec2
         v
     };
     let (xs, zs) = (lines(lo.x, hi.x), lines(lo.y, hi.y));
-    g.mat(Mat::Grass, shade(TURF, 0.80));
+    g.mat(Mat::Lawn, TURF);
     for x in xs.windows(2) {
         for z in zs.windows(2) {
             if x[0] >= lo.x - 1e-3 && x[1] <= hi.x + 1e-3 && z[0] >= lo.y - 1e-3 && z[1] <= hi.y + 1e-3 {
@@ -367,7 +357,7 @@ pub fn land_round(g: &mut Geo, far: f32, lie: &dyn Fn(f32, f32) -> f32, lo: Vec2
 
 /// Mown grass over a rectangle, level.
 pub fn turf(g: &mut Geo, lo: Vec2, hi: Vec2) {
-    g.mat(Mat::Grass, shade(TURF, 0.80));
+    g.mat(Mat::Lawn, TURF);
     let n = (((hi - lo).max_element()) / 4.0).ceil().max(1.0) as usize;
     let at = |i: usize, j: usize| { let t = v2(i as f32, j as f32) / n as f32; v3(lo.x + (hi.x - lo.x) * t.x, 0.0, lo.y + (hi.y - lo.y) * t.y) };
     for i in 0..n {
@@ -430,8 +420,8 @@ pub fn sown(w: &mut World) -> Sown {
         let fat = if near { 1.0 } else { 2.4 };
         let n = |v: f32| (v * k) as usize;
         let rings = if near { 3 } else { 1 };
-        w.meshes.push(tuft(61, n(26.0), rings, 0.30, (0.035, 0.085), 0.0060 * fat, [0.075, 0.115, 0.030], [0.250, 0.360, 0.095], false));
-        w.meshes.push(tuft(62, n(30.0), rings, 0.34, (0.20, 0.55), 0.0068 * fat, [0.085, 0.120, 0.034], [0.340, 0.390, 0.120], false));
+        w.meshes.push(tuft(61, n(34.0), if near { 2 } else { 1 }, 0.26, (0.030, 0.070), 0.0036 * fat, [0.105, 0.150, 0.043], [0.200, 0.290, 0.086], false));
+        w.meshes.push(tuft(62, n(30.0), rings, 0.34, (0.20, 0.55), 0.0068 * fat, [0.085, 0.120, 0.034], [0.290, 0.345, 0.115], false));
         w.meshes.push(flowers(63, n(46.0), 0.30, (0.38, 0.60), near, Bloom::Spike([0.36, 0.25, 0.62])));
         w.meshes.push(flowers(64, n(12.0), 0.26, (0.10, 0.17), near, Bloom::Star([0.92, 0.90, 0.84])));
         w.meshes.push(flowers(65, n(9.0), 0.20, (0.80, 1.45), near, Bloom::Bells([0.66, 0.27, 0.50])));
@@ -701,8 +691,8 @@ mod tests {
     fn a_hedge_is_leafy_all_round() {
         let mut h = Hedges::default();
         h.boxed(&mut Geo::default(), Vec3::ZERO, v3(1.1, 1.05, 1.1), 80);
-        let (c, fine, _) = &h.near[0];
-        let mids: Vec<Vec3> = fine.mesh.verts.chunks(4).map(|q| q.iter().map(|v| v.p()).sum::<Vec3>() / 4.0 + *c).collect();
+        let (c, g, _) = &h.all[0];
+        let mids: Vec<Vec3> = g.all.iter().map(|l| (l.foot() + l.tip()) * 0.5 + *c).collect();
         for (name, n) in [("+x", Vec3::X), ("-x", Vec3::NEG_X), ("+z", Vec3::Z), ("-z", Vec3::NEG_Z), ("+y", Vec3::Y)] {
             let far = v3(0.55, 0.525, 0.55).dot(n) + 0.55 - 0.025 * n.y;
             let k = mids.iter().filter(|p| p.dot(n) > far - 0.15).count();

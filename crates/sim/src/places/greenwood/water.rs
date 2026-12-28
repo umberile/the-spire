@@ -161,7 +161,7 @@ fn banks(b: &mut AreaBuilder) {
             }
         }
         // It goes out under the wall, through bars.
-        g.mat(Mat::Rubble, BRICK);
+        g.mat(Mat::Brick, BRICK);
         g.boxy(v3(L.0 - 0.1, -0.9, Z0 - 0.2), v3(L.1 + 0.1, 0.1, Z0 + 0.2));
         g.mat(Mat::Slate, [0.012, 0.014, 0.014]);
         g.boxy(v3(L.0 - 0.1, -3.7, Z0 - 0.25), v3(L.1 + 0.1, -0.85, Z0 - 0.1));

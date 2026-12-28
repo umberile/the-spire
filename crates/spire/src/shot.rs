@@ -151,6 +151,57 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `spire film <world> <folder> <WxH> [q0|q1|q2] <pictures> view view...`: a walk from
+/// each view to the next, that many pictures to a stretch and a sixtieth of a second apart,
+/// with everything kept from one picture to the next as it is in play. Shimmer, popping and
+/// shadows that jump are only to be seen like this.
+pub fn film(args: &[String]) -> Result<(), String> {
+    let [world, dir, size, rest @ ..] = args else {
+        return Err("usage: spire film <world> <folder> <WxH> [q0|q1|q2] <pictures> view view ...".into());
+    };
+    let (w, h) = size.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or("size must look like 1280x720")?;
+    let (q, rest) = match rest.first().map(|s| s.as_str()) {
+        Some("q0") => (0, &rest[1..]),
+        Some("q1") => (1, &rest[1..]),
+        Some("q2") => (2, &rest[1..]),
+        _ => (2, rest),
+    };
+    let n: usize = rest.first().and_then(|n| n.parse().ok()).ok_or("how many pictures to a stretch?")?;
+    let world = std::sync::Arc::new(spire_sim::places::by_name(world).ok_or_else(|| format!("no world called {world}"))?);
+    let mut r = renderer(Quality::level(q))?;
+    r.set_world(&world);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut sim = spire_sim::sim::Sim::new(world.clone());
+    for _ in 0..90 {
+        sim.tick(&Default::default());
+    }
+    let views = rest[1..].iter().map(|v| parse(v, &world)).collect::<Result<Vec<_>, _>>()?;
+    let mut k = 0;
+    let mut eyes = None;
+    for (a, b) in views.iter().zip(&views[1..]) {
+        for i in 0..n {
+            let t = i as f32 / n as f32;
+            sim.tick(&Default::default());
+            sim.shine();
+            let mix = |x: f32, y: f32| x + (y - x) * t;
+            let mut f = Frame::of(&sim, 1.0, mix(a.fov, b.fov).to_radians(), Vec3::ZERO, glam::Vec2::ZERO);
+            let q = Quat::from_rotation_y(mix(a.yaw, b.yaw).to_radians()) * Quat::from_rotation_x(mix(a.pitch, b.pitch).to_radians());
+            f.seen_from(Camera { area: a.area, pose: Iso::new(a.pos.lerp(b.pos, t), q), fov: mix(a.fov, b.fov).to_radians() });
+            f.exposure = *eyes.get_or_insert_with(|| f.meter());
+            if k == 0 {
+                // What is kept from before, and what comes a little late, is all there.
+                for _ in 0..8 {
+                    r.snapshot(w, h, Some(&f));
+                }
+            }
+            let px = r.snapshot(w, h, Some(&f));
+            save_png(&Path::new(dir).join(format!("{k:04}.png")), w, h, &px)?;
+            k += 1;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

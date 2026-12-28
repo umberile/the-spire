@@ -173,8 +173,9 @@ fn everything_rests_hangs_or_is_fixed() {
 /// The wood of whichever trees have something hanging inside their reach.
 fn bark(w: &World, a: &Area, hung: &[(Vec3, Vec3)]) -> Bvh {
     let mut all = vec![];
-    for g in a.groves.iter().filter(|g| g.cast.is_some() && g.on.is_none()) {
-        let m = &w.meshes[g.mesh[0]];
+    for g in a.groves.iter().filter(|g| g.on.is_none()) {
+        let Some([m, _]) = g.wood else { continue };
+        let m = &w.meshes[m];
         let wide = m.verts.iter().map(|v| v.p().length()).fold(0.0, f32::max);
         for (at, size, _) in &g.inst {
             let r = wide * size;
@@ -182,11 +183,8 @@ fn bark(w: &World, a: &Area, hung: &[(Vec3, Vec3)]) -> Bvh {
                 continue;
             }
             for t in m.idx.chunks_exact(3) {
-                let v = [t[0], t[1], t[2]].map(|i| m.verts[i as usize]);
-                if v[0].mat & 0xff == Mat::Bark as u32 {
-                    let [x, y, z] = v.map(|v| at.point(v.p() * *size));
-                    all.extend(Tri::new(x, y, z, 0, 0, false));
-                }
+                let [x, y, z] = [t[0], t[1], t[2]].map(|i| at.point(m.verts[i as usize].p() * *size));
+                all.extend(Tri::new(x, y, z, 0, 0, false));
             }
         }
     }
@@ -236,7 +234,7 @@ fn every_tree_in_reach_has_a_trunk() {
     let mut met = 0;
     for (w, a) in areas() {
         let ways: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.iter().copied()).chain([a.spawn.p]).collect();
-        for g in a.groves.iter().filter(|g| g.cast.is_some()) {
+        for g in a.groves.iter().filter(|g| g.wood.is_some()) {
             for (at, _, _) in &g.inst {
                 let foot = at.p + Vec3::Y * 1.0;
                 let near = ways.iter().any(|p| {

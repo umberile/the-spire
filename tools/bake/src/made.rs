@@ -45,6 +45,9 @@ pub fn all() -> Vec<Recipe> {
         r("glass", glass, None, 0.9),
         r("firmament", firmament, None, 1.0),
         r("leaves", leaves, None, 0.7),
+        r("boughs", boughs, None, 0.7),
+        r("lawn", lawn, Some([0.150, 0.215, 0.062]), 0.9),
+        r("brick", brick, Some([0.390, 0.205, 0.135]), 0.9),
     ]
 }
 
@@ -929,4 +932,263 @@ fn leaves() -> Skin {
         }
         dot(h, c, 0.62)
     })
+}
+
+/// What stands on a bough: a leaf, or a needle.
+struct Blade {
+    at: (f32, f32),
+    to: (f32, f32),
+    l: f32,
+    fat: f32,
+    id: i32,
+    /// How light the twig it is on is, among the others.
+    tone: f32,
+}
+
+/// Four boughs, two by two, laid out as `leaves` are and cut out the same way,
+/// but each a yard of branch with some hundreds of leaves and daylight between
+/// its twigs: lime, birch, oak and yew. What trees and hedges are covered with.
+fn boughs() -> Skin {
+    struct Sort {
+        twigs: i32,
+        long: f32,
+        subs: i32,
+        each: i32,
+        l: f32,
+        fat: f32,
+        /// How far along a twig the first leaf stands.
+        bare: f32,
+        splay: f32,
+    }
+    const SORTS: [Sort; 4] = [
+        Sort { twigs: 9, long: 0.50, subs: 4, each: 4, l: 0.066, fat: 0.92, bare: 0.30, splay: 1.05 },
+        Sort { twigs: 10, long: 0.48, subs: 5, each: 5, l: 0.048, fat: 0.78, bare: 0.25, splay: 0.95 },
+        Sort { twigs: 8, long: 0.50, subs: 4, each: 5, l: 0.078, fat: 0.66, bare: 0.42, splay: 1.08 },
+        Sort { twigs: 17, long: 0.44, subs: 6, each: 13, l: 0.036, fat: 0.25, bare: 0.0, splay: 1.10 },
+    ];
+    type Stroke = ((f32, f32), (f32, f32), f32);
+    let grow = |t: i32| -> (Vec<Stroke>, Vec<Blade>) {
+        let k = &SORTS[t as usize];
+        let mut n = 0;
+        let mut r = || {
+            n += 1;
+            rnd(n, t, 951)
+        };
+        let (mut wood, mut out): (Vec<Stroke>, Vec<Blade>) = (vec![], vec![]);
+        let inside = |p: (f32, f32)| p.0.abs() < 0.478 && p.1 > 0.012 && p.1 < 0.985;
+        // One twig: from where, which way, how long, and whether it has its own.
+        let mut todo: Vec<((f32, f32), f32, f32, i32, f32)> = vec![((0.0, 0.0), 0.0, 0.80, 2, 0.75)];
+        while let Some((from, way, long, rank, tone)) = todo.pop() {
+            let steps = 12;
+            let bow = (r() - 0.5) * if rank == 2 { 0.35 } else { 0.9 };
+            let mut line = vec![(from, way)];
+            for i in 0..steps {
+                let (p, a) = line[i];
+                // Twigs lift their ends towards the light, which is up the bough.
+                let a = a + bow / steps as f32 - if rank < 2 { a * 0.035 } else { 0.0 };
+                let d = long / steps as f32;
+                line.push(((p.0 + a.sin() * d, p.1 + a.cos() * d), a));
+            }
+            let w = [0.0013, 0.0022, 0.0040][rank as usize];
+            for (i, q) in line.windows(2).enumerate() {
+                if inside(q[1].0) {
+                    wood.push((q[0].0, q[1].0, w * (1.0 - 0.6 * i as f32 / steps as f32)));
+                }
+            }
+            let at = |f: f32| {
+                let x = f * steps as f32;
+                let i = (x as usize).min(steps - 1);
+                let g = x - i as f32;
+                let (a, b) = (line[i], line[i + 1]);
+                ((lerp(a.0.0, b.0.0, g), lerp(a.0.1, b.0.1, g)), a.1)
+            };
+            if rank > 0 {
+                let many = if rank == 2 { k.twigs } else { k.subs };
+                for j in 0..many {
+                    let f = if rank == 2 { 0.045 + 0.92 * (j as f32 + 0.5 * r()) / many as f32 } else { k.bare + (0.95 - k.bare) * (j as f32 + 0.6 * r()) / many as f32 };
+                    let (p, a) = at(f);
+                    let s = if j % 2 == 0 { 1.0 } else { -1.0 };
+                    // Longest a third of the way out, and never two alike.
+                    let share = if rank == 2 { k.long * (1.0 - (1.9 * f - 0.65).abs().powf(1.6) * 0.62) } else { long * (0.52 - 0.26 * f) };
+                    todo.push((p, a + s * k.splay * (1.12 - 0.45 * f + 0.4 * (r() - 0.5)), share * (0.62 + 0.62 * r()), rank - 1, if rank == 2 { 0.50 + 0.75 * r() } else { tone * (0.88 + 0.24 * r()) }));
+                }
+            }
+            // Leaves by turns to either side, and one at the end.
+            let each = if rank == 2 { k.each * 2 } else if rank == 1 { k.each * 2 } else { k.each };
+            for j in 0..=each {
+                let f = if j == each { 1.0 } else { lerp(k.bare.max((rank as f32) * 0.18), 0.98, (j as f32 + 0.5 * r()) / each as f32) };
+                let (p, a) = at(f);
+                let s = if j % 2 == 0 { 1.0 } else { -1.0 };
+                let a = a + if j == each { 0.0 } else { s * lerp(1.15, 0.60, f) } + 0.7 * (r() - 0.5) * (1.0 - 0.6 * (t == 3) as i32 as f32);
+                let l = k.l * (0.66 + 0.50 * r());
+                // Seldom seen flat on.
+                let fat = k.fat * (0.45 + 0.60 * r());
+                if inside((p.0 + a.sin() * l, p.1 + a.cos() * l)) && inside(p) {
+                    out.push(Blade { at: p, to: (a.sin(), a.cos()), l, fat, id: out.len() as i32, tone });
+                }
+            }
+        }
+        // Whichever lies on top has nothing to do with which grew first.
+        out.sort_by(|a, b| (rnd(a.id, t, 952) * 0.6 + a.tone).total_cmp(&(rnd(b.id, t, 952) * 0.6 + b.tone)));
+        out.iter_mut().enumerate().for_each(|(i, b)| b.id = i as i32);
+        (wood, out)
+    };
+    let all: Vec<_> = (0..4).map(grow).collect();
+    Skin::paint(2.0, |u, v| {
+        let t = (u * 2.0) as usize + 2 * (v * 2.0) as usize;
+        let (x, y) = ((u * 2.0).fract() - 0.5, (v * 2.0).fract());
+        let (wood, leaves) = &all[t];
+        let mut out = 1.0f32;
+        for (a, b, w) in wood {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let q = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            out = out.min(((x - a.0 - dx * q).powi(2) + (y - a.1 - dy * q).powi(2)).sqrt() - w);
+        }
+        let mut c = [0.40, 0.33, 0.24];
+        let mut dome = 0.45;
+        for l in leaves {
+            let (dx, dy) = (x - l.at.0, y - l.at.1);
+            let s = (dx * l.to.0 + dy * l.to.1) / l.l;
+            if !(-0.25..1.25).contains(&s) {
+                continue;
+            }
+            let w = (dy * l.to.0 - dx * l.to.1) / l.l;
+            let q = s.clamp(0.0, 1.0);
+            let half = l.fat
+                * match t {
+                    // A heart on a stalk, a kite, an oak leaf, a needle.
+                    0 => 0.95 * ((q - 0.14) / 0.86).max(0.0).powf(0.42) * (1.0 - q).powf(0.72),
+                    1 => 1.02 * ((q - 0.12) / 0.88).max(0.0).powf(0.55) * (1.0 - q).powf(0.80),
+                    2 => 0.98 * q.powf(0.95) * (1.0 - q).powf(0.45) * (0.82 + 0.24 * (q * 21.0 + 0.4).sin()) * 1.25,
+                    _ => (4.0 * q * (1.0 - q)).powf(0.35) * 0.5,
+                };
+            let half = half.max(if q < 0.2 { 0.018 } else { 0.0 });
+            let side = (w.abs() - half) * 0.86;
+            let d = if s == q { side } else { side.max(0.0).hypot(s - q) } * l.l;
+            out = out.min(d);
+            if d < 0.0 {
+                let order = l.id as f32 / leaves.len() as f32;
+                let (a, gold) = (rnd(l.id, 5, 953), rnd(l.id, 6, 954));
+                let rib = smooth(0.030, 0.008, w.abs()) * (t != 3) as i32 as f32;
+                let vein = smooth(0.80, 0.97, ((s * 7.0 - w.abs() * 6.0) * TAU).cos()) * smooth(0.0, 0.05, w.abs()) * (t != 3) as i32 as f32;
+                // A leaf bends down its middle, and one half of it takes the light.
+                let lean = if (w > 0.0) == (a > 0.5) { 1.10 } else { 0.90 };
+                let k = l.tone * (0.55 + 0.45 * order.powf(0.8)) * (0.74 + 0.52 * a) * lean * (1.0 + 0.20 * rib + 0.06 * vein) * (0.88 + 0.16 * q);
+                c = mul([0.68 + 0.20 * gold, 0.78, 0.60 - 0.14 * gold], k);
+                dome = 0.52 + 0.40 * order * smooth(0.0, 0.020, -d) - 0.08 * rib - 0.03 * vein + if w > 0.0 { 0.06 } else { -0.06 };
+            }
+        }
+        let reach = 0.010;
+        let h = if out < 0.0 { reach * dome.clamp(0.05, 1.0) } else { -out.min(reach) };
+        if out > 0.0 {
+            c = [0.42, 0.45, 0.30];
+        }
+        dot(h, c, 0.62)
+    })
+}
+
+/// A lawn cut that morning, from straight above: short blades lying every way.
+fn lawn() -> Skin {
+    let m = 1.1;
+    Skin::paint(m, |u, v| {
+        let tuft = fbm(u, v, 9, 4, 0.6, 961);
+        let mut top = 0.0f32;
+        let mut c = mul([0.30, 0.27, 0.16], 0.30);
+        // Three storeys of blades, each over the one before.
+        for (layer, (cells, long, wide)) in [(46i32, 0.050f32, 0.0019f32), (52, 0.042, 0.0018), (58, 0.034, 0.0017)].into_iter().enumerate() {
+            let side = m / cells as f32;
+            let (gx, gy) = (u * cells as f32, v * cells as f32);
+            let reach = (long * 1.15 / side).ceil() as i32;
+            for j in -reach..=reach {
+                for i in -reach..=reach {
+                    let (ci, cj) = (gx.floor() as i32 + i, gy.floor() as i32 + j);
+                    let (wi, wj) = (ci.rem_euclid(cells), cj.rem_euclid(cells));
+                    for b in 0..3 {
+                        let id = wi * 211 + wj * 7919 + b * 104_729 + layer as i32 * 1_299_709;
+                        let r = |k: i32| rnd(id, k, 962);
+                        let (px, py) = ((ci as f32 + r(1) - gx) * side, (cj as f32 + r(2) - gy) * side);
+                        let l = long * (0.55 + 0.6 * r(3));
+                        if px * px + py * py > l * l {
+                            continue;
+                        }
+                        // Neighbours lean the same way, more or less.
+                        let lean = 5.0 * rnd(wi / 4, wj / 4, 963 + layer as u32) + 2.6 * (r(4) - 0.5);
+                        let (dx, dy) = (lean.cos(), lean.sin());
+                        let s = -(px * dx + py * dy) / l;
+                        if !(0.0..1.0).contains(&s) {
+                            continue;
+                        }
+                        let curl = (r(5) - 0.5) * 0.30 * l * s * s;
+                        let w = -(py * dx - px * dy) - curl;
+                        let half = wide * (0.7 + 0.6 * r(6)) * (1.0 - s * s * 0.75);
+                        if w.abs() > half {
+                            continue;
+                        }
+                        let h = (0.005 + 0.006 * layer as f32) * (0.4 + s * (1.3 - 0.7 * s)) + 0.004 * r(7) + 0.0008 * (1.0 - (w / half).abs());
+                        if h > top {
+                            top = h;
+                            let dry = smooth(0.90, 0.97, r(8));
+                            let g = mix([0.50, 0.74, 0.17], [0.72, 0.84, 0.28], r(9));
+                            let g = mix(g, [0.88, 0.76, 0.42], dry * 0.8);
+                            c = mul(g, (0.26 + 0.15 * layer as f32 + 0.40 * s) * (0.80 + 0.35 * r(10)) * (1.0 + if w > 0.0 { 0.10 } else { -0.10 }));
+                        }
+                    }
+                }
+            }
+        }
+        dot(top + tuft * 0.004, mul(c, 1.0 + 0.30 * tuft), 0.80)
+    })
+}
+
+/// Old garden brick in Flemish bond, soft and orange, the odd end burnt blue
+/// in the kiln, the lime weathered back from its edges and lichen on it all.
+fn brick() -> Skin {
+    let (m, courses, pairs) = (2.7f32, 36i32, 8i32);
+    let s = Skin::paint(m, |u, v| {
+        let (wx, wy) = (fbm(u, v, 40, 3, 0.8, 971) * 0.0011, fbm(u, v, 40, 3, 0.8, 972) * 0.0011);
+        let (u1, v1) = (u + wx, v + wy);
+        let y = v1 * courses as f32;
+        let row = y.floor() as i32;
+        let hh = m / courses as f32 * 0.5;
+        let pair = m / pairs as f32;
+        // A long one and a short one by turns, and the courses half a turn out.
+        let x = u1 * pairs as f32 + if row.rem_euclid(2) == 0 { 0.0 } else { 0.5 };
+        let i = x.floor() as i32;
+        let f = x - i as f32;
+        let (id, mid, hw) = if f < 0.667 { (i.rem_euclid(pairs) * 2, 0.3335, 0.3335 * pair) } else { (i.rem_euclid(pairs) * 2 + 1, 0.8335, 0.1665 * pair) };
+        let row = row.rem_euclid(courses);
+        let r = |k: u32| rnd(id, row, 973 + k);
+        let (bx, by) = ((f - mid) * pair + (r(1) - 0.5) * 0.004, (y - y.floor() - 0.5) * hh * 2.0 + (r(2) - 0.5) * 0.004 + (f - mid) * pair * (r(3) - 0.5) * 0.02);
+        let chip = (fbm(u, v, 60, 4, 0.7, 974) * 1.7 - 0.30).max(0.0) * 0.020;
+        let corner = 0.007;
+        let (dx, dy) = (hw - 0.0045 - bx.abs(), hh - 0.0045 - by.abs());
+        let (qx, qy) = ((corner - dx).max(0.0), (corner - dy).max(0.0));
+        let d = if qx > 0.0 && qy > 0.0 { corner - (qx * qx + qy * qy).sqrt() } else { dx.min(dy) } - chip * smooth(0.02, 0.0, dx.min(dy)) - 0.001;
+        let k = (d / 0.007).clamp(0.0, 1.0);
+        let face = (1.0 - (1.0 - k) * (1.0 - k)).sqrt();
+        // Some have lost their face to the frost.
+        let blown = smooth(0.72, 0.80, r(4)) * smooth(-0.15, 0.10, fbm(u, v, 18, 4, 0.7, 975));
+        let grain = fbm(u, v, 150, 3, 0.6, 976);
+        let fold = fbm(u, v, 44, 3, 0.6, 977);
+        let stone = face * (0.0095 + 0.004 * (r(5) - 0.5)) + grain * 0.0007 + fold * 0.0010 - blown * (0.0040 + 0.0025 * fold);
+        let lime = 0.0035 + fbm(u, v, 30, 5, 0.8, 978) * 0.0028 + grain * 0.0006;
+        let on = smooth(-0.0005, 0.0010, stone - lime);
+        const T: [C; 6] = [[0.66, 0.29, 0.17], [0.72, 0.35, 0.20], [0.60, 0.24, 0.15], [0.74, 0.40, 0.25], [0.55, 0.23, 0.16], [0.68, 0.33, 0.22]];
+        let mut c = mul(T[(r(6) * 5.99) as usize], 0.62 + 0.46 * r(7));
+        // The short ends that faced the fire.
+        if id % 2 == 1 && r(8) > 0.72 {
+            c = mix(c, [0.17, 0.14, 0.16], 0.72);
+        }
+        c = mul(c, 1.0 + 0.20 * fold + 0.16 * grain + 0.14 * fbm(u, v, 12, 4, 0.7, 979));
+        c = mix(c, mul(c, 1.28), blown * 0.6);
+        let mortar = mul([0.62, 0.54, 0.43], 0.72 + 0.22 * fbm(u, v, 26, 4, 0.7, 980) + 0.12 * grain);
+        let mut c = mix(mortar, c, on);
+        // Lichen, in rounds, and a bloom of salt.
+        let l = worley(u * 26.0, v * 26.0, 26, 26, 1.0, 1.0, 0.95, 981);
+        let spot = smooth(0.34, 0.26, l.f1 + 0.16 * fbm(u, v, 60, 3, 0.6, 982)) * smooth(0.80, 0.84, rnd(l.id as i32, 1, 983));
+        c = mix(c, mix([0.58, 0.57, 0.44], [0.70, 0.50, 0.16], (rnd(l.id as i32, 2, 984) > 0.78) as i32 as f32), spot * 0.62);
+        c = mix(c, [0.70, 0.63, 0.56], smooth(0.18, 0.50, fbm(u, v, 7, 5, 0.6, 985)) * 0.24);
+        dot(stone.max(lime) + spot * 0.0004, c, lerp(0.93, 0.80, on))
+    });
+    age(s, 0.004, 0.40)
 }

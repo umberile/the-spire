@@ -484,13 +484,13 @@ fn ground(g: &mut Geo) {
         v
     };
     let (xs, zs) = (lines(-120.0, -18.0, 14.0, 120.0), lines(-120.0, -38.0, 25.0, 34.0));
-    g.mat(Mat::Grass, [1.0; 3]);
+    g.mat(Mat::Lawn, [1.0; 3]);
     let mut corner = |x: f32, z: f32| {
         let e = 0.3;
         let n = v3(lie_of(x - e, z) - lie_of(x + e, z), 2.0 * e, lie_of(x, z - e) - lie_of(x, z + e)).normalize();
         let up = lie_of(x, z) - WATER;
         // Wet sand, dry sand, and then grass.
-        let green = Vec3::from(shade(TURF, 0.74 + 0.16 * noise2(v2(x, z) * 0.2, 31)));
+        let green = Vec3::from(shade(TURF, 0.92 + 0.20 * noise2(v2(x, z) * 0.2, 31)));
         let sand = v3(0.52, 0.44, 0.29);
         let dry = smooth(0.10, 0.34, up + 0.10 * noise2(v2(x, z) * 0.9, 30));
         let c = (sand * mix(0.42, 1.0, smooth(0.0, 0.10, up))).lerp(green, dry);
@@ -511,7 +511,7 @@ fn ground(g: &mut Geo) {
 fn worn(g: &mut Geo) {
     let (z0, z1) = (STAGE.0 + 0.5, WALL + 2.35);
     let (n, m) = (190usize, 12usize);
-    g.mat(Mat::Grass, [1.0; 3]);
+    g.mat(Mat::Lawn, [1.0; 3]);
     let at = |i: usize, j: usize| {
         let z = mix(z0, z1, i as f32 / n as f32);
         let s = j as f32 / m as f32 * 2.0 - 1.0;
@@ -528,7 +528,7 @@ fn worn(g: &mut Geo) {
             let dust = v3(0.50, 0.40, 0.265) * (0.90 + 0.22 * noise2(v2(p.x, p.z) * 0.8, 33));
             // A strip of grass has kept hold up the middle.
             let mid = smooth(0.24, 0.05, s.abs()) * smooth(-0.35, 0.25, noise2(v2(p.x * 0.5, p.z) * 0.45, 34));
-            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.78)), (mid * 0.80).max(smooth(0.70, 1.0, s.abs())));
+            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.95)), (mid * 0.80).max(smooth(0.70, 1.0, s.abs())));
             g.tint = c.into();
             g.vert(p, Vec3::Y, v2(p.x, p.z))
         }).collect());
