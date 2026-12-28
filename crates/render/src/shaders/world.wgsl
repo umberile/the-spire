@@ -100,29 +100,39 @@ fn this_side(p: vec3f) -> bool {
 
 
 
-struct Surf { base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, flat_n: vec3f }
+/// What a surface is made of. The second half follows from the first and is
+/// worked out once by `ready`, as `brdf` is asked again for every lamp.
+struct Surf {
+    base: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, flat_n: vec3f,
+    a: f32, k: f32, nv: f32, f0: vec3f, edge: vec3f, diff: vec3f, keep: f32, lose: f32,
+}
 
-fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
-    let nl = dot(s.n, l);
-    if (nl <= 0.0) { return vec3f(0.0); }
-    let h = normalize(l + s.v);
-    let nv = max(dot(s.n, s.v), 1e-3);
-    let nh = max(dot(s.n, h), 0.0);
-    let vh = max(dot(s.v, h), 0.0);
-    let a = max(s.rough * s.rough, 0.02);
-    let d = sq(a / (nh * nh * (a * a - 1.0) + 1.0)) / PI;
-    let k = a * 0.5;
-    let g = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
-    let f0 = mix(vec3f(0.035), s.base, s.metal);
+fn ready(s: ptr<function, Surf>) {
+    let nv = dot((*s).n, (*s).v);
+    (*s).nv = max(nv, 1e-3);
+    (*s).a = max((*s).rough * (*s).rough, 0.02);
+    (*s).k = (*s).a * 0.5;
+    (*s).f0 = mix(vec3f(0.035), (*s).base, (*s).metal);
     // Nothing rough turns to a mirror for being looked along.
-    let f = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - vh), 5.0);
-    let diff = s.base * (1.0 - s.metal) / PI;
+    (*s).edge = max(vec3f(1.0 - (*s).rough), (*s).f0) - (*s).f0;
+    (*s).diff = (*s).base * (1.0 - (*s).metal) / PI;
     // What is rough shades its own shine where the eye or the light comes along
     // it. Without this a roof with a low sun in its plane is all white grit, as
     // its shadow there comes and goes from one dot to the next.
-    let along = smoothstep(0.0, 0.22, dot(s.n, s.v)) * smoothstep(0.0, 0.16, dot(s.flat_n, l));
-    let faces = mix(1.0, along, smoothstep(0.35, 0.60, s.rough));
-    return (diff + min(d * g, 40.0) * f * faces) * rad * nl;
+    let dull = smoothstep(0.35, 0.60, (*s).rough);
+    (*s).keep = 1.0 - dull;
+    (*s).lose = dull * saturate(nv * 4.5);
+}
+
+fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
+    let nl = max(dot(s.n, l), 0.0);
+    let h = normalize(l + s.v);
+    let nh = max(dot(s.n, h), 0.0);
+    let d = sq(s.a / (nh * nh * (s.a * s.a - 1.0) + 1.0)) / PI;
+    let g = 0.25 / ((nl * (1.0 - s.k) + s.k) * (s.nv * (1.0 - s.k) + s.k));
+    let f = s.f0 + s.edge * pow(saturate(1.0 - dot(s.v, h)), 5.0);
+    let faces = s.keep + s.lose * saturate(dot(s.flat_n, l) * 6.0);
+    return (s.diff + min(d * g, 40.0) * f * faces) * rad * nl;
 }
 
 fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
@@ -556,13 +566,15 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var s: Surf;
     s.base = base;
     s.n = n;
-    s.v = -dir;
+    // A hair longer than one, so that no light can cancel it out to nothing.
+    s.v = dir * -1.000001;
     s.flat_n = geo_n;
     s.rough = sqrt(sqrt(min(sq(sq(clamp(rough, 0.08, 1.0))) + turns, 1.0)));
     s.metal = METAL[m] * (1.0 - smoothstep(0.58, 0.80, rough));
     // Blown glass: hardly anything of its own to light, and very smooth.
     let blown = (i.mat & 0x2000u) != 0u;
     if (blown) { s.base = tint * 0.05; s.rough = 0.10; s.metal = 0.0; s.n = normalize(mix(geo_n, n, 0.15)); }
+    ready(&s);
 
     let z = zones_at(i.pos);
     let open = i.color.a;
@@ -589,8 +601,9 @@ fn shade(i: VOut, front: bool) -> vec4f {
     shine = shine * max(1.0 - seen.a, 0.0) + seen.rgb;
     var ambient = s.base * (1.0 - s.metal * 0.85) * hemi * cav;
     // Metals and wet stone need something to reflect.
-    let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, -dir)), 5.0);
+    let f0 = s.f0;
+    let facing = saturate(dot(n, -dir));
+    let fr = f0 + s.edge * pow(1.0 - facing, 5.0);
     ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
     ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
     if (blown) {
@@ -669,7 +682,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // A note washing over things as it passes.
     if (V.pulse.w >= 0.0) {
         let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
-        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - max(dot(n, -dir), 0.0), 3.0)); }
+        if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - facing, 3.0)); }
     }
     hazy = true;
     var behind = soft;
