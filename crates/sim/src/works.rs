@@ -90,6 +90,13 @@ impl World {
     }
 }
 
+impl Shape {
+    /// How many triangles there are to bump into.
+    pub fn tris(&self) -> usize {
+        self.base.len()
+    }
+}
+
 pub fn shapes(w: &World) -> Vec<Shape> {
     w.parts
         .iter()

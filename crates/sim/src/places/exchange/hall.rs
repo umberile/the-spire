@@ -240,6 +240,7 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
     // The door: a plug of iron, hinged on the left, too thick to argue with.
     let mut g = Geo::default();
     let half = VDOOR.w * 0.5 - 0.012;
+    let mut plain = Mesh::default();
     g.at(v3(half + 0.012, 0.0, 0.0), |g| {
         let plug = |g: &mut Geo, k: f32, z0: f32, z1: f32| {
             let r = half * k;
@@ -265,11 +266,16 @@ fn vault(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let ring: Vec<Vec3> = (0..40).map(|i| { let a = TAU * i as f32 / 40.0; v3(0.46 * a.cos(), VDOOR.spring + 0.46 * a.sin(), 0.12) }).collect();
         g.sweep(&ngon(8, 0.028, 0.0), &ring, Vec3::Z, true, false);
         g.place(v3(0.0, VDOOR.spring, 0.03), Quat::from_rotation_x(FRAC_PI_2), |g| g.lathe(&[v2(0.0, 0.0), v2(0.20, 0.0), v2(0.17, 0.05), v2(0.15, 0.13), v2(0.0, 0.15)], 26));
+        // What there is to bump into has no face: forty thousand triangles of
+        // it, tried at every step and glance, made the room stutter.
+        plain = g.mesh.clone();
         g.place(v3(0.0, VDOOR.spring - 0.10, 0.17), Quat::IDENTITY, |g| g.with(Affine3A::from_scale(Vec3::splat(0.5)), |g| crate::places::emblem::emblem(g, 0.014)));
     });
     // It swings, so nothing on it may take its grain from the room.
     g.mesh.verts.iter_mut().for_each(|v| v.mat &= !FROM_SIDES);
-    part(w, "vault-door", area, Iso::new(v3(-VDOOR.w * 0.5, 0.0, VAULT + 0.02), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::Y, angle: -1.75 }, Drive::Flag("vault-open"), 0.16, Noise::Iron);
+    let k = part(w, "vault-door", area, Iso::new(v3(-VDOOR.w * 0.5, 0.0, VAULT + 0.02), Quat::IDENTITY), g.mesh, Motion::Turn { axis: Vec3::Y, angle: -1.75 }, Drive::Flag("vault-open"), 0.16, Noise::Iron);
+    w.meshes.push(plain);
+    w.parts[k].hull = Some(w.meshes.len() - 1);
     let l = v3(0.0, 3.25, VAULT + 1.15);
     b.solid("door lamp", Support::Fixed, |g| {
         g.mat(Mat::Gilt, shade(BRASS, 0.7));
