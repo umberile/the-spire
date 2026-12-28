@@ -12,8 +12,8 @@ struct FOut {
     @location(4) @interpolate(flat) at: vec4f,
 }
 fn corner(i: u32) -> vec2f {
-    let c = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
-    return c[i];
+    // A square in two triangles. Worked out and not looked up: see `no_shader_keeps_a_table`.
+    return vec2f(select(-1.0, 1.0, i == 1u || i == 2u || i == 4u), select(-1.0, 1.0, i == 2u || i == 4u || i == 5u));
 }
 
 // kind 0: flame. 1: glow. 2: ember. 3: cloud veil. 4: mote.

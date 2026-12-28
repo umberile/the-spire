@@ -11,6 +11,23 @@ env:
   RUSTUP_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: "0"
 jobs:
+  stores:
+    name: What the compiler makes of the shaders
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - shell: pwsh
+        run: |
+          $fxc = @(Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object FullName -match '\\x64\\')[-1].FullName
+          foreach ($f in Get-ChildItem tools\hunt_hlsl -Recurse -Filter *.hlsl) {
+            foreach ($m in [regex]::Matches((Get-Content -Raw $f.FullName), '(?m)^\S.*?\b((vs|fs)(_\w+)?)\(')) {
+              $e = $m.Groups[1].Value; $kind = if ($e -like 'vs*') { 'vs_5_1' } else { 'ps_5_1' }
+              $out = & $fxc /nologo /Ges /T $kind /E $e $f.FullName 2>&1
+              $temps = @($out | Select-String 'dcl_indexableTemp' | ForEach-Object { $_.Line.Trim() }) -join ' '
+              $writes = @($out | Select-String '^\s*\d*:?\s*\w+ x\d+\[').Count
+              "$($f.Directory.Name)/$($f.BaseName) ${e}: $(@($out).Count) lines, tables written to: $(if ($temps) { $temps } else { 'none' }), $writes writes"
+            }
+          }
   build:
     name: Build ${{ matrix.of }}
     runs-on: windows-latest
@@ -18,7 +35,6 @@ jobs:
       matrix:
         include:
           - { of: branch, ref: "" }
-          - { of: main, ref: main }
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ matrix.ref }}" }
@@ -40,12 +56,9 @@ jobs:
           - { of: branch, warp: "", how: "-Tries 10", n: 1 }
           - { of: branch, warp: "", how: "-Tries 10", n: 2 }
           - { of: branch, warp: "", how: "-Tries 10", n: 3 }
+          - { of: branch, warp: "", how: "-Tries 10", n: 4 }
           - { of: branch, warp: "", how: "-Trap -Tries 3", n: 1 }
           - { of: branch, warp: "", how: "-Trap -Tries 3", n: 2 }
-          - { of: main, warp: "", how: "-Trap -Tries 3", n: 1 }
-          - { of: main, warp: "", how: "-Trap -Tries 3", n: 2 }
-          - { of: branch, warp: "1.0.23", how: "-Trap -Tries 3", n: 1 }
-          - { of: branch, warp: "1.0.23", how: "-Trap -Tries 3", n: 2 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

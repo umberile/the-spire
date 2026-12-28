@@ -229,15 +229,16 @@ fn stained(p: vec3f) -> vec3f {
 /// How clear a spot of the last picture is of anything nearer that hides what
 /// lies beside it: 0 at such an edge, 1 well away from one.
 fn clear_of(at: vec2f, size: vec2f, far: f32, j: f32) -> f32 {
-    let ways = array<vec2f, 4>(vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0));
     let top = vec2i(size) - 1;
     var least = 1.0;
     for (var w = 0; w < 4; w++) {
+        // Right, left, down, up. Worked out and not looked up: see `no_shader_keeps_a_table`.
+        let way = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), w < 2) * f32(1 - 2 * (w & 1));
         var from0 = far;
         var fell = 0.0;
         for (var k = 0; k < 5; k++) {
             let r = (f32(k) + 0.4 + 0.6 * j) / 5.0;
-            let q = clamp(vec2i(at * size + ways[w] * r * size.y * 0.045), vec2i(0), top);
+            let q = clamp(vec2i(at * size + way * r * size.y * 0.045), vec2i(0), top);
             let z = textureLoad(last_depth, q, 0).r;
             // A floor comes nearer too, but by even steps.
             if (from0 - z > 0.05 + from0 * 0.10 + fell * 2.0) { least = min(least, r); break; }
