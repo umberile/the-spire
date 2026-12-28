@@ -182,6 +182,19 @@ pub struct Waking {
     pub paint: Tint,
 }
 
+/// A knob on its plate, with a keyhole under it, on a door's face at `at`,
+/// looking along +z. It goes on the upright that is away from the hinges.
+pub fn knob(g: &mut Geo, at: Vec3) {
+    g.at(at, |g| {
+        g.mat(Mat::Gilt, shade(BRASS, 0.6));
+        g.bevel(v3(-0.032, -0.135, -0.004), v3(0.032, 0.065, 0.007), 0.004);
+        g.bar(v3(0.0, 0.0, 0.004), v3(0.0, 0.0, 0.050), 0.013, 0.011, 8);
+        g.at(v3(0.0, 0.0, 0.058), |g| g.with(Affine3A::from_scale(v3(0.031, 0.031, 0.022)), |g| ball(g, 12)));
+        g.mat(Mat::Ash, [0.02; 3]);
+        g.quad(v3(-0.007, -0.105, 0.0075), v3(0.007, -0.105, 0.0075), v3(0.004, -0.070, 0.0075), v3(-0.004, -0.070, 0.0075));
+    });
+}
+
 /// A tall narrow house, its face on z = 0 looking +z. `to` is where it stands,
 /// so that shuttered windows can be found again.
 pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Waking>) {
@@ -364,11 +377,12 @@ pub fn house(g: &mut Geo, r: &mut Rng, k: &House, to: &Iso, wake: &mut Vec<Wakin
             g.bevel(v3(h.x - 1.02, 2.66, -0.02), v3(h.x + 1.02, 2.76, 0.30), 0.02);
             g.mat(Mat::Wood, k.paint);
             g.boxy(v3(h.x - 0.58, 0.35, -T + 0.08), v3(h.x + 0.58, 2.45, -T + 0.12));
-            for (a, b, c, d) in [(-0.48, -0.05, 0.50, 1.15), (0.05, 0.48, 0.50, 1.15), (-0.48, -0.05, 1.28, 2.30), (0.05, 0.48, 1.28, 2.30)] {
+            for (a, b, c, d) in [(-0.40, -0.04, 0.54, 1.15), (0.04, 0.40, 0.54, 1.15), (-0.40, -0.04, 1.28, 2.30), (0.04, 0.40, 1.28, 2.30)] {
                 g.bevel(v3(h.x + a, c, -T + 0.10), v3(h.x + b, d, -T + 0.145), 0.018);
             }
-            g.mat(Mat::Gilt, shade(BRASS, 0.6));
-            g.at(v3(h.x + 0.03, 1.42, -T + 0.15), |g| g.with(Affine3A::from_scale(Vec3::splat(0.045)), |g| ball(g, 10)));
+            // Some are hung on the left and some on the right.
+            let lock = if (door + cols) % 2 == 0 { 0.465 } else { -0.465 };
+            knob(g, v3(h.x + lock, 1.36, -T + 0.12));
             continue;
         }
         g.bevel(v3(h.x - h.w * 0.5 - 0.12, h.sill - 0.11, -0.03), v3(h.x + h.w * 0.5 + 0.12, h.sill + 0.012, 0.13), 0.018);
