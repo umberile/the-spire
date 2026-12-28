@@ -358,6 +358,15 @@ impl Sim {
         for k in 0..sim.parts.len() {
             sim.reshape(k);
         }
+        // It has been the hour it is for some time.
+        let w = sim.world.clone();
+        for (k, p) in w.parts.iter().enumerate() {
+            match p.by {
+                Drive::Hours(d, table) => sim.put_part(k, crate::dials::read(table, sim.hour_of(d))),
+                Drive::Shadow(d) => sim.put_part(k, sim.hour_of(d)),
+                _ => {}
+            }
+        }
         sim
     }
 

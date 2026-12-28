@@ -51,14 +51,19 @@ pub fn leap(b: &mut Bot, to: Vec3) -> Res {
     b.look_at(to.with_y(b.sim.player.eye().y))?;
     let from = b.sim.player.pos;
     let far = (to - from).with_y(0.0).length();
-    for k in 0..240 {
+    let mut off = false;
+    for _ in 0..240 {
         let p = &b.sim.player;
         let gone = (p.pos - from).with_y(0.0).length();
-        // Off as late as it dares, and no further than the middle of it.
-        b.tick(Input { mv: if gone < far - 0.15 { glam::Vec2::Y } else { glam::Vec2::ZERO }, jump: k == 4, ..Default::default() });
-        if k > 20 && b.sim.player.grounded && (b.sim.player.pos - from).with_y(0.0).length() > far - 0.7 {
+        // A step or two to get going, and no further than the middle of it.
+        b.tick(Input { mv: if gone < far - 0.15 { glam::Vec2::Y } else { glam::Vec2::ZERO }, jump: gone > 0.30 && far - gone < 2.6 && p.grounded && !off, ..Default::default() });
+        off |= !b.sim.player.grounded;
+        if off && b.sim.player.grounded && (b.sim.player.pos - from).with_y(0.0).length() > far - 0.7 {
             b.wait(0.2);
-            return Ok(());
+            // Then to the middle, to have room for the next.
+            b.walk_to(to, 0.2)?;
+            let high = b.sim.player.pos.y - to.y;
+            return if high.abs() < 0.35 { Ok(()) } else { Err(format!("landed {high:.2} off the height of {to:.2}: {}", b.place())) };
         }
     }
     Err(format!("did not land on {to:.2}: {}", b.place()))
@@ -98,6 +103,61 @@ pub fn turn_to(b: &mut Bot, id: &str, mark: f32, handles: &[Vec3]) -> Res {
         }
     }
     Err(format!("{id} never got to {mark}: {}", b.sim.parts[k].to))
+}
+
+/// The lesson, up to the Green, with the light left behind.
+pub fn porter(b: &mut Bot) -> Res {
+    here(b, "porters-garden")?;
+    b.use_thing("gate-book").or_else(|_| {
+        b.path(&[v3(-2.4, 0.0, 1.8), v3(-2.4, 0.0, -1.8), v3(0.0, 0.0, -4.2), v3(4.6, 0.0, -7.6)])?;
+        b.use_thing("gate-book")
+    })?;
+    // With the light at one's shoulder it is some other time, for as long as
+    // one stands there.
+    b.path(&[v3(1.2, 0.0, -3.4), v3(1.2, 0.0, -2.6)])?;
+    call(b)?;
+    let w = b.sim.world.clone();
+    let d = w.dials.iter().find(|d| d.id == "porter").unwrap();
+    send(b, d.at(10.0, 1.2).with_y(0.05))?;
+    until(b, "porter:open", true, 6.0)?;
+    b.path(&[v3(0.0, 0.0, -4.0), v3(0.0, 0.0, -8.6)])?;
+    b.wait(1.5);
+    b.go_through("green")?;
+    b.path(&[v3(0.6, 0.02, 22.4)])?;
+    b.use_thing("wedge")?;
+    call(b)?;
+    b.wait(4.0);
+    if b.flag("porter:open") {
+        return Err("it is still morning in the porter's garden".into());
+    }
+    b.need("porter-wedge")
+}
+/// And back, to leave it at five.
+pub fn porter_five(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    b.path(&[v3(0.0, 0.0, 22.0)])?;
+    b.go_through("porter")?;
+    b.path(&[v3(0.0, 0.0, -4.0), v3(-1.7, 0.0, -2.2)])?;
+    set_light(b, "porter-lamp")?;
+    for _ in 0..12 {
+        if b.flag("porter:five") {
+            break;
+        }
+        // Round after it, and lean on the lantern.
+        let k = b.sim.world.part("porter-arm").unwrap();
+        let at = b.sim.poses[k].point(v3(0.86, 1.50, 0.0));
+        let out = (at.with_y(0.0)).normalize();
+        let side = Vec3::new(out.z, 0.0, -out.x);
+        // It has to go back four hours, which is the way the shadow does not.
+        let to = b.sim.parts[k].to;
+        let from = if to > -2.0 { -side } else { side };
+        b.walk_to(out * 1.9 + from * 1.0, 0.25)?;
+        b.use_at(at, |f| matches!(f, Focus::Turn(i) if i == k))?;
+        b.wait(2.5);
+    }
+    b.need("porter:five")?;
+    b.path(&[v3(-2.4, 0.0, -1.8), v3(0.0, 0.0, -4.0), v3(0.0, 0.0, -9.6)])?;
+    b.go_through("green")
 }
 
 /// The pond, the wheel and the miller's lamp.

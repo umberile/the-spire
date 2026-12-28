@@ -81,6 +81,10 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         let q = Quat::from_rotation_y(if k == 0 { 0.0 } else { PI });
         part(w, id, area, Iso::new(v3(s * GATE.w * 0.5, 0.022, -Z + 0.30), q), leafy.clone(), Motion::Turn { axis: Vec3::Y, angle: -s * -1.72 }, Drive::Any(&["porter:open", "porter-wedge"]), 0.55, Noise::Wood);
     }
+    let mut g = Geo::default();
+    super::green::wedge(&mut g);
+    let me = part(w, "wedged", area, Iso::yaw(v3(1.52, 0.022, -Z + 1.42), 1.4), g.mesh, Motion::Here, Drive::Flag("porter-wedge"), 1.0, Noise::None);
+    w.parts[me].solid = false;
     b.portal("green", Iso::new(v3(0.0, 0.022, -Z), Quat::IDENTITY), GATE);
     b.door("town-gate-l");
     b.portal("ride", Iso::new(v3(0.0, 0.022, Z), Quat::from_rotation_y(PI)), ARCH);

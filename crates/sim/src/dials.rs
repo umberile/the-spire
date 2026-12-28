@@ -60,6 +60,7 @@ pub fn within(h: f32, from: f32, to: f32) -> bool {
 
 /// Read off a table of hours and values, in order, that goes round.
 pub fn read(table: &[(f32, f32)], h: f32) -> f32 {
+    debug_assert!(table.windows(2).all(|t| t[0].0 < t[1].0), "a table of hours goes by the clock");
     let n = table.len();
     if n == 0 {
         return 0.0;

@@ -310,6 +310,13 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     });
     b.solid("gatehouse", Support::Shell, |g| g.at(v3(0.0, 0.0, S), |g| gatehouse(g, None)));
     b.portal("porter", Iso::new(v3(0.0, 0.022, S), Quat::from_rotation_y(PI)), GATE);
+    // Something to keep it from shutting, which nobody has kicked under it yet.
+    let foot = v3(1.50, 0.022, S - DEEP * 0.5 - 0.28);
+    let mut g = Geo::default();
+    wedge(&mut g);
+    let me = part(w, "wedge", area, Iso::yaw(foot, 0.6), g.mesh, Motion::Here, Drive::While("", "porter-wedge"), 1.0, Noise::None);
+    w.parts[me].solid = false;
+    b.interact(Interact::new("wedge", "Pull the gate open and wedge it", Verb::Set("porter-wedge"), foot + Vec3::Y * 0.10, 0.34, 2.4).until("porter-wedge"));
     b.opening("in from the porter's", &[v3(0.0, 0.03, S - 0.1), v3(0.0, 0.03, 4.2), v3(-2.6, 0.03, 2.2), v3(-2.6, 0.03, -2.2), v3(0.0, 0.03, -4.0), v3(0.0, 0.03, -S + 2.0)]);
     for (k, name) in [(0usize, "water"), (1, "night"), (3, "orchard")] {
         let f = side(k);
@@ -655,6 +662,23 @@ fn tea(w: &mut World, b: &mut AreaBuilder, area: usize) -> Vec<(Hedges, Option<u
     });
     later.push((yews, None));
     later
+}
+
+/// A wedge of oak on a loop of string.
+pub fn wedge(g: &mut Geo) {
+    g.mat(Mat::Wood, [0.62, 0.47, 0.28]);
+    let (l, t, h) = (0.15, 0.045, 0.075);
+    let p = [v3(-l, 0.0, t), v3(l, 0.0, t), v3(l, h, t), v3(-l, 0.008, t)];
+    let q = p.map(|p| v3(p.x, p.y, -t));
+    g.quad(p[0], p[1], p[2], p[3]);
+    g.quad(q[1], q[0], q[3], q[2]);
+    g.quad(p[3], p[2], q[2], q[3]);
+    g.quad(p[1], q[1], q[2], p[2]);
+    g.quad(p[0], p[3], q[3], q[0]);
+    g.quad(q[0], q[1], p[1], p[0]);
+    g.mat(Mat::Leather, [0.70, 0.60, 0.42]);
+    let string: Vec<Vec3> = (0..16).map(|i| { let a = TAU * i as f32 / 16.0; v3(l + 0.055 - 0.060 * a.cos(), 0.035 - 0.028 * a.cos().abs(), 0.045 * a.sin()) }).collect();
+    g.sweep(&ngon(5, 0.004, 0.0), &string, Vec3::Y, true, false);
 }
 
 /// The well, which is nobody's business until five.

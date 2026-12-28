@@ -822,6 +822,78 @@ If you are the person who has been ringing our bells: there is a small girl on F
 A. Quay
 
 ~Well, well. Third clause, reverse side. Somebody turned it over. C.V."),
+    // The Greenwood.
+    d("gate-book", "The gate book", Kind::Ledger,
+"MONDAY. Opened at sunrise, twenty to six. Shut at three, so that everybody is home for their tea.
+
+TUESDAY. Opened. Shut.
+
+WEDNESDAY. Opened. A gentleman came in by the wood gate about two, admired my pears, and asked what time I made it. I said he could see for himself. He looked at the dial for a good while. He said it was the most trusting thing he had ever met.
+
+WEDNESDAY. Gone three. Shut.
+
+WEDNESDAY. Still gone three.
+
+WEDNESDAY. Lit the lamp to do my books by and stood it by the dial to have both hands. The gate flew open and nearly had Mrs Pell off her bicycle. Moved the lamp. Gate shut. Moved it back. Open. Told the Council, who have put theirs under glass.
+
+~It goes by the nearest light and always did. There was only ever the one to go by. The shadow falls away from the light, and wherever it falls, that is what time it is.
+
+~If you want it to stay so, it is the lamp that has to stay. You can go where you like."),
+    d("green-vote", "Result of the vote", Kind::Letter,
+"THE QUESTION BEING, That this town have an evening.
+
+For, 214.
+Against, 1.
+
+The terms call for all of us. The vote will be taken again tomorrow.
+
+~For, 214. Against, 1.
+
+~For, 214. Against, 1.
+
+It goes on like that to the foot of the sheet, and there are a good many sheets under it.
+
+~Corin says to put down that he is not old enough to vote, and that he has asked twice."),
+    d("green-fete", "The bill", Kind::Letter,
+"MIDSUMMER EVENING, on the Green
+
+at five o'clock
+
+TEA. RACES. THE BAND, if Mr Hob can be got away from the shop.
+
+LANTERNS, to be lit at dusk by the Lampman.
+
+FIREWORKS when it is dark enough. Please be patient.
+
+~We are being patient."),
+    d("green-lost", "Lost and found", Kind::Letter,
+"LOST. The blade off the orchard sundial. Bronze, shaped like half a leaf, and about as long as your hand. Last seen making itself useful at a tea party. Nothing in the orchard has moved since and the bees are beside themselves. Look in your cutlery. A. Pell.
+
+LOST. The mill ladder.
+
+FOUND. One crank handle, iron, with a square socket. The owner may have it back by saying what it winds. Apply to the Lampman. Back at five.
+
+LOST. One evening. Sentimental value."),
+    d("green-card", "The card by the empty place", Kind::Letter,
+"Corin
+
+~If he is well enough to come down. Keep him the piece in the middle. Merel Aske"),
+    d("mill-book", "The miller's day book", Kind::Ledger,
+"Ground eleven sacks. Pond down to the sill by half past ten, the same as every day, and she stopped, the same as every day. Ate my bread.
+
+The boy has been up on the wheel again. There is a plumb stone on either side of it, from when my father had the greasing to do, and he stands on one and lets her carry him up to the loft door as cool as a bishop. I said I would tell his mother. He said it was her who showed him.
+
+The Lampman has brought me an old lamp of his, on a stand. He says a good lamp is a piece of the sun that does as it is told. He set it at the front window to show me. Shutters open, lamp on the garden dial, and it was five o'clock down there, from up here, and the lilies were thinking about it.
+
+I said that would be handy, if ever I wanted to knock off.
+
+~Swung it to the wall after, so that nobody does it by accident.
+
+The shutters have lost their catch and stay shut out of habit. You have to sing out to them, and then they go off like pigeons.
+
+Four o'clock. No water.
+
+Four o'clock. I have turned over, but it is the same page."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {
