@@ -677,7 +677,7 @@ fn houses(w: &mut World, b: &mut AreaBuilder) {
                     w.meshes.len() - 1
                 });
                 const WAKE: [&str; 6] = ["wake-0", "wake-1", "wake-2", "wake-3", "wake-4", "wake-5"];
-                w.parts.push(Part { on: None, id: "shutter", area: 0, pose, mesh: m, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: s * 2.75 }, by: Drive::Flag(WAKE[i * 5 % 6]), speed: 0.55, noise: Noise::Wood, plumb: false });
+                w.parts.push(Part { on: None, id: "shutter", area: 0, pose, mesh: m, hull: None, solid: true, motion: Motion::Turn { axis: Vec3::Y, angle: s * 2.75 }, by: Drive::Flag(WAKE[i * 5 % 6]), speed: 0.55, noise: Noise::Wood, plumb: false, flies: false });
             } else {
                 b.solid(&format!("shutter {i} {s}"), Support::Fixed, |g| g.place(pose.p, pose.q, |g| g.add(&mesh)));
             }

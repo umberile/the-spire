@@ -78,7 +78,7 @@ fn round(order: [usize; 3]) {
     if let Err(e) = r {
         panic!("{order:?}: {e}\nafter {:?}", &b.seen[b.seen.len().saturating_sub(8)..]);
     }
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "{order:?}: the boat did not finish it");
+    assert!(b.flag("ferry:sea-aboard"), "{order:?}: not in the boat");
     assert!(!b.seen.iter().any(|e| matches!(e, Event::Led)), "{order:?}: seen out on the way");
     println!("{order:?} in {:.1} minutes", b.ticks as f32 / 3600.0);
 }

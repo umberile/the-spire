@@ -179,6 +179,9 @@ pub struct Env {
     pub motes: f32,
     /// How bright the stars are, below as well as above.
     pub stars: f32,
+    /// How far it is an ordinary night: stars over a horizon, and what stands
+    /// for the sun is the moon.
+    pub night: f32,
     /// Height of a sea of cloud that goes on to the horizon, if there is one.
     pub sea: Option<f32>,
     /// Height of the sea overhead, if this is the bottom of one.
@@ -216,6 +219,7 @@ impl Default for Env {
             weather: 0.0,
             motes: 0.3,
             stars: 0.0,
+            night: 0.0,
             sea: None,
             under: None,
         }
@@ -280,6 +284,9 @@ pub enum Verb {
     Finish(&'static str),
     /// Sets this flag for good: opens a door, pulls a pin.
     Set(&'static str),
+    /// Sets this flag, or takes it away again: sends something off, or calls it
+    /// back. With a small bell, if `note` is more than nothing.
+    Hail { flag: &'static str, note: f32 },
     /// Sit down in a learning circle.
     Sit(&'static str),
     /// Lie down in this bed.
@@ -398,6 +405,12 @@ pub enum Drive {
     Heat,
     /// While the first flag is set (always, if empty) and the second is not.
     While(&'static str, &'static str),
+    /// To wherever the hour on this dial puts it, by a table of hours.
+    Hours(&'static str, &'static [(f32, f32)]),
+    /// Goes round with the shadow on this dial, `x` being the hour.
+    Shadow(&'static str),
+    /// While any of these is set.
+    Any(&'static [&'static str]),
 }
 
 /// What a moving part sounds like.
@@ -429,6 +442,8 @@ pub struct Part {
     pub noise: Noise,
     /// The slate on it is a plumb plate, and goes on being one as it moves.
     pub plumb: bool,
+    /// It is in the air and means to be: a bird, a bee.
+    pub flies: bool,
 }
 
 impl Part {
@@ -489,6 +504,8 @@ pub struct Plate {
 #[derive(Clone, Debug)]
 pub struct Lens {
     pub area: usize,
+    /// Mounted on this part, and all the rest is in its terms.
+    pub on: Option<usize>,
     pub focus: Vec3,
     pub pos: Vec3,
     pub dir: Vec3,
@@ -619,10 +636,14 @@ pub enum When {
     At(&'static str, f32),
     /// This part is on the move.
     Moves(&'static str),
+    /// The traveller is standing on this part.
+    Aboard(&'static str),
     /// The flag has been set for this many seconds.
     Since(&'static str, f32),
     /// The traveller is near this part and facing away from it.
     Unseen(&'static str),
+    /// This loose thing is at least so far from where it was put.
+    Away(&'static str, f32),
 }
 
 /// When everything in `when` is so at once, words come and a flag is set.
@@ -658,6 +679,8 @@ pub enum Fuel {
     Lamp,
     /// The same under a silk shade, which sends it up and down more than out.
     Shaded,
+    /// One of his, which has been told to stay lit.
+    Vigil,
     /// Tarred cord: burns along its length and is gone.
     Cord,
 }
@@ -673,6 +696,7 @@ impl Fuel {
             Fuel::Campfire => (Vec3::new(1.0, 0.44, 0.14) * 8.0, 16.0, 0.60),
             Fuel::Lamp => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.11),
             Fuel::Shaded => (Vec3::new(1.0, 0.62, 0.28) * 3.4, 11.0, 0.08),
+            Fuel::Vigil => (Vec3::new(1.0, 0.72, 0.42) * 2.6, 10.0, 0.09),
             Fuel::Cord => (Vec3::new(1.0, 0.46, 0.15) * 1.6, 6.0, 0.16),
         }
     }
@@ -681,7 +705,7 @@ impl Fuel {
         match self {
             Fuel::Candle | Fuel::Taper => 0.16,
             Fuel::Torch => 0.35,
-            Fuel::Lamp | Fuel::Shaded => 0.14,
+            Fuel::Lamp | Fuel::Shaded | Fuel::Vigil => 0.14,
             Fuel::Cord => 0.48,
             Fuel::Brazier | Fuel::Campfire => 0.7,
         }
@@ -800,6 +824,22 @@ pub struct Toll {
     pub over: Vec3,
 }
 
+/// A clock that strikes so many, once this flag is set. The whole town hears it.
+#[derive(Clone, Debug)]
+pub struct Strikes {
+    pub flag: &'static str,
+    pub count: u32,
+    pub area: usize,
+    pub pos: Vec3,
+    pub note: f32,
+}
+
+impl Strikes {
+    /// Seconds before the first, and between one and the next.
+    pub const WAIT: f32 = 1.6;
+    pub const EVERY: f32 = 2.2;
+}
+
 /// A loose thing shut in somewhere: neither hands nor force can have it until
 /// this flag is set.
 #[derive(Clone, Debug)]
@@ -859,6 +899,22 @@ pub struct Statue {
     /// Throws its shadow, from however far it is seen, so that the shadow
     /// keeps still too.
     pub cast: usize,
+}
+
+/// The same tree many times over, or one hedge: the only things that are drawn
+/// with holes in them. A detailed copy close to, plainer ones further off, and
+/// one of real leaves to throw the shadow.
+#[derive(Clone, Debug)]
+pub struct Grove {
+    pub name: &'static str,
+    pub mesh: [usize; 3],
+    /// How far off the second and the third take over, for one of full size.
+    pub from: [f32; 2],
+    pub cast: Option<usize>,
+    /// Where each stands, how large it is and how light its green.
+    pub inst: Vec<(Iso, f32, f32)>,
+    /// Growing on this part, going where it goes and gone when it is gone.
+    pub on: Option<usize>,
 }
 
 /// A mesh repeated many times and never collided with: grass, papers, birds.
@@ -934,6 +990,9 @@ pub struct Area {
     pub name: &'static str,
     pub title: &'static str,
     pub env: Env,
+    /// The dial whose hour it is here, and the sky at any hour. `env` is then
+    /// only how it is at first. Hour -1 is no hour at all.
+    pub day: Option<(&'static str, fn(f32) -> Env)>,
     pub mesh: Mesh,
     pub pieces: Vec<Piece>,
     pub bvh: Bvh,
@@ -943,6 +1002,7 @@ pub struct Area {
     pub portals: Vec<Portal>,
     pub interacts: Vec<Interact>,
     pub scatter: Vec<Scatter>,
+    pub groves: Vec<Grove>,
     pub veils: Vec<Veil>,
     pub openings: Vec<Opening>,
     pub signs: Vec<Sign>,

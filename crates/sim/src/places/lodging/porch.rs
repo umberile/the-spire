@@ -134,6 +134,8 @@ pub fn build() -> World {
     let hall = exchange::hall::build(&mut w, faces);
     w.areas.push(hall.finish());
     w.areas.push(exchange::above::build().finish());
+    let top = w.areas.len() - 1;
+    exchange::above::afloat(&mut w, top);
     exchange::voices::build(&mut w, 0, 4);
     w.link((0, "exchange hall"), (3, "street"));
     w.link((3, "belfry door"), (4, "belfry"));

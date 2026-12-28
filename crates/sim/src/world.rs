@@ -15,6 +15,11 @@ pub struct World {
     pub nodes: Vec<Node>,
     pub rules: Vec<Rule>,
     pub parts: Vec<Part>,
+    /// Those of them that are nowhere at all until they first stir: what comes
+    /// in by a hole in the sky, and would be seen waiting outside it.
+    pub shy: Vec<usize>,
+    /// Meshes that throw no shadow, such as whatever the light is coming from.
+    pub bright: Vec<usize>,
     pub plates: Vec<Plate>,
     pub lenses: Vec<Lens>,
     pub mirrors: Vec<Mirror>,
@@ -29,6 +34,9 @@ pub struct World {
     pub auditors: Vec<Auditor>,
     pub cradles: Vec<Cradle>,
     pub tolls: Vec<Toll>,
+    pub strikes: Vec<Strikes>,
+    pub dials: Vec<crate::dials::Dial>,
+    pub spans: Vec<crate::dials::Span>,
     pub damp: Vec<Damp>,
     pub penned: Vec<Penned>,
     pub shoals: Vec<Shoal>,
@@ -45,6 +53,8 @@ pub struct World {
     pub great: Vec<usize>,
     /// And who is heard now and then after that.
     pub haunts: Vec<crate::harbour::Haunt>,
+    pub wild: Vec<crate::harbour::Wild>,
+    pub drones: Vec<crate::harbour::Droning>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -130,6 +140,10 @@ impl World {
             for p in a.portals.iter_mut().filter(|p| p.to_area != usize::MAX) {
                 p.to_area += a0;
             }
+            for g in &mut a.groves {
+                g.mesh.iter_mut().chain(g.cast.iter_mut()).for_each(|m| *m += m0);
+                g.on = g.on.map(|p| p + p0);
+            }
             for s in &mut a.scatter {
                 s.mesh += m0;
                 s.far = s.far.map(|(m, d)| (m + m0, d));
@@ -157,8 +171,10 @@ impl World {
             p.hull = p.hull.map(|m| m + m0);
             p.on = p.on.map(|k| k + p0);
         }
+        self.shy.extend(o.shy.iter().map(|k| k + p0));
+        self.bright.extend(o.bright.iter().map(|m| m + m0));
         o.plates.iter_mut().for_each(|x| x.area += a0);
-        o.lenses.iter_mut().for_each(|x| x.area += a0);
+        o.lenses.iter_mut().for_each(|x| (x.area, x.on) = (x.area + a0, x.on.map(|p| p + p0)));
         o.eyes.iter_mut().for_each(|x| x.area += a0);
         o.tuned.iter_mut().for_each(|x| x.area += a0);
         o.echoes.iter_mut().for_each(|x| x.area += a0);
@@ -174,6 +190,10 @@ impl World {
         o.penned.iter_mut().for_each(|x| x.body += b0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
+        o.wild.iter_mut().for_each(|x| x.area += a0);
+        o.drones.iter_mut().for_each(|x| x.area += a0);
+        o.dials.iter_mut().for_each(|x| x.area += a0);
+        o.strikes.iter_mut().for_each(|x| x.area += a0);
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
         self.great.extend(o.great.iter().map(|n| n + n0));
         if let Some((a, at)) = o.harbour {
@@ -186,9 +206,14 @@ impl World {
         self.plainer.append(&mut o.plainer);
         self.cradles.append(&mut o.cradles);
         self.tolls.append(&mut o.tolls);
+        self.strikes.append(&mut o.strikes);
+        self.dials.append(&mut o.dials);
+        self.spans.append(&mut o.spans);
         self.damp.append(&mut o.damp);
         self.penned.append(&mut o.penned);
         self.haunts.append(&mut o.haunts);
+        self.wild.append(&mut o.wild);
+        self.drones.append(&mut o.drones);
         self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);

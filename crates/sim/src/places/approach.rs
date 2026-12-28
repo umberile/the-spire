@@ -223,6 +223,7 @@ pub fn build() -> World {
         echo: 0.10,
         weather: 0.85,
         motes: 0.5,
+        night: 0.0,
         stars: 0.0,
         sea: None,
         under: None,
@@ -1828,7 +1829,7 @@ fn triggers(s: &mut Site) {
 /// A tuft of `n` blades spread over `wide`, up to `tall`. Colours run from
 /// `root` to `tip`. Blades bend over under their own weight.
 #[allow(clippy::too_many_arguments)]
-fn tuft(seed: u64, n: usize, rings: usize, wide: f32, tall: (f32, f32), thick: f32, root: [f32; 3], tip: [f32; 3], seeds: bool) -> Mesh {
+pub fn tuft(seed: u64, n: usize, rings: usize, wide: f32, tall: (f32, f32), thick: f32, root: [f32; 3], tip: [f32; 3], seeds: bool) -> Mesh {
     let mut g = Geo::new(Mat::Grass);
     let mut r = Rng::new(seed);
     for _ in 0..n {

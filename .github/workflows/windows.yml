@@ -59,13 +59,17 @@ jobs:
     name: Tests (${{ matrix.what }})
     runs-on: windows-latest
     timeout-minutes: 45
-    # Two machines side by side: the ones that draw pictures are most of the time on their own.
+    # Three machines side by side: drawing pictures without a graphics card is most of the time.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - what: the game and its pictures
+          - what: the game played through
             crates: -p spire
+            only: "--skip shot::"
+          - what: the pictures
+            crates: -p spire
+            only: "shot::"
           - what: places, sound and signs
             crates: --workspace --exclude spire
     env:
@@ -99,4 +103,4 @@ jobs:
           python -m zipfile -e driver.zip driver
           for d in target/release/build/spire/*/out; do cp driver/build/native/bin/x64/d3d10warp.dll "$d/"; done
       - name: Tests
-        run: cargo test --release --locked ${{ matrix.crates }}
+        run: cargo test --release --locked ${{ matrix.crates }} -- ${{ matrix.only }}

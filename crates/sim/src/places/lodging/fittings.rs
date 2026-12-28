@@ -133,6 +133,7 @@ pub fn hung_mesh(w: &mut World, area: usize, at: Iso, id: &'static str, by: &'st
         speed: 0.9,
         noise: Noise::Wood,
         plumb: false,
+        flies: false,
     });
     w.parts.len() - 1
 }

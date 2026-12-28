@@ -2,13 +2,15 @@
 
 A first-person game about climbing a tower. It is written in Rust on its own engine: the renderer, collision, physics, sound and interface are all in this repository.
 
-**What there is so far:** the valley below the tower, the first floor, the Lodging, and the first of the seven cities. You walk down to the door, learn three disciplines in the Vestibule and the Scholar's Wing (fire, the unseen hand, and the voice), and wake the lift. At the top is a painted door, number 712, and behind it a hotel where everything has been got ready for you and the corridor comes back to where it began. There you learn a fourth: which way is down. Past its last door is the Drowned Exchange, a harbour with the sea for a sky, where nothing has made a sound since the city sold its voice, and where tall bronze gentlemen will see you out if they catch you looking. It has three bells. It ends, for now, in a boat. A scripted player who knows every answer gets there in about twenty minutes; people take longer. There is also a test room that shows the engine's harder tricks.
+**What there is so far:** the valley below the tower, the first floor, the Lodging, and the first two of the seven cities. You walk down to the door, learn three disciplines in the Vestibule and the Scholar's Wing (fire, the unseen hand, and the voice), and wake the lift. At the top is a painted door, number 712, and behind it a hotel where everything has been got ready for you and the corridor comes back to where it began. There you learn a fourth: which way is down. Past its last door is the Drowned Exchange, a harbour with the sea for a sky, where nothing has made a sound since the city sold its voice, and where tall bronze gentlemen will see you out if they catch you looking. It has three bells. A boat goes from the top of it to the Greenwood, a town in a wood that sold its evenings, where it has been four in the afternoon ever since, every garden believes its sundial, and every sundial believes the nearest light. It ends, for now, at the bottom of a well. A scripted player who knows every answer gets there in about thirty minutes; people take longer. There is also a test room that shows the engine's harder tricks.
 
 ![The library](docs/pictures/5-the-library.jpg)
 
 ![The Atrium of the Lodging](docs/pictures/11-the-atrium.jpg)
 
 ![The harbour of the Drowned Exchange](docs/pictures/13-the-drowned-exchange.jpg)
+
+![The Green in the Greenwood, at four in the afternoon](docs/pictures/14-the-greenwood.jpg)
 
 ## Play on Windows
 

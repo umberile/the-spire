@@ -505,6 +505,16 @@ The bell goes again while you can still see the rail. It does not sound far off.
 Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
 
 You can smell hay, and something baking."),
+    d("inverted", "By the rail", Kind::Letter,
+"You take hold. It is cold, and worn thin along the top, where everybody has had hold of it.
+
+The gate is not locked. It is only heavy, and hung so that it falls shut upwards. Past it the street goes on, lamp after lamp, with the doorsteps scrubbed and the numbers polished, and under the lamps a great many stars.
+
+You look back once. The well is a round hole in the road with a railing by it, like any other hole in any other road. A small piece of evening is lying at the bottom, and a leaf comes up out of it, and goes on up.
+
+Somebody has chalked on the pavement, in capitals, where a person would see it who had just let go:
+
+I DID SAY."),
     d("directory", "The Lodging: directory", Kind::Letter,
 "UNDER YOUR FEET, the Well. Please do not.
 
@@ -822,6 +832,247 @@ If you are the person who has been ringing our bells: there is a small girl on F
 A. Quay
 
 ~Well, well. Third clause, reverse side. Somebody turned it over. C.V."),
+    // The Greenwood.
+    d("ferry-book", "The ferry book", Kind::Ledger,
+"One line to a crossing. That is the rule, and I did not make it.
+
+OUT. Two sisters, for the herring market.
+
+BACK. Two sisters. No herring. They say there is no market there now, only water, and that you can hear it.
+
+OUT. Mr Vael, with a small case. Tipped.
+
+BACK. Mr Vael, with the same case, carrying it as though it were full. Asked for the tip.
+
+OUT. Nobody. It went without me.
+
+BACK. Nobody, and lower in the water.
+
+BACK. A young man with a box, who says he has been away three days. He gave me his mother's name and I had to tell him I did not know the street. He is sitting on the shore.
+
+OUT. Nobody.
+
+BACK. Nobody.
+
+~The young man has gone. He has left the box. I have not touched it, and I should not think you need telling.
+
+~I used to put the hour as well. It is the same hour all the way down."),
+    d("gate-book", "The gate book", Kind::Ledger,
+"MONDAY. Opened at sunrise, twenty to six. Shut at three, so that everybody is home for their tea.
+
+TUESDAY. Opened. Shut.
+
+WEDNESDAY. Opened. A gentleman came in by the wood gate about two, admired my pears, and asked what time I made it. I said he could see for himself. He looked at the dial for a good while. He said it was the most trusting thing he had ever met.
+
+WEDNESDAY. Gone three. Shut.
+
+WEDNESDAY. Still gone three.
+
+WEDNESDAY. Lit the lamp to do my books by and stood it by the dial to have both hands. The gate flew open and nearly had Mrs Pell off her bicycle. Moved the lamp. Gate shut. Moved it back. Open. Told the Council, who have put theirs under glass.
+
+~It goes by the nearest light and always did. There was only ever the one to go by. The shadow falls away from the light, and wherever it falls, that is what time it is.
+
+~If you want it to stay so, it is the lamp that has to stay. You can go where you like."),
+    d("green-vote", "Result of the vote", Kind::Letter,
+"THE QUESTION BEING, That this town have an evening.
+
+For, 214.
+Against, 1.
+
+The terms call for all of us. The vote will be taken again tomorrow.
+
+~For, 214. Against, 1.
+
+~For, 214. Against, 1.
+
+It goes on like that to the foot of the sheet, and there are a good many sheets under it.
+
+~Corin says to put down that he is not old enough to vote, and that he has asked twice."),
+    d("green-fete", "The bill", Kind::Letter,
+"MIDSUMMER EVENING, on the Green
+
+at five o'clock
+
+TEA. RACES. THE BAND, if Mr Hob can be got away from the shop.
+
+LANTERNS, to be lit at dusk by the Lampman.
+
+FIREWORKS when it is dark enough. Please be patient.
+
+~We are being patient."),
+    d("green-lost", "Lost and found", Kind::Letter,
+"LOST. The blade off the orchard sundial. Bronze, shaped like half a leaf, and about as long as your hand. Last seen making itself useful at a tea party. Nothing in the orchard has moved since and the bees are beside themselves. Look in your cutlery. A. Pell.
+
+LOST. The mill ladder.
+
+FOUND. One crank handle, iron, with a square socket. The owner may have it back by saying what it winds. Apply to the Lampman. Back at five.
+
+LOST. One evening. Sentimental value."),
+    d("green-card", "The card by the empty place", Kind::Letter,
+"Corin
+
+~If he is well enough to come down. Keep him the piece in the middle. Merel Aske"),
+    d("orchard-book", "The orchard book", Kind::Ledger,
+"BEES. Up at six, abed by eight, and nobody goes in to them in between. They know very well whose orchard it is.
+
+THE HOOK in with the bees is for the lantern. Lit and hung there it calls the dial five, and that calls the pickers in. It only wants doing the once, so I do it before they are up. Or after they are down.
+
+THE LANTERN. Lent to Corin for his lookout. He says he has need of it for reading. He can read by the window like other people.
+
+THE NIGHT BEAN. Planted at the foot of the lookout for him, when his ladder was sent for. It is up as soon as it is properly dark, and gone back down by breakfast. I said, then you can only get up there at night. He said, yes.
+
+THE BLADE. Lent to the Green for the tea, as they had a cake and nothing to cut it with. It was only going to be for the afternoon.
+
+~Everything has stopped. I came back in for my hat and it was on its way to the ground."),
+    d("corin-list", "A list", Kind::Letter,
+"THINGS TO SEE WHEN IT GETS DARK
+by Corin Aske, nine
+
+1. A star.
+2. Another one, to compare.
+3. Bats.
+4. If the moon goes all the way round.
+5. The lamps from up here with everybody under them.
+6. An owl that is not in a book.
+7. What I look like in the window.
+8. What everybody does.
+
+~I have done all the Latin names. I could say good evening to any of them."),
+    d("corin-letter", "A letter, in a round hand", Kind::Letter,
+"Dear Mr Tallow,
+
+Is it true you have been behind the sky. Pim says you have but Pim says things.
+
+If it is true please could you do the stars one time. It would not have to be all of them. I would be very quick. I am awake anyway, I have been awake since dinner.
+
+I made some with a pin but they do not go anywhere.
+
+Yours faithfully
+Corin Aske (9)
+
+~Not allowed. Asked twice. J.T."),
+    d("lamp-rules", "To put the day away", Kind::Stone,
+"1. NIGHT first. It is in two halves. The left-hand half is tied up with a cord, and there has never been a knot in it that would undo. The right-hand half only wants weight on it.
+
+2. STARS. They are lit already and only want uncovering. Ring the rail, and give it back the note it gave you. Do not use a stick.
+
+3. SUN. Take the chock from under her. Never before 1 and 2, or there is nothing up there at all, and people notice.
+
+4. She will not go down by herself. She hangs against the basket. Get in the basket.
+
+5. Kettle.
+
+~Not since he came. J. Tallow, Lampman"),
+    d("lamp-log", "The Lampman's day book", Kind::Ledger,
+"Sun up five and twenty past. Wiped the glass. Sun down quarter to nine. Stars all right but for the hen, which wants a new tin.
+
+Sun up five and twenty past. Down quarter to nine. Moon left out by mistake.
+
+Gentleman came about the sun. I said she goes down at quarter to nine. He said not today.
+
+He has sent a man up with a wedge. It has his letters on. I said when do I take it out. The man said you will be told.
+
+Four o'clock. People very pleased. Bowls till they were tired of it.
+
+Four o'clock.
+
+Four o'clock. Went up to dust her.
+
+The boys have had the ladder. They wanted to see was there anything behind. I have wound the stair up and brought the crank home. I am the only one can get to it here, unless they have learned to walk up a wall.
+
+She could do with a rest. You can see it if you look at her sideways.
+
+~If anybody has got up here for the crank: it is five o'clock at last, and I have gone to see about some tea."),
+    d("evenings-book", "Evenings, received", Kind::Ledger,
+"GREENWOOD. Evenings, one daily, delivered to the back door. C.V.
+
+1st. Read.
+
+2nd. Read.
+
+3rd. Sat in the window with it open. They come with everything still in. This one had swifts, and two people being called in to supper, who did not want to come.
+
+4th. Read.
+
+9th. Slept through it. They are very good for that.
+
+10th. The same.
+
+31st. Had three at once, to see. It does not last any longer. It is only thicker.
+
+40th. Rain. Sent it back. They sent it again.
+
+112th. I find I have not been opening them. They stack.
+
+~They are in the long cellar, on the left, behind the harvests. Must remember to use some.
+
+~Sir, that is the whole of my working life you have got down there. J. Tallow
+
+~So it is. You may have the 40th. C.V."),
+    d("aske-book", "An exercise book", Kind::Ledger,
+"It is still this afternoon, and he is still here. I put that first every time.
+
+He asks is it bedtime. I say not yet. He used to be pleased.
+
+He has read all the books. He has beaten me at draughts nine thousand times. I stopped letting him win some while ago.
+
+He is no better. I had thought that would come with it. It turns out to be a separate thing, and I did not ask for it.
+
+He wanted to know what stars are for. I said, for finding the way home in the dark. He said he had never been out in the dark, so how would he know which way that was.
+
+They were very good about the vote. It was meant to be secret. There are two hundred and fifteen of us, and every one of them still wishes me good afternoon."),
+    d("aske-deed", "An agreement", Kind::Stone,
+"BETWEEN the Town of the Greenwood, by its head, Merel Aske, and C. Vael
+
+THE TOWN GIVES
+its evenings, and all that commonly comes after them, for good
+
+C. VAEL GIVES
+The boy shall not die this afternoon
+
+Signed in the kitchen, at four. One witness, asleep.
+
+~Delivered. C.V.
+
+~I wish it noted that I was asked for this afternoon. I had come prepared to go to a week. C.V."),
+    d("night-book", "What is written in the book", Kind::Ledger,
+"I have kept this corner back. It is in the terms, for anybody who reads to the end of terms: *the whole of the afternoon, excepting so much as lies west of the Green and has a hedge round it.*
+
+One does want a night now and then. I have them from all over. There is one where the stars are sewn on and you can see the stitches. There is one with three moons, who are not on speaking terms. There is one I had to give back, as something in it was still using it.
+
+This is the plainest I own. It has the one moon, and some owls. They had it lying about at the end of every day, for nothing, and went indoors and drew the curtains.
+
+I would not call it a bargain. I would say nobody had thought to put a price on it, so I put a low one.
+
+~The lamp stays where it is. The hedges go by it. C.V."),
+    d("night-letter", "A letter, used to keep the place", Kind::Letter,
+"Sir,
+
+I am told there is a part of the garden where it still gets dark.
+
+My son would like to see it. He is nine and does as he is asked. It need not be a whole night. He would stand where you told him, and I would bring him straight home again.
+
+I have asked for very little since we signed.
+
+Merel Aske
+
+~Certainly. Any evening. C.V."),
+    d("mill-book", "The miller's day book", Kind::Ledger,
+"Ground eleven sacks. Pond down to the sill by half past ten, the same as every day, and she stopped, the same as every day. Ate my bread.
+
+The boy has been up on the wheel again. There is a plumb stone on either side of it, from when my father had the greasing to do, and he stands on one and lets her carry him up to the loft door as cool as a bishop. I said I would tell his mother. He said it was her who showed him.
+
+The Lampman has brought me an old lamp of his, on a stand. He says a good lamp is a piece of the sun that does as it is told. He set it at the front window to show me. Shutters open, lamp on the garden dial, and it was five o'clock down there, from up here, and the lilies were thinking about it.
+
+I said that would be handy, if ever I wanted to knock off.
+
+~Swung it to the wall after, so that nobody does it by accident.
+
+The shutters have lost their catch and stay shut out of habit. You have to sing out to them, and then they go off like pigeons.
+
+Four o'clock. No water.
+
+Four o'clock. I have turned over, but it is the same page."),
 ];
 
 pub fn doc(id: &str) -> Option<&'static Doc> {

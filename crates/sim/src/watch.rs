@@ -508,6 +508,29 @@ impl Sim {
         }
     }
 
+    /// Clocks that have come to an hour.
+    pub(crate) fn chime(&mut self) {
+        let w = self.world.clone();
+        for (s, t) in w.strikes.iter().zip(&mut self.struck) {
+            if !self.flags.contains(s.flag) {
+                *t = 0.0;
+                continue;
+            }
+            let n = |t: f32| ((t - Strikes::WAIT) / Strikes::EVERY).floor();
+            let was = *t;
+            *t += DT;
+            if n(was) == n(*t) || n(*t) < 0.0 || n(*t) >= s.count as f32 {
+                continue;
+            }
+            // From where it is, if that is here or through a doorway, and
+            // otherwise from over the walls.
+            let me = self.player.area;
+            let near = me == s.area || w.areas[me].portals.iter().any(|p| p.to_area == s.area);
+            let (area, pos) = if near { (s.area, s.pos) } else { (me, self.player.eye() + Vec3::Y * 24.0) };
+            self.events.push(Event::Bell { area, pos, note: s.note });
+        }
+    }
+
     /// The great bell, which nobody is ringing.
     pub(crate) fn peal(&mut self) {
         if self.world.great.is_empty() || !self.flags.contains(VOICE) {

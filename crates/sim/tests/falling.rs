@@ -425,7 +425,10 @@ fn at_random(name: &str, from: Vec3, seed: u64) -> Result<(), String> {
     }
     let p = b.sim.player;
     let a = &b.sim.world.areas[p.area];
-    if p.up().y < 0.999 || p.pos.y < a.floor.max(a.deep) {
+    // In a street that is overhead, letting go only drops one into the sky, and
+    // being put back in the road is as right a way up as there is.
+    let road = a.open_sky && a.openings.iter().any(|o| o.up.y < -0.999) && p.up().y < -0.999;
+    if p.up().y < 0.999 && !road || p.pos.y < a.floor.max(a.deep) {
         return lost(&b, "not the right way up, or too far down");
     }
     if a.name == "exchange-porch" && p.pos.x < -11.0 && p.pos.y < 1.0 && (80.0..94.0).contains(&p.pos.z) {

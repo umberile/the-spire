@@ -39,17 +39,20 @@ pub enum Mat {
     Glass = 25,
     /// A painted night, for ceilings.
     Firmament = 26,
+    /// Sprigs, four to the sheet, cut out along their outlines. Only for what
+    /// stands in a grove: nothing else is drawn with holes. See `Geo::sprig`.
+    Leaves = 27,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 27,
+    Glow = 28,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 28,
+    Ground = 29,
 }
 
 impl Mat {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 30;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 27;
+    pub const LAYERS: usize = 28;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.
@@ -96,6 +99,9 @@ pub const SWIM: u32 = 0x1000;
 /// Added to a vertex's material: blown glass, with the tint of what is in it.
 /// One sees into it, though not what stands behind.
 pub const BLOWN: u32 = 0x2000;
+/// Added to `Glow`: the top of a pond, which hardly stirs and shows what stands
+/// round it.
+pub const STILL: u32 = 0x4000;
 
 pub fn pack_n(n: Vec3, w: f32) -> [i16; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
@@ -274,6 +280,24 @@ impl Geo {
             mat: self.mat as u32,
         });
         i
+    }
+
+    /// A sprig `l` long standing out from `at` along `along`, its broad side
+    /// to `face`, lit as if it were part of something facing `n`. `sort`: two
+    /// of broad leaves, oak, box.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sprig(&mut self, at: Vec3, along: Vec3, face: Vec3, n: Vec3, l: f32, droop: f32, sort: usize) {
+        let along = along.normalize_or(Vec3::Y);
+        let side = along.cross(face).normalize_or(along.any_orthonormal_vector());
+        let up = side.cross(along);
+        let (u, v) = ((sort % 2) as f32 * 0.5, (sort / 2) as f32 * 0.5);
+        let q = [(-0.5f32, 0.0f32), (0.5, 0.0), (0.5, 1.0), (-0.5, 1.0)].map(|(x, y)| {
+            // It droops, and its two sides lift.
+            let p = at + (side * x + along * y - up * droop * y * y) * l;
+            self.vert(p, n, v2(u + (x + 0.5) * 0.5, v + y * 0.5))
+        });
+        self.index3(q[0], q[1], q[2]);
+        self.index3(q[0], q[2], q[3]);
     }
 
     fn normal_matrix(&self) -> Mat3 {
@@ -741,6 +765,7 @@ impl Geo {
         let h = t * 0.5;
         let mut hs = holes.to_vec();
         hs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let ways: Vec<(f32, f32)> = hs.iter().filter(|o| o.sill < y0).map(|o| (o.x - o.w * 0.5, o.x + o.w * 0.5)).collect();
         let mut cols: Vec<(f32, f32, Vec<Hole>)> = vec![];
         for o in hs {
             let (l, r) = (o.x - o.w * 0.5, o.x + o.w * 0.5);
@@ -790,7 +815,13 @@ impl Geo {
         self.quad(v3(x0, y0, -h), v3(x0, y0, h), v3(x0, y1, h), v3(x0, y1, -h));
         self.quad(v3(x1, y0, h), v3(x1, y0, -h), v3(x1, y1, -h), v3(x1, y1, h));
         self.quad(v3(x0, y1, h), v3(x1, y1, h), v3(x1, y1, -h), v3(x0, y1, -h));
-        self.quad(v3(x0, y0, -h), v3(x1, y0, -h), v3(x1, y0, h), v3(x0, y0, h));
+        // Underneath, but not across an opening that goes lower than the wall does.
+        let mut a = x0;
+        for o in ways {
+            self.quad(v3(a, y0, -h), v3(o.0, y0, -h), v3(o.0, y0, h), v3(a, y0, h));
+            a = o.1;
+        }
+        self.quad(v3(a, y0, -h), v3(x1, y0, -h), v3(x1, y0, h), v3(a, y0, h));
     }
 
     /// Wall whose top edge follows `top(x)`; used for gables and ruins.

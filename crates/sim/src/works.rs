@@ -9,7 +9,7 @@ use crate::level::*;
 use crate::player::Player;
 use crate::sim::{Event, Sim, ABED, DT, RISING};
 use crate::world::{Hit, World};
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 /// Triangles of part `k` carry this in `Tri::body`, plus `k`.
 pub const PART: u32 = 1 << 24;
@@ -171,13 +171,19 @@ impl Sim {
         p.on.map_or(own, |j| own.then(&self.world.parts[j].pose.inv()).then(&self.poses[j]))
     }
 
+    /// Not stirred yet, and not to be seen until it has: this part, or whatever
+    /// it is fixed to.
+    pub fn nowhere(&self, k: usize) -> bool {
+        self.parts[k].x == 0.0 && self.world.shy.contains(&k) || self.world.parts[k].on.is_some_and(|j| self.nowhere(j))
+    }
+
     /// Put a part's triangles where the part is.
     pub(crate) fn reshape(&mut self, k: usize) {
         let iso = self.poses[k];
         let gone = match self.world.parts[k].motion {
             Motion::Burn { .. } => self.parts[k].x > 0.5,
             Motion::Here => self.parts[k].x < 0.5,
-            _ => false,
+            _ => self.nowhere(k),
         };
         let s = &mut self.shapes[k];
         s.now.clear();
@@ -267,8 +273,20 @@ impl Sim {
                     }
                 }
                 Drive::While(a, b) => m.to = ((a.is_empty() || self.flags.contains(a)) && (b.is_empty() || !self.flags.contains(b))) as u8 as f32,
+                Drive::Hours(d, table) => {
+                    let was = self.parts[k];
+                    self.parts[k].to = self.by_the_hour(d, table, &was);
+                }
+                Drive::Shadow(d) => {
+                    let now = self.hour_of(d);
+                    let m = &mut self.parts[k];
+                    m.x += ((now - m.x) / 24.0).round() * 24.0;
+                    m.to = now;
+                }
+                Drive::Any(fs) => m.to = fs.iter().any(|f| self.flags.contains(*f)) as u8 as f32,
                 Drive::Hand | Drive::Heat => {}
             }
+            let m = &mut self.parts[k];
             match p.motion {
                 Motion::Spin { .. } => {
                     m.v += (m.to - m.v).clamp(-p.speed * DT, p.speed * DT);
@@ -348,6 +366,15 @@ impl Sim {
             if !carried && me.area == p.area && ((me.grounded && me.on == PART | k as u32) || aboard(me.area, me.pos + Vec3::Y * 0.02)) {
                 let from = me.eye();
                 let d = step(me.pos);
+                // Somebody whose floor a plumb plate is leans as it leans.
+                let turn = (new.q * old.q.inverse()).normalize();
+                if p.plumb && !me.loose && me.on == PART | k as u32 && me.tip >= 1.0 && turn.dot(Quat::IDENTITY).abs() < 0.999_999_99 {
+                    if let Some(n) = self.stands_on_plate(k, &old) {
+                        // It went a little way round while they were falling to it.
+                        let right = Quat::IDENTITY.slerp(Quat::from_rotation_arc(me.up(), n), 0.05);
+                        self.player.frame = (turn * right * self.player.frame).normalize();
+                    }
+                }
                 self.player.pos += d;
                 carried = true;
                 if let Some((_, i)) = w.first_crossing(p.area, from, from + d) {
@@ -378,6 +405,11 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// The way a plumb plate on this part faces, if it is the traveller's up.
+    fn stands_on_plate(&self, k: usize, at: &Iso) -> Option<Vec3> {
+        self.world.roses.iter().filter(|r| r.part == Some(k)).map(|r| at.dir(r.pose.dir(Vec3::Z))).find(|n| n.dot(self.player.up()) > 0.98)
     }
 
     /// Whether it waits on a plate that has all it needs and is a moment from
@@ -440,10 +472,11 @@ impl Sim {
         self.beams.clear();
         let mut met = vec![false; w.eyes.len()];
         for l in &w.lenses {
-            if !self.light_at(l.area, l.focus, 0.38) {
+            let at = l.on.map_or(Iso::ID, |k| self.poses[k]);
+            if !self.light_at(l.area, at.point(l.focus), 0.38) {
                 continue;
             }
-            let (mut at, mut d) = (l.pos, l.dir);
+            let (mut at, mut d) = (at.point(l.pos), at.dir(l.dir));
             for _ in 0..12 {
                 let hit = self.cast(l.area, at, d, 120.0, true).filter(|h| h.area == l.area);
                 let end = hit.map_or(at + d * 120.0, |h| h.pos);
@@ -501,6 +534,9 @@ impl Sim {
                         (t.area, t.via, t.pos)
                     }
                 };
+                // Off a kerb or a sill is not far enough off the ground.
+                let low = self.cast(area, to, Vec3::NEG_Y, 0.30, false).map_or(0.0, |h| 0.30 - h.dist);
+                let to = to + Vec3::Y * low;
                 self.wisp = Some(Wisp { area, pos: via.point(l.pos), vel: via.dir(l.vel), away: Some(to), age: l.age });
             }
         }
@@ -739,6 +775,7 @@ impl Sim {
             Some((_, at, n)) => {
                 let from = p.eye() + p.look_rot() * Vec3::new(0.16, -0.22, -0.3);
                 if self.tip_to(n) {
+                    self.player.loose = false;
                     self.line = Some((p.area, from, at, 0.0));
                 }
             }
@@ -756,7 +793,9 @@ impl Sim {
         if self.player.up().y > 0.9999 {
             self.events.push(Event::Fizzle);
         } else {
-            self.tip_to(Vec3::Y);
+            if self.tip_to(Vec3::Y) {
+                self.player.loose = true;
+            }
         }
     }
 

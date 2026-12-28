@@ -3,7 +3,7 @@
 
 use crate::level::Art;
 use crate::player::Input;
-use crate::sim::{Event, Focus, Sim};
+use crate::sim::{Event, Focus, Sim, PUT_BACK};
 use glam::{Vec2, Vec3};
 
 pub struct Bot {
@@ -280,6 +280,12 @@ impl Bot {
         }
         self.land()
     }
+    /// How often it has got nowhere, or fallen, and been set back on its feet.
+    /// Whoever knows the way never needs to be.
+    pub fn rescued(&self) -> usize {
+        self.seen.iter().filter(|e| matches!(e, Event::Say(t) if *t == PUT_BACK)).count()
+    }
+    /// Wait until there is something underfoot again.
     pub fn land(&mut self) -> Res {
         for _ in 0..420 {
             self.tick(Input::default());

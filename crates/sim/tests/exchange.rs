@@ -43,7 +43,7 @@ fn the_exchange_can_be_finished() {
     let mut b = at("exchange-porch", v3(0.0, 0.0, 0.8), 0.0);
     let r = exchange::play(&mut b);
     ok(&b, r);
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the boat did not finish it");
+    assert!(b.flag("ferry:sea-aboard"), "not in the boat");
     println!("finished in {:.1} minutes of play", b.ticks as f32 / 3600.0);
 }
 
@@ -57,7 +57,7 @@ fn a_game_saved_at_the_gate_goes_on() {
     assert!(b.sim.flags.contains(Art::Gravitas.flag()));
     let r = exchange::play(&mut b);
     ok(&b, r);
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "the boat did not finish it");
+    assert!(b.flag("ferry:sea-aboard"), "not in the boat");
 }
 
 /// The save the next floor will start from.

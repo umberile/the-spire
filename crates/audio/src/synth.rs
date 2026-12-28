@@ -52,6 +52,19 @@ impl Make {
             self.out[a + i] += (TAU * hz * i as f32 / self.rate + ph).sin() * gain * e * up;
         }
     }
+    /// Something with a throat: `f` gives (loudness, pitch) all the way along,
+    /// and a little of the octave comes with it.
+    fn whistle(&mut self, at: f32, secs: f32, f: impl Fn(f32) -> (f32, f32)) {
+        let (a, n) = ((at * self.rate) as usize, (secs * self.rate) as usize);
+        let mut ph = 0.0f32;
+        for i in 0..n {
+            let (g, hz) = f(i as f32 / n as f32);
+            ph = (ph + hz / self.rate).fract();
+            if let Some(o) = self.out.get_mut(a + i) {
+                *o += ((TAU * ph).sin() + 0.07 * (2.0 * TAU * ph).sin()) * g;
+            }
+        }
+    }
     /// Grains of grit: tiny separate clicks.
     fn grit(&mut self, at: f32, secs: f32, count: usize, gain: f32, lo: f32, hi: f32) {
         for _ in 0..count {
@@ -207,6 +220,42 @@ fn ring(rate: f32) -> Vec<f32> {
         }
     }
     m.done(0.30)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A blackbird on a roof: a few round notes, in no hurry, that slide into one
+/// another, and then something scratchy, as if it had lost interest.
+fn blackbird(rate: f32, seed: u32) -> Vec<f32> {
+    let mut m = Make::new(rate, 500 + seed, 3.0);
+    let notes = 4 + (m.rng.f() * 3.0) as usize;
+    let mut t = 0.02;
+    let mut last = m.rng.range(1750.0, 2300.0);
+    for k in 0..notes {
+        // Never the same note twice, and never very far.
+        let step = [0.794f32, 0.841, 0.891, 1.122, 1.189, 1.260][m.rng.f().mul_add(6.0, 0.0) as usize % 6];
+        let hz = if (1500.0..2800.0).contains(&(last * step)) { last * step } else { last / step };
+        let (from, secs) = (last, m.rng.range(0.13, 0.34));
+        let g = m.rng.range(0.65, 1.0) * if k == 0 { 0.8 } else { 1.0 };
+        let bend = m.rng.range(-0.05, 0.05);
+        m.whistle(t, secs, move |x| {
+            let up = (x * 11.0).min(1.0) * ((1.0 - x) * 4.0).min(1.0);
+            (up * g, (from + (hz - from) * smooth(0.0, 0.25, x)) * (1.0 + bend * x) * (1.0 + 0.006 * (TAU * 27.0 * x * secs).sin()))
+        });
+        last = hz;
+        t += secs + m.rng.range(0.02, 0.11);
+    }
+    t += 0.04;
+    for _ in 0..4 + (m.rng.f() * 5.0) as usize {
+        let (a, b) = (m.rng.range(3300.0, 5600.0), m.rng.range(3300.0, 6200.0));
+        let (secs, g) = (m.rng.range(0.022, 0.060), m.rng.range(0.10, 0.26));
+        m.whistle(t, secs, move |x| ((x * std::f32::consts::PI).sin().max(0.0) * g, a + (b - a) * x));
+        t += secs + m.rng.range(0.012, 0.05);
+    }
+    m.done(0.24)
 }
 
 /// Half a sentence with the voice left in and the words left out: a buzz in a
@@ -495,6 +544,49 @@ impl Bank {
                 }
             }
             m.done(0.26)
+        }));
+        b.add(Cue::Blackbird { new: false }, [blackbird(rate, 4)]);
+        b.add(Cue::Blackbird { new: true }, (0..6).map(|i| blackbird(rate, 40 + i)));
+        b.add(Cue::Pigeon, [{
+            // Five to a bar, twice through, and one over.
+            let mut m = Make::new(rate, 520, 6.4);
+            for bar in 0..3 {
+                for (t, secs, hz, g) in [(0.0f32, 0.26f32, 452.0f32, 0.55f32), (0.34, 0.62, 486.0, 1.0), (1.04, 0.50, 470.0, 0.85), (1.76, 0.24, 494.0, 0.70), (2.06, 0.32, 456.0, 0.55)] {
+                    if bar == 2 && t > 0.0 {
+                        continue;
+                    }
+                    let up = move |x: f32| (x * std::f32::consts::PI).sin().max(0.0).powf(0.6) * g;
+                    let t = 0.03 + t + 2.74 * bar as f32;
+                    m.whistle(t, secs, move |x| (up(x) * 0.8, hz * (1.0 + 0.03 * (x * 3.1).sin())));
+                    // More breath than voice.
+                    m.noise(t, secs, 7.0, 1, move |x| (up(x) * 0.34, hz * 1.02));
+                }
+            }
+            m.done(0.20)
+        }]);
+        b.add(Cue::Owl, (0..2).map(|i| {
+            let mut m = Make::new(rate, 530 + i, 5.2);
+            let b = m.rng.range(0.97, 1.03) * 760.0;
+            let up = |x: f32| (x * 9.0).min(1.0) * ((1.0 - x) * 5.0).min(1.0);
+            m.whistle(0.02, 0.85, move |x| (up(x) * 0.8, b * (0.97 + 0.05 * (x * std::f32::consts::PI).sin())));
+            // It thinks about that.
+            m.whistle(2.75, 0.11, move |x| (up(x) * 0.45, b * 0.96));
+            m.whistle(3.15, 1.75, move |x| {
+                // Shaking to begin with, and then not.
+                let shake = 0.5 + 0.5 * (TAU * 13.0 * 1.75 * x).sin();
+                (up(x) * (shake * (1.0 - smooth(0.35, 0.60, x)) + smooth(0.35, 0.60, x)) * (0.55 + 0.45 * x), b * (0.985 + 0.045 * smooth(0.3, 0.6, x) - 0.06 * smooth(0.75, 1.0, x)))
+            });
+            m.noise(0.02, 0.85, 3.0, 1, move |x| (up(x) * 0.05, b * 2.0));
+            m.done(0.22)
+        }));
+        b.add(Cue::Cricket, (0..4).map(|i| {
+            let mut m = Make::new(rate, 540 + i, 0.24);
+            let hz = m.rng.range(4150.0, 4700.0);
+            for k in 0..3 + i as usize % 2 {
+                let g = [0.6f32, 0.9, 1.0, 0.8][k];
+                m.whistle(0.004 + 0.036 * k as f32, 0.021, move |x| ((x * std::f32::consts::PI).sin().max(0.0) * g, hz * (1.0 - 0.02 * x)));
+            }
+            m.done(0.10)
         }));
         b.add(Cue::Tick, [{
             let mut m = Make::new(rate, 150, 0.08);

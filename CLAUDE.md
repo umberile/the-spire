@@ -3,7 +3,7 @@
 The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DEVELOPMENT.md`.
 
 ## Ground rules
-- Spend nothing. Assets are made in code; anything brought in is CC0/MIT/OFL and listed in `ASSET_CREDITS.md`.
+- Claude spends nothing and makes its assets in code; anything it brings in is CC0/MIT/OFL and listed in `ASSET_CREDITS.md`. This binds Claude, not Codex: the user is connecting Codex to this repository to work on the sound effects, by whatever means they agree with it.
 - Never commit secrets or personal details. Stay in this repository.
 - Ask before publishing anything, spending money, changing the premise, or deleting work you didn't make.
 - Be honest about testing: say what ran, what was only looked at, what nobody checked. Never claim Windows works unless it ran on Windows.
@@ -15,7 +15,7 @@ The full brief is `docs/BRIEF.md`. Read it first. How the engine works is in `DE
 ## Standing rules for places
 Everything rests on something, hangs from something, or is meant to float. Every room is sealed. Every opening is clear. Every solid thing is solid. Text always fits. Silhouette first, surface detail second. Never answer the questions listed in the brief under "Leave these open".
 
-Each floor is longer and more layered than the one before, and its puzzles need the earlier disciplines used together. This starts with the Drowned Exchange. The Lodging stays as it is: the user likes it as "a strange intermediary floor".
+Each floor is longer than the one before, has more puzzles, and is more layered, and its puzzles need the earlier disciplines used together. Count both before designing the next one: minutes for the scripted player, and puzzles. This starts with the Drowned Exchange (5.7 minutes, nine puzzles); the Greenwood has 10.1 and seventeen. The Lodging stays as it is: the user likes it as "a strange intermediary floor".
 
 A scripted player must finish each area with the real controls. Setting flags proves nothing.
 
@@ -24,7 +24,8 @@ A scripted player must finish each area with the real controls. Setting flags pr
 - **Who Vael is:** someone who has seen and conquered every world, and kept things from them. A villain still, and never solemn about it.
 - **Easter eggs come from fantasy fiction all over the world,** not only cultivation novels. The user's example is Guts's sword from *Berserk*, forgotten in one of his storerooms. Recognisable to whoever knows it and an odd object to whoever doesn't: no names, no quoted lines, no copied emblems.
 - **More to read.** Books to take down and open with a page or two worth reading, loose letters, notes in margins. The user named a private study as the place for it, and the brief puts his in the Provost's House. Until then every new floor gets a few. Same writing as before: short, specific, dry, in somebody's own voice, and never an answer to what the brief leaves open.
-- **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met. The first is the tide clerk of the Exchange. The user turned down a first model of them as low quality: anybody living is seen at arm's length, so look at face, hands and clothes from there before showing them.
+- **Somebody to meet, rarely.** A living person every once in a while, floors apart, so that it is an event. The brief's loneliness stays the rule, there is no voice acting, and Vael himself is still never met. The first is the tide clerk of the Exchange; nobody is met in the Greenwood. The user turned down a first model of them as low quality: anybody living is seen at arm's length, so look at face, hands and clothes from there before showing them.
+- **One loading screen is fair, after the Greenwood,** "to reset the load". The user had asked for none at all, and that still holds everywhere else. It goes between the Greenwood and the floor above it, and there the game lets go of everything below, instead of carrying the whole tower in memory and in what it draws. To be built with the next floor. Think of: saves made below it, going back down, and what of the lower floors is still heard or seen above.
 - **A liminal floor is wanted,** and approved: the Baths, in `docs/FLOOR_IDEAS.md`.
 - **An outdoor floor is wanted,** eventually, that makes a player wonder whether they are in the tower at all. Approved: the Allotments, in the same file.
 

@@ -4,6 +4,7 @@
 pub mod approach;
 pub mod ascent;
 pub mod exchange;
+pub mod greenwood;
 pub mod lodging;
 pub mod vestibule;
 pub mod wing;
@@ -28,5 +29,6 @@ pub fn whole(b: &mut Bot) -> Result<(), String> {
     ascent::ride(b, true)?;
     ascent::arrive(b)?;
     lodging::play(b)?;
-    exchange::play(b)
+    exchange::play(b)?;
+    greenwood::play(b)
 }

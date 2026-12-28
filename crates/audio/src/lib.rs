@@ -67,6 +67,11 @@ pub enum Cue {
     Timber,
     /// A line slapping at a mast.
     Rigging,
+    /// A blackbird: the one phrase, or one of several.
+    Blackbird { new: bool },
+    Pigeon,
+    Owl,
+    Cricket,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Throat {
@@ -107,6 +112,9 @@ pub struct Scene {
     pub waltz: f32,
     pub waltz_pan: f32,
     pub waltz_dull: f32,
+    /// A great many bees.
+    pub bees: f32,
+    pub bees_pan: f32,
     /// Nothing is heard at all: 0 to 1.
     pub hush: f32,
     /// Master volume, 0..1.
@@ -115,7 +123,7 @@ pub struct Scene {
 }
 impl Default for Scene {
     fn default() -> Self {
-        Scene { wind: 0.0, water: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, hush: 0.0, volume: 0.8, paused: false }
+        Scene { wind: 0.0, water: 0.0, echo: 0.1, fire: 0.0, fire_pan: 0.0, grind: 0.0, chain: 0.0, engine: 0.0, waltz: 0.0, waltz_pan: 0.0, waltz_dull: 0.5, bees: 0.0, bees_pan: 0.0, hush: 0.0, volume: 0.8, paused: false }
     }
 }
 
@@ -157,6 +165,7 @@ pub struct Mixer {
     water: [Water; 2],
     fire: Fire,
     works: Works,
+    bees: Bees,
     band: band::Band,
     wall: [f32; 2],
     hall: Hall,
@@ -354,6 +363,35 @@ impl Works {
     }
 }
 
+/// A cloud of bees: seven that are nearest, each on a note of its own that it
+/// cannot quite keep to, coming by and going off again.
+struct Bees {
+    one: [(f32, f32, f32); 7],
+    comb: Svf,
+    rng: Rng,
+}
+impl Bees {
+    fn new(seed: u32) -> Bees {
+        let mut rng = Rng::new(seed);
+        Bees { one: std::array::from_fn(|i| (rng.f(), 0.0, i as f32 * 1.7)), comb: Svf::default(), rng }
+    }
+    fn next(&mut self, rate: f32) -> f32 {
+        let mut x = 0.0;
+        for (i, (ph, drift, by)) in self.one.iter_mut().enumerate() {
+            *drift += (self.rng.s() * 1.6 - *drift) * (9.0 / rate);
+            *by += (0.23 + 0.11 * i as f32) / rate;
+            let hz = [198.0f32, 214.0, 226.0, 233.0, 247.0, 262.0, 305.0][i] * (1.0 + 0.9 * *drift);
+            *ph = (*ph + hz / rate).fract();
+            // Wings make something between a reed and a saw.
+            let saw = 2.0 * *ph - 1.0;
+            let near = 0.35 + 0.65 * (*by * std::f32::consts::TAU).sin().max(0.0).powi(2);
+            x += (saw - saw * saw * saw) * near;
+        }
+        let (low, band, _) = self.comb.run(x, 620.0, 0.8, rate);
+        (low * 0.55 + band * 0.45) * 0.22
+    }
+}
+
 /// Echo: eight delay lines feeding one another.
 struct Hall {
     line: Vec<Vec<f32>>,
@@ -407,6 +445,7 @@ impl Mixer {
             wind: [Wind::new(5), Wind::new(91)],
             water: [Water::new(17), Water::new(230)],
             fire: Fire { hum: Svf::default(), pops: [(0.0, 1000.0, Svf::default()); 3], flicker: 0.0, rng: Rng::new(7) },
+            bees: Bees::new(411),
             works: Works { stone: Default::default(), slip: 0.0, links: Svf::default(), link: 0.0, due: 0.0, ph: [0.0; 5], breath: Svf::default(), rng: Rng::new(303) },
             band: band::Band::new(),
             wall: [0.0; 2],
@@ -451,7 +490,7 @@ impl Mixer {
             Cue::Bell(hz) => (hz / synth::BELL_HZ, 1.0),
             Cue::Step(_) | Cue::Land(_) | Cue::Knock(_) => (self.rng.range(0.93, 1.08), self.rng.range(0.85, 1.0)),
             Cue::Chime(hz) => (hz / synth::CHIME_HZ, 1.0),
-            Cue::Tick | Cue::Sing | Cue::Learn => (1.0, 1.0),
+            Cue::Tick | Cue::Sing | Cue::Learn | Cue::Blackbird { new: false } => (1.0, 1.0),
             _ => (self.rng.range(0.96, 1.05), 1.0),
         };
         let g = at.gain * level;
@@ -466,7 +505,7 @@ impl Mixer {
             k: 1.0 - (-std::f32::consts::TAU * hz / self.rate).exp(),
             z: 0.0,
             send: match c {
-                Cue::Tick => 0.0,
+                Cue::Tick | Cue::Cricket => 0.0,
                 Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank | Cue::Talk(_) | Cue::Timber | Cue::Rigging => 1.0,
                 _ => 0.55 + 0.45 * at.dull,
             },
@@ -493,6 +532,8 @@ impl Mixer {
             n.grind += (s.grind - n.grind) * k * 3.0;
             n.chain += (s.chain - n.chain) * k * 4.0;
             n.engine += (s.engine - n.engine) * k * 0.7;
+            n.bees += (s.bees - n.bees) * k * 1.5;
+            n.bees_pan += (s.bees_pan - n.bees_pan) * k * 3.0;
             n.waltz += (s.waltz - n.waltz) * k * 2.0;
             n.waltz_pan += (s.waltz_pan - n.waltz_pan) * k * 3.0;
             n.waltz_dull += (s.waltz_dull - n.waltz_dull) * k * 3.0;
@@ -529,6 +570,11 @@ impl Mixer {
                 l += x;
                 r += x;
                 echo += x * 0.45;
+            }
+            if now.bees > 1e-4 {
+                let x = self.bees.next(self.rate) * now.bees;
+                l += x * (1.0 - now.bees_pan * 0.6);
+                r += x * (1.0 + now.bees_pan * 0.6);
             }
             let x = self.band.next(if now.waltz > 1e-4 { now.waltz } else { 0.0 }, self.rate);
             if x != 0.0 {

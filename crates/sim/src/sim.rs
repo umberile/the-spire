@@ -132,6 +132,9 @@ pub enum Focus {
     Turn(usize),
 }
 
+/// Said to whoever has fallen out of the world, or into the mud, or stuck fast.
+pub const PUT_BACK: &str = "The ground thinks better of it, and puts you back.";
+
 pub struct Sim {
     pub world: Arc<World>,
     pub player: Player,
@@ -160,6 +163,9 @@ pub struct Sim {
     /// How far open each eye is.
     pub gaze: Vec<f32>,
     pub wisp: Option<Wisp>,
+    /// What each dial says, and said a tick ago.
+    pub hours: Vec<crate::dials::Hour>,
+    pub prev_hours: Vec<crate::dials::Hour>,
     pub pulses: Vec<Pulse>,
     /// Seconds since things nearby were asked what they answer to.
     pub sensed: Option<f32>,
@@ -212,6 +218,8 @@ pub struct Sim {
     pub led: Option<f32>,
     /// Where the sea last felt a bell, and how long ago.
     pub tolled: Option<(Vec3, f32)>,
+    /// How long each clock that strikes has been at its hour.
+    pub(crate) struck: Vec<f32>,
     /// How long the great bell has been at it.
     pub(crate) pealing: Option<f32>,
     /// Where the traveller last stood firmly the right way up, and not on a roof
@@ -249,6 +257,11 @@ pub struct Saved {
     /// The same, on a floor and not up a wall or on a roof.
     #[serde(default)]
     pub inside: Option<(String, Player)>,
+    #[serde(default)]
+    pub hours: BTreeMap<String, crate::dials::Hour>,
+    /// The light, if it is out: the place, where it is, and whether it was sent there.
+    #[serde(default)]
+    pub wisp: Option<(String, Vec3, bool)>,
 }
 
 /// A bell that only answers the hand that rings it.
@@ -298,6 +311,8 @@ impl Sim {
             beams: vec![],
             gaze: vec![0.0; world.eyes.len()],
             wisp: None,
+            hours: Sim::hours_of(&world),
+            prev_hours: Sim::hours_of(&world),
             pulses: vec![],
             sensed: None,
             shown: BTreeMap::new(),
@@ -341,12 +356,28 @@ impl Sim {
             arrived: 0.0,
             led: None,
             tolled: None,
+            struck: vec![0.0; world.strikes.len()],
             pealing: None,
             inside: player,
             world,
         };
         for k in 0..sim.parts.len() {
             sim.reshape(k);
+        }
+        // It has been the hour it is for some time.
+        let w = sim.world.clone();
+        for (i, d) in w.dials.iter().enumerate().filter(|(_, d)| d.blade.is_empty()) {
+            if let Some(h) = sim.light_on(d).map(|way| d.hour(way)) {
+                sim.hours[i] = crate::dials::Hour { now: h, to: h, life: 1.0, told: true };
+            }
+        }
+        sim.prev_hours.clone_from(&sim.hours);
+        for (k, p) in w.parts.iter().enumerate() {
+            match p.by {
+                Drive::Hours(d, table) => sim.put_part(k, crate::dials::read(table, sim.hour_of(d))),
+                Drive::Shadow(d) => sim.put_part(k, sim.hour_of(d)),
+                _ => {}
+            }
         }
         sim
     }
@@ -448,7 +479,8 @@ impl Sim {
             if along - size * 1.3 > end + 0.05 {
                 return;
             }
-            let score = miss / size + along * 0.15;
+            // Whatever is mounted on a thing that turns comes before turning it.
+            let score = if matches!(f, Focus::Turn(_)) { 0.35 } else { miss / size } + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
                 best = Some((score, f, at, via));
             }
@@ -609,6 +641,14 @@ impl Sim {
                     }
                     Verb::Set(flag) => {
                         self.flags.insert(flag.to_string());
+                    }
+                    Verb::Hail { flag, note } => {
+                        if !self.flags.remove(flag) {
+                            self.flags.insert(flag.to_string());
+                        }
+                        if note > 0.0 {
+                            self.events.push(Event::Tinkle { area, pos: t.pos, note });
+                        }
                     }
                     Verb::Sit(id) => self.sit(id),
                     Verb::Sleep(id) => self.lie_down(id),
@@ -894,11 +934,13 @@ impl Sim {
                 When::Read(d) => self.journal.iter().any(|j| j == d),
                 When::At(p, x) => w.part(p).is_some_and(|k| self.parts[k].x == x && self.parts[k].v == 0.0),
                 When::Moves(p) => w.part(p).is_some_and(|k| self.parts[k].v != 0.0),
+                When::Aboard(p) => w.part(p).is_some_and(|k| self.player.grounded && self.player.on == PART | k as u32),
                 When::Since(f, t) => self.ages.get(f).is_some_and(|a| *a >= t),
                 When::Unseen(p) => w.part(p).is_some_and(|k| {
                     let to = self.poses[k].p - self.player.eye();
                     w.parts[k].area == self.player.area && to.length() < 16.0 && to.normalize_or_zero().dot(self.player.look()) < 0.1
                 }),
+                When::Away(id, far) => w.bodies.iter().zip(&self.bodies).any(|(d, b)| d.id == id && (b.area != d.area || b.pos.distance(d.pose.p) >= far)),
             });
             if so {
                 if self.flags.insert(v.flag.into()) {
@@ -916,6 +958,7 @@ impl Sim {
         }
         self.weigh();
         self.shine();
+        self.tell();
         self.audit();
         self.resound();
         self.tend_wisp();
@@ -923,6 +966,7 @@ impl Sim {
         self.doze();
         self.see_out();
         self.peal();
+        self.chime();
         self.stir();
         self.tolled = self.tolled.map(|t| (t.0, t.1 + DT)).filter(|t| t.1 < 14.0);
         self.go_round();
@@ -988,7 +1032,7 @@ impl Sim {
             self.footing = 0.0;
             self.caught = (self.player.pos, 0.0);
             self.returned = true;
-            self.say("The ground thinks better of it, and puts you back.");
+            self.say(PUT_BACK);
         }
 
         self.come_back();
@@ -1107,6 +1151,8 @@ impl Sim {
             watchers: w.auditors.iter().zip(&self.watchers).map(|(d, a)| (d.id.to_string(), a.clone())).collect(),
             firm: Some((w.areas[self.firm.area].name.into(), self.firm)),
             inside: Some((w.areas[self.inside.area].name.into(), self.inside)),
+            hours: w.dials.iter().zip(&self.hours).map(|(d, h)| (d.id.to_string(), *h)).collect(),
+            wisp: self.wisp.map(|l| (w.areas[l.area].name.into(), l.away.unwrap_or(l.pos), l.away.is_some())),
         }
     }
 
@@ -1181,6 +1227,17 @@ impl Sim {
             sim.gaze[i] = s.flags.contains(e.flag) as u8 as f32;
         }
         sim.flags.extend(s.flags.iter().cloned());
+        for (i, d) in world.dials.iter().enumerate() {
+            if let Some(h) = s.hours.get(d.id).filter(|h| [h.now, h.to, h.life].iter().all(|v| v.is_finite())) {
+                sim.hours[i] = *h;
+            }
+        }
+        sim.prev_hours = sim.hours.clone();
+        if let Some((a, p, sent)) = &s.wisp {
+            if let Some(area) = world.area_named(a).filter(|_| p.is_finite()) {
+                sim.wisp = Some(Wisp { area, pos: *p, vel: Vec3::ZERO, away: sent.then_some(*p), age: 1.0 });
+            }
+        }
         // What has already come of waiting is not waited for again.
         for r in world.rules.iter().filter(|r| sim.flags.contains(r.flag)) {
             for c in &r.when {
@@ -1191,6 +1248,9 @@ impl Sim {
                     }
                 }
             }
+        }
+        for (t, s) in sim.struck.iter_mut().zip(&world.strikes) {
+            *t = if sim.flags.contains(s.flag) { 1e6 } else { 0.0 };
         }
         // It has said what it had to say.
         sim.pealing = sim.flags.contains(crate::watch::VOICE).then_some(1e6);
@@ -1239,6 +1299,9 @@ impl Sim {
         }
         for m in &self.parts {
             eat(m.x.to_bits());
+        }
+        for h in &self.hours {
+            eat(h.now.to_bits());
         }
         for a in &self.watchers {
             eat(a.pos.x.to_bits() ^ a.pos.z.to_bits().rotate_left(7) ^ a.yaw.to_bits().rotate_left(13));

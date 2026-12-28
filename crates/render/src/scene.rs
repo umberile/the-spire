@@ -80,6 +80,11 @@ pub struct Frame<'a> {
     pub shoals: Vec<Fish>,
     /// Where the sea overhead has been struck, how long ago and how hard.
     pub rings: Vec<(Vec3, f32, f32)>,
+    /// Places where it is some hour or other: which, what hour, and the sky then.
+    pub skies: Vec<(usize, f32, Env)>,
+    /// Leaves on things that move: which place, which grove, and where. Nowhere,
+    /// if what they grow on is not there.
+    pub borne: Vec<(usize, usize, Option<Iso>)>,
 }
 
 /// One shoal: where each of them is and how big, and the box they are all in.
@@ -166,7 +171,7 @@ pub const ANSWERS: [Vec3; 4] = [Vec3::new(1.0, 0.42, 0.10), Vec3::new(0.30, 0.52
 const EASY: f32 = 0.45;
 
 /// How wide eyes open at a place: a little wider in dim rooms.
-fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
+fn exposure_at(world: &World, env: &Env, area: usize, p: Vec3) -> f32 {
     let a = &world.areas[area];
     let mut sky = 1.0f32;
     for z in &a.zones {
@@ -174,12 +179,12 @@ fn exposure_at(world: &World, area: usize, p: Vec3) -> f32 {
             sky = z.sky;
         }
     }
-    a.env.exposure * (1.0 + 0.55 * (1.0 - sky).max(0.0))
+    env.exposure * (1.0 + 0.55 * (1.0 - sky).max(0.0))
 }
 
 impl<'a> Frame<'a> {
     pub fn empty(world: &'a World, cam: Camera, time: f32) -> Frame<'a> {
-        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![] };
+        let mut f = Frame { world, cam, time, things: vec![], lights: vec![], fx: vec![], sung: vec![], told: vec![], pulse: None, shut: vec![], exposure: 1.0, fade: 0.0, bob: Vec3::ZERO, shoals: vec![], rings: vec![], skies: vec![], borne: vec![] };
         f.things = world.statues.iter().map(|s| Thing { area: s.area, iso: s.pose, mesh: s.mesh, burn: None, cast: Some(s.cast) }).collect();
         f.shoals = world.shoals.iter().map(|s| swim(s, time, if s.area == cam.area { cam.pose.p } else { Vec3::splat(1e6) })).collect();
         for (area, a) in world.areas.iter().enumerate() {
@@ -188,8 +193,18 @@ impl<'a> Frame<'a> {
                 f.lights.push(DynLight { area, pos: l.pos, color: l.color * k, steady: l.color, radius: l.radius, shadow: l.shadow, shade: false });
             }
         }
-        f.exposure = exposure_at(world, cam.area, cam.pose.p);
+        f.exposure = exposure_at(world, f.env(cam.area), cam.area, cam.pose.p);
         f
+    }
+
+    /// Sun, sky and air of a place as they are now.
+    pub fn env(&self, area: usize) -> &Env {
+        self.skies.iter().find(|s| s.0 == area).map_or(&self.world.areas[area].env, |s| &s.2)
+    }
+
+    /// And the hour there, if it has any.
+    pub fn hour(&self, area: usize) -> Option<f32> {
+        self.skies.iter().find(|s| s.0 == area).map(|s| s.1)
     }
 
     /// Look from here, and draw whoever is far enough off more plainly.
@@ -254,7 +269,8 @@ impl<'a> Frame<'a> {
     /// and narrower when what they rest on is brightly lit.
     pub fn meter(&self) -> f32 {
         let (cam, a) = (&self.cam, &self.world.areas[self.cam.area]);
-        let open = exposure_at(self.world, cam.area, cam.pose.p);
+        let env = self.env(cam.area);
+        let open = exposure_at(self.world, env, cam.area, cam.pose.p);
         let ty = (cam.fov * 0.5).tan();
         let white = |c: Vec3| c.dot(Vec3::new(0.30, 0.55, 0.15));
         let (mut sum, mut n) = (0.0, 0.0);
@@ -267,7 +283,7 @@ impl<'a> Frame<'a> {
             // Walls out of anyone's reach may not be solid: suppose one close by.
             let (r, wall) = match a.bvh.ray(cam.pose.p, d, 40.0, true) {
                 Some((r, t)) => (r, t.n),
-                None if a.env.sky => continue,
+                None if env.sky => continue,
                 None => (2.5, -d),
             };
             if a.portals.iter().any(|p| p.to_area != usize::MAX && {
@@ -285,25 +301,25 @@ impl<'a> Frame<'a> {
                 let edge = (1.0 - (q / (l.radius * l.radius)).powi(2)).max(0.0).powi(2);
                 if edge > 0.0 {
                     // Some comes round by way of the walls, whichever way this faces.
-                    let round = if a.env.sky { 0.0 } else { 0.35 / (q + 2.0) };
+                    let round = if env.sky { 0.0 } else { 0.35 / (q + 2.0) };
                     lit += white(l.color) * edge * ((face.dot(v) / q.sqrt().max(0.01)).max(0.0) / (q + 0.16) + round);
                 }
             }
-            let up = face.dot(a.env.sun_dir);
-            if white(a.env.sun) > 0.0 && up > 0.0 && a.bvh.ray(p + face * 0.03, a.env.sun_dir, 200.0, true).is_none()
-                && !a.portals.iter().any(|g| g.lid && g.crossing(p + face * 0.03, p + a.env.sun_dir * 200.0).is_some())
+            let up = face.dot(env.sun_dir);
+            if white(env.sun) > 0.0 && up > 0.0 && a.bvh.ray(p + face * 0.03, env.sun_dir, 200.0, true).is_none()
+                && !a.portals.iter().any(|g| g.lid && g.crossing(p + face * 0.03, p + env.sun_dir * 200.0).is_some())
             {
-                lit += white(a.env.sun) * up / std::f32::consts::PI;
+                lit += white(env.sun) * up / std::f32::consts::PI;
             }
             // The sun of the place beyond an opening, falling in through it.
             for g in a.portals.iter().filter(|g| g.to_area != usize::MAX) {
-                let o = &self.world.areas[g.to_area];
-                let sun = o.portals[g.to_portal].xf.dir(o.env.sun_dir);
+                let (o, oe) = (&self.world.areas[g.to_area], self.env(g.to_area));
+                let sun = o.portals[g.to_portal].xf.dir(oe.sun_dir);
                 let (u, v) = (g.local(p + face * 0.03), g.local(p + sun));
-                if white(o.env.sun) > 0.0 && face.dot(sun) > 0.0 && u.z > 0.0 && v.z < u.z {
+                if white(oe.sun) > 0.0 && face.dot(sun) > 0.0 && u.z > 0.0 && v.z < u.z {
                     let far = u.z / (u.z - v.z);
                     if g.inside(u.lerp(v, far), 0.0) && a.bvh.ray(p + face * 0.03, sun, far * 0.98, true).is_none() {
-                        lit += white(o.env.sun) * face.dot(sun) / std::f32::consts::PI;
+                        lit += white(oe.sun) * face.dot(sun) / std::f32::consts::PI;
                     }
                 }
             }
@@ -341,6 +357,7 @@ impl<'a> Frame<'a> {
         }
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
+        f.skies = (0..world.areas.len()).filter_map(|a| sim.sky_at(a, t).map(|(h, e)| (a, h, e))).collect();
         f.fade = shut.max(sim.led_away());
         f.watchmen(sim, time, t);
         f.seen_from(cam);
@@ -393,7 +410,7 @@ impl<'a> Frame<'a> {
             let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
             let iso = Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t));
             let m = &sim.parts[k];
-            if p.motion == Motion::Here && m.x < 0.5 {
+            if p.motion == Motion::Here && m.x < 0.5 || sim.nowhere(k) {
                 continue;
             }
             let mut burn = None;
@@ -433,6 +450,13 @@ impl<'a> Frame<'a> {
             }
             f.things.push(Thing { area: p.area, iso, mesh: p.mesh, burn, cast: None });
         }
+        for (area, a) in world.areas.iter().enumerate() {
+            for (i, k) in a.groves.iter().enumerate().filter_map(|(i, g)| Some((i, g.on?))) {
+                let there = world.parts[k].motion != Motion::Here || sim.parts[k].x >= 0.5;
+                let (a, b) = (&sim.prev_poses[k], &sim.poses[k]);
+                f.borne.push((area, i, there.then(|| Iso::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t)))));
+            }
+        }
         for (d, w) in world.wicks.iter().zip(&sim.wicks) {
             if let (Some((mesh, iso)), false) = (d.mesh, w.spent) {
                 f.things.push(Thing { area: d.area, iso, mesh, burn: None, cast: None });
@@ -443,6 +467,9 @@ impl<'a> Frame<'a> {
                 continue;
             }
             let d = &world.wicks[i];
+            if d.part.is_some_and(|k| sim.nowhere(k)) {
+                continue;
+            }
             let (area, pos) = match (d.body, d.part) {
                 (Some(b), _) => (sim.bodies[b].area, mix(b).point(d.pos)),
                 (_, Some(k)) => (d.area, sim.prev_poses[k].point(d.pos).lerp(sim.poses[k].point(d.pos), t)),
@@ -453,7 +480,7 @@ impl<'a> Frame<'a> {
             let grow = (w.age * 1.6).min(1.0) * if d.fuel == Fuel::Cord { 1.0 - (w.age / d.fuel.life() - 0.7).max(0.0) * 2.0 } else { 1.0 };
             let k = wobble(time, seed) * grow;
             f.lights.push(DynLight { area, pos: pos + Vec3::Y * size * if d.fuel == Fuel::Brazier { 0.95 } else { 0.55 }, color: color * k, steady: color, radius, shadow: d.shadow, shade: d.fuel == Fuel::Shaded });
-            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded) { 0.0 } else { 1.0 };
+            let big = if matches!(d.fuel, Fuel::Candle | Fuel::Taper | Fuel::Lamp | Fuel::Shaded | Fuel::Vigil) { 0.0 } else { 1.0 };
             // A big halo would be cut in a line by the floor it stands on.
             let floor = (d.fuel == Fuel::Brazier).then(|| world.areas[area].bvh.ray_if(pos, Vec3::NEG_Y, 4.0, true, |t, r| t.n.y > 0.9 && r > 0.5)).flatten().map(|h| pos.y - h.0);
             f.fx.push((area, pos, Fx::Flame { size: size * (0.4 + 0.6 * grow), big, seed, bright: 1.0 }));

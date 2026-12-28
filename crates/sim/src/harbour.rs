@@ -21,6 +21,44 @@ pub enum Life {
     Rigging,
     /// A bell on another ship, of this note.
     Bell(f32),
+    /// A blackbird. It has been saying the same thing since four o'clock, to
+    /// the breath; or else it has thought of something new.
+    Blackbird { new: bool },
+    Pigeon,
+    Owl,
+    Cricket,
+}
+
+/// Something out of doors that keeps its own time and asks nobody.
+#[derive(Clone, Copy, Debug)]
+pub struct Wild {
+    pub area: usize,
+    pub pos: Vec3,
+    pub life: Life,
+    /// Seconds from one time to the next, and how much of that it may be late by.
+    pub every: f32,
+    pub late: f32,
+    /// Only once this is so, and only until that is.
+    pub when: &'static [&'static str],
+    pub until: &'static str,
+}
+
+/// Something that goes on and on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drone {
+    Bees,
+    /// Water going over something.
+    Race,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Droning {
+    pub area: usize,
+    pub pos: Vec3,
+    pub drone: Drone,
+    /// Half as loud this far off.
+    pub near: f32,
+    pub when: &'static [&'static str],
+    pub until: &'static str,
 }
 
 /// And where it is.
@@ -42,6 +80,9 @@ const TURN: f64 = 9.0;
 /// Farther off than this it could not be told from the wind. Bells carry.
 const EARSHOT: f32 = 46.0;
 const BELLSHOT: f32 = 170.0;
+/// There is less to be heard over in a wood, but nobody hears a cricket from the next field.
+const AFIELD: f32 = 75.0;
+const UNDERFOOT: f32 = 20.0;
 
 /// Counting round and round by an awkward fraction visits everything evenly
 /// and never comes back to the same order twice.
@@ -58,7 +99,32 @@ impl Sim {
         here.into_iter().chain(ways).min_by(f32::total_cmp)
     }
 
+    /// Whether it is the time for something, by the flags.
+    pub fn is_time(&self, when: &[&str], until: &str) -> bool {
+        when.iter().all(|f| self.flags.contains(*f)) && (until.is_empty() || !self.flags.contains(until))
+    }
+
+    /// Whatever sings in the trees round here.
+    fn wilds(&mut self) {
+        // Nor can anything be heard to happen where it is no time at all.
+        if self.world.dials.iter().any(|d| d.area == self.player.area && !d.blade.is_empty() && !self.flags.contains(d.blade)) {
+            return;
+        }
+        for k in 0..self.world.wild.len() {
+            let w = self.world.wild[k];
+            let every = w.every as f64;
+            let t = self.time / every + (k as f64 * 0.618_033_988_7).fract();
+            let n = t.floor();
+            let (now, due) = (((t - n) * every) as f32, w.every * w.late * round(n + 7.0 * k as f64, 0.569_840_290_9));
+            let far = if w.life == Life::Cricket { UNDERFOOT } else { AFIELD };
+            if now - DT < due && due <= now && self.is_time(w.when, w.until) && self.off(w.area, w.pos).is_some_and(|l| l < far) {
+                self.heard(Haunt { area: w.area, pos: w.pos, life: w.life }, 1.0);
+            }
+        }
+    }
+
     pub(crate) fn stir(&mut self) {
+        self.wilds();
         let since = self.pealing.unwrap_or(0.0) - WAKING;
         if self.world.haunts.is_empty() || !self.flags.contains(VOICE) || since < 0.0 {
             return;
@@ -76,6 +142,8 @@ impl Sim {
             Life::Timber => (0.50..0.64).contains(&what),
             Life::Rigging => (0.64..0.80).contains(&what),
             Life::Bell(_) => (0.80..0.94).contains(&what),
+            // They have clocks of their own.
+            Life::Blackbird { .. } | Life::Pigeon | Life::Owl | Life::Cricket => false,
         };
         let first = 0.1 + 4.6 * when;
         // Somebody answers, or thinks better of it; a ship's bell is struck in pairs.

@@ -9,10 +9,14 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
+use crate::places::greenwood::kit::Hedges;
+use crate::places::greenwood::ride::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, OUT, TRIP};
+use crate::places::greenwood;
+use crate::world::World;
 use crate::places::props::{self, BRASS};
 use crate::rng::{mix, noise3, smooth, Rng};
 use glam::{Affine3A, Quat, Vec3};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 pub const WATER: f32 = -2.5;
 const HALF: f32 = 3.1;
@@ -22,10 +26,10 @@ const WZ: (f32, f32) = (-2.60, -1.45);
 const FOOT: f32 = -3.24;
 const STONE: Tint = [0.66, 0.64, 0.56];
 
-pub fn build() -> AreaBuilder {
-    let mut b = AreaBuilder::new("above-the-exchange", "High Water");
-    b.a.open_sky = true;
-    b.a.env = Env {
+/// The light up here. It has always been this time of day, over there; and if
+/// that is ever put right, it is seen from here as well.
+fn light(h: f32) -> Env {
+    let afternoon = Env {
         sun_dir: v3(-0.30, 0.27, 0.91).normalize(),
         sun: v3(1.0, 0.70, 0.40) * 4.6,
         sky: true,
@@ -52,6 +56,35 @@ pub fn build() -> AreaBuilder {
         weather: 0.5,
         ..Default::default()
     };
+    if h <= greenwood::FOUR {
+        return afternoon;
+    }
+    // The other way about, since the gate between turns one to face the other.
+    let e = greenwood::sky(h);
+    let t = smooth(greenwood::FOUR, 18.0, h);
+    let c = |a: Vec3, b: Vec3| a.lerp(b, t);
+    let sun = v3(-e.sun_dir.x, e.sun_dir.y, -e.sun_dir.z);
+    Env {
+        sun_dir: if t < 1.0 { afternoon.sun_dir.lerp(sun, t).normalize() } else { sun },
+        sun: c(afternoon.sun, e.sun),
+        zenith: c(afternoon.zenith, e.zenith),
+        horizon: c(afternoon.horizon, e.horizon),
+        glow: c(afternoon.glow, e.glow),
+        ground: c(afternoon.ground, e.ground),
+        ambient_up: c(afternoon.ambient_up, e.ambient_up),
+        ambient_down: c(afternoon.ambient_down, e.ambient_down),
+        mist: c(afternoon.mist, e.mist),
+        exposure: mix(afternoon.exposure, e.exposure, t),
+        night: e.night * t,
+        ..afternoon
+    }
+}
+
+pub fn build() -> AreaBuilder {
+    let mut b = AreaBuilder::new("above-the-exchange", "High Water");
+    b.a.open_sky = true;
+    b.a.day = Some(("high-water", light));
+    b.a.env = light(greenwood::FOUR);
     b.solid("tower top", Support::Shell, |g| {
         g.mat(Mat::Ashlar, STONE);
         let low = FOOT - 0.3;
@@ -182,94 +215,22 @@ pub fn build() -> AreaBuilder {
         }
     });
     let z1 = z0 + 0.29 * 11.0;
-    let at = v3(2.12, WATER - 0.14, z1 + 1.55);
-    b.solid("the boat", Support::Floats, |g| g.place(at, Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03), |g| {
-        boat(g, 4.4, [0.20, 0.36, 0.18]);
-        wetted(g);
-        // Bottom boards, a hand above the water.
-        g.mat(Mat::Wood, [0.50, 0.44, 0.33]);
-        for k in 0..7 {
-            let z = -0.60 + 0.20 * k as f32;
-            // As far each way as the planking lets it.
-            let mut t = 0.5f32;
-            while t < 0.97 && 0.748 * (1.0 - (2.0 * t - 1.0).powf(2.5)).max(0.0).powf(0.58) * 0.80 > z.abs() + 0.07 {
-                t += 0.01;
-            }
-            let x = (t - 0.5) * 4.4;
-            g.bevel(v3(-x, 0.175, z - 0.097), v3(x * 0.97, 0.205, z + 0.097), 0.006);
-        }
-    }));
-    // Where the hull and the posts stand in it, the sea has their dark in it.
+    // Where the posts stand in it, the sea has their dark in it.
     let gloom = b.ghost("water in the shade", Support::Floats, |g| {
-        g.mat(Mat::Glow, [1.0; 3]);
-        let line = |g: &mut Geo, edge: &[(Vec3, Vec3)]| {
-            // Dark at the edge and nothing by the end of it.
-            const FADE: [(f32, u8); 4] = [(0.0, 80), (0.30, 125), (0.65, 205), (1.0, 255)];
-            for (y, k) in FADE.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>() {
-                for e in edge.windows(2) {
-                    let p = |e: &(Vec3, Vec3), t: f32| { let q = e.0 + e.1 * t; v3(q.x, WATER + 0.004, q.z) };
-                    let from = g.mesh.verts.len();
-                    g.quad(p(&e[0], y.0), p(&e[1], y.0), p(&e[1], k.0), p(&e[0], k.0));
-                    for v in &mut g.mesh.verts[from..] {
-                        let q = v3(v.pos[0], 0.0, v.pos[2]);
-                        let near = [&e[0], &e[1]].iter().map(|e| v3(p(e, y.0).x, 0.0, p(e, y.0).z).distance(q)).fold(f32::MAX, f32::min);
-                        let c = if near < 1e-3 { y.1 } else { k.1 };
-                        v.color[..3].fill(c);
-                    }
-                }
-            }
-        };
-        let q = Quat::from_rotation_y(FRAC_PI_2 + 0.05) * Quat::from_rotation_x(0.03);
-        // Round the hull once, down one side and back up the other.
-        let mut rim: Vec<Vec3> = vec![];
-        for (s, back) in [(1.0f32, false), (-1.0, true)] {
-            for k in 1..40 {
-                let t = if back { 40 - k } else { k } as f32 / 40.0;
-                let skin = |v: f32| at + q * hull_at(4.4, 4.4 * 0.17, 4.4 * 0.13, t, v, s).0;
-                if let Some(v) = (0..=100).map(|v| v as f32 / 100.0).find(|v| skin(*v).y > WATER) {
-                    if v > 0.0 { rim.push(skin(v)) }
-                }
-            }
-        }
-        rim.push(rim[0]);
-        let mid = v3(at.x, 0.0, at.z);
-        let n = rim.len() - 1;
-        let edge: Vec<(Vec3, Vec3)> = (0..=n).map(|i| {
-            let (a, p, c) = (rim[(i + n - 1) % n], rim[i], rim[(i + 1) % n]);
-            let out = (c - a).with_y(0.0).cross(Vec3::Y).normalize_or(Vec3::X);
-            (p, if out.dot(p.with_y(0.0) - mid) < 0.0 { -out } else { out } * 0.34)
-        }).collect();
-        line(g, &edge);
         for x in [-1.05f32, 1.05] {
             for z in [z1 + 0.10, z1 + 1.4, z1 + 2.72] {
                 let ring: Vec<(Vec3, Vec3)> = (0..=14).map(|i| { let (s, c) = (TAU * i as f32 / 14.0).sin_cos(); (v3(x + 0.085 * c, 0.0, z + 0.085 * s), v3(c, 0.0, s) * 0.15) }).collect();
-                line(g, &ring);
+                shade_on_water(g, WATER + 0.004, &ring);
             }
         }
-        // The right way up, whichever way round it was gone.
-        for t in g.mesh.idx.chunks_exact_mut(3) {
-            let p = |i: u32| Vec3::from(g.mesh.verts[i as usize].pos);
-            if (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).y < 0.0 {
-                t.swap(1, 2);
-            }
-        }
-        for v in &mut g.mesh.verts {
-            v.mat |= OVERHEAD;
-            v.normal = pack_n(Vec3::Y, 0.0);
-        }
+        gate_shade(g, &gate());
     });
     gloom.shadowless = true;
-    b.solid("painter", Support::Hangs, |g| {
-        g.mat(Mat::Bark, [0.46, 0.38, 0.26]);
-        let (a, c) = (v3(1.05, stage + 0.55, z1 + 2.72), at + v3(-0.02, 0.62, 2.0));
-        let p: Vec<Vec3> = (0..=14).map(|i| { let t = i as f32 / 14.0; a.lerp(c, t) - Vec3::Y * 0.32 * (t * (1.0 - t) * 4.0) }).collect();
-        g.sweep(&ngon(6, 0.012, 0.0), &p, Vec3::Y, false, true);
-        for k in 0..4 {
-            let ring: Vec<Vec3> = (0..14).map(|i| { let t = TAU * i as f32 / 14.0; v3(1.05 + 0.093 * t.cos(), stage + 0.50 + 0.024 * k as f32, z1 + 2.72 + 0.093 * t.sin()) }).collect();
-            g.sweep(&ngon(5, 0.012, 0.0), &ring, Vec3::Y, true, false);
-        }
-    });
-    b.interact(Interact::new("to-the-greenwood", "Step into the boat", Verb::Finish("greenwood"), at + v3(-0.25, 0.42, 0.0), 0.55, 2.9));
+    // The way over. It is a good way off, and has nothing on either side.
+    b.solid("bed of the gate", Support::Shell, |g| g.place(gate().p, gate().q, gate_bed));
+    b.solid("water gate", Support::Rests, |g| g.place(gate().p, gate().q, water_gate));
+    b.portal("sea gate", gate(), GATE);
+    b.a.signs.push(Sign { text: "GREENWOOD", pose: Iso::new(gate().point(v3(0.0, 4.48, 0.372)), gate().q), w: 2.6, h: 0.16, size: 0.115, ink: [0.16, 0.14, 0.10], ..Default::default() });
     let sign = Iso::yaw(v3(-1.05, stage + 1.10, z1 + 1.4), 0.95 + FRAC_PI_2 * 1.05);
     b.solid("ferry board", Support::Fixed, |g| {
         g.mat(Mat::Wood, TIMBER);
@@ -322,15 +283,30 @@ pub fn build() -> AreaBuilder {
     b
 }
 
-/// Wood is dark where the water has just been, and green where it always is.
-/// Only what is in the builder so far is wetted.
-fn wetted(g: &mut Geo) {
-    for v in &mut g.mesh.verts {
-        let wet = smooth(WATER + 0.105, WATER + 0.045, v.pos[1]);
-        for (c, k) in v.color.iter_mut().zip([0.30f32, 0.40, 0.34]) {
-            *c = (*c as f32 * mix(1.0, k, wet)) as u8;
-        }
-    }
+/// Where the boat lies, and the gate it goes to.
+const BERTH: Vec3 = Vec3::new(2.12, WATER - DRAWS, 8.12);
+fn gate() -> Iso {
+    Iso::yaw(v3(BERTH.x, WATER, BERTH.z + OUT), PI)
+}
+
+/// The boat, and what grows on the gate, for which there has to be a world.
+pub fn afloat(w: &mut World, area: usize) {
+    let stage = WATER + 0.32;
+    let post = HALF + 0.28 + 0.29 * 11.0;
+    ferry(w, area, &Shore {
+        boat: "boat-sea",
+        home: Iso::yaw(BERTH, 0.0),
+        by: Vec3::Z * TRIP,
+        here: 0.0,
+        post: v3(1.05, stage + 0.55, post + 2.72),
+        bell: Iso::yaw(v3(-1.05, stage + 1.42, post + 1.4), 0.6),
+    });
+    let mut y = Hedges::default();
+    ivy(&mut y, &gate(), 700);
+    y.plant(w, area);
+    let mut d = greenwood::dial("high-water", area, v3(0.0, -20.0, 0.0), 0.0, "", greenwood::REST);
+    d.pace = 0.16;
+    w.dials.push(d);
 }
 
 /// The shore opposite, where it is always this time of day.
@@ -338,7 +314,7 @@ fn wood(b: &mut AreaBuilder) {
     let shore = |x: f32| 128.0 + 14.0 * (x * 0.021).sin() + 6.0 * (x * 0.07 + 1.0).sin() + x.abs().max(60.0) * 0.12;
     let rise = |x: f32, d: f32| WATER - 0.6 + d * 0.105 + 3.0 * (x * 0.018 + 0.6).sin() * (d / 60.0).min(1.0) + (d * 0.02).powi(2) * 2.0;
     b.ghost("greenwood shore", Support::Shell, |g| {
-        g.mat(Mat::Grass, [0.52, 0.50, 0.22]);
+        g.mat(Mat::Grass, [0.27, 0.29, 0.105]);
         g.sheet(60, 14, |i, j| {
             let (x, d) = ((i as f32 - 30.0) * 14.0, (14 - j) as f32 * 9.0 - 4.0);
             (v3(x, rise(x, d.max(0.0)) - if d < 0.0 { 1.5 } else { 0.0 }, shore(x) + d), v3(0.0, 1.0, -0.12).normalize(), v2(x, d))
@@ -375,7 +351,7 @@ fn wood(b: &mut AreaBuilder) {
         for k in 0..420 {
             let x = -390.0 + 780.0 * k as f32 / 419.0 + r.s();
             let d = r.range(0.5, 9.0);
-            if (x - 8.0).abs() < 5.2 {
+            if (x - BERTH.x).abs() < 5.2 {
                 continue;
             }
             let h = r.range(1.2, 3.2);
@@ -385,7 +361,7 @@ fn wood(b: &mut AreaBuilder) {
             let x = r.s() * 390.0;
             let d = 4.0 + 114.0 * r.f().powf(1.3);
             // A ride cut straight back into it, with the light coming down.
-            if (x - 8.0).abs() < 5.5 + d * 0.03 {
+            if (x - BERTH.x).abs() < 5.5 + d * 0.03 {
                 continue;
             }
             let h = r.range(9.0, 17.0);
@@ -404,18 +380,6 @@ fn wood(b: &mut AreaBuilder) {
                 leaf(g, at + Vec3::Y * h * (0.40 + 0.42 * t) + o, v3(s * r.range(0.9, 1.25), s * 0.85, s), shade(green, r.range(0.8, 1.2)));
             }
         }
-    })
-    .far = true;
-    // A gate at the end of the ride. It is open.
-    b.ghost("wood gate", Support::Rests, |g| {
-        let (x, d) = (8.0f32, 6.0f32);
-        g.at(v3(x, rise(x, d) - 0.2, shore(x) + d), |g| {
-            g.mat(Mat::Ashlar, [0.62, 0.60, 0.48]);
-            for s in [-1.0f32, 1.0] {
-                g.boxy(v3(s * 2.6 - 0.6, 0.0, -0.6), v3(s * 2.6 + 0.6, 5.2, 0.6));
-                g.at(v3(s * 2.6, 5.2, 0.0), |g| g.with(Affine3A::from_scale(Vec3::splat(0.62)), |g| ball(g, 10)));
-            }
-        });
     })
     .far = true;
 }

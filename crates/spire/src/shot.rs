@@ -105,7 +105,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let v = parse(v, &world)?;
         let t = std::time::Instant::now();
         // `name@candle` brings a movable thing along, `name@some-wick` lights it,
-        // `name@some-part=0.4` puts a part there, and `name@some-flag` sets a flag.
+        // `name@some-part=0.4` puts a part there, `name@some-dial=21` makes it nine
+        // at night by that dial, and `name@some-flag` sets a flag.
         for with in v.name.split('@').skip(1) {
             if let Some(i) = world.bodies.iter().position(|b| b.id == with) {
                 let q = Quat::from_rotation_y(v.yaw.to_radians());
@@ -117,8 +118,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sim.wicks[i].lit = true;
                 sim.wicks[i].age = 3f32.min(world.wicks[i].fuel.life() * 0.4);
             } else if let Some((id, x)) = with.split_once('=') {
-                let k = world.part(id).ok_or_else(|| format!("no part called {id}"))?;
-                sim.put_part(k, n(x)?);
+                if world.dials.iter().any(|d| d.id == id) {
+                    sim.set_hour(id, n(x)?);
+                } else {
+                    let k = world.part(id).ok_or_else(|| format!("no part or dial called {id}"))?;
+                    sim.put_part(k, n(x)?);
+                }
             } else {
                 sim.flags.insert(with.to_string());
                 // Long enough for what waits on it to notice.
@@ -332,7 +337,10 @@ mod tests {
     #[test]
     fn nothing_flashes_up_in_a_doorway() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let world = std::sync::Arc::new(spire_sim::places::by_name("approach").unwrap());
+        // SPIRE_PLACES=greenwood looks at one part alone, and SPIRE_FAULTS=folder
+        // keeps both pictures of any doorway where they differ.
+        let only = std::env::var("SPIRE_PLACES").unwrap_or("approach".into());
+        let world = std::sync::Arc::new(spire_sim::places::by_name(&only).unwrap());
         let mut r = match renderer(Quality { mirrors: false, ..Quality::level(1) }) {
             Ok(r) => r,
             Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
@@ -358,7 +366,9 @@ mod tests {
             for p in a.portals.iter().filter(|p| p.to_area != usize::MAX && !p.name.contains("side") && !p.name.contains("ahead")) {
                 for yaw in [90f32, -40.0] {
                     let q = p.pose.q * Quat::from_rotation_y(yaw.to_radians());
-                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, p.h.min(1.64), z));
+                    // In the middle of a hatch, and not with one's eye in the edge of it.
+                    let eye = if p.h < 1.7 { p.h * 0.6 } else { 1.64 };
+                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, eye, z));
                     let (one, e) = shoot(ai, Iso::new(stand(0.002), q), None);
                     let there = p.to_area;
                     let (two, _) = shoot(there, Iso::new(p.xf.point(stand(-0.002)), p.xf.q * q), Some(e));
@@ -367,9 +377,17 @@ mod tests {
                     println!("{} / {} looking {yaw}: {part:.1}% differs", a.name, p.name);
                     if part > 4.0 {
                         bad.push(format!("{} / {} looking {yaw}: {part:.0}% of the picture changes", a.name, p.name));
+                        if let Some(to) = std::env::var_os("SPIRE_FAULTS") {
+                            for (n, px) in [("here", &one), ("there", &two)] {
+                                save_png(&std::path::Path::new(&to).join(format!("{}-{}{yaw}-{n}.png", a.name, p.name)), w, h, px).unwrap();
+                            }
+                        }
                     }
                 }
             }
+        }
+        if only != "approach" {
+            return assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
         }
         // Where the seventh floor is joined to itself, straight overhead: one ceiling, no line.
         let up = Quat::from_rotation_y(90f32.to_radians()) * Quat::from_rotation_x(60f32.to_radians());
@@ -414,6 +432,15 @@ mod tests {
             (13, [4.0, 1.64, 0.2], &[(-90.0, 0.0), (90.0, 0.0)]), (14, [0.0, 1.64, 4.6], &[(180.0, -10.0)]), (14, [0.0, -1.56, 10.5], &[(-65.0, 0.0)]),
             (15, [-8.0, 1.64, -8.0], &[(-135.0, 20.0), (-135.0, -40.0)]), (15, [6.5, 33.4, 6.5], &[(35.0, -50.0)]), (15, [-11.0, 14.0, -9.8], TWO),
             (16, [0.4, 1.64, 7.6], TWO), (17, [0.0, 1.64, 3.0], &[(180.0, -10.0)]),
+        ]);
+    }
+    #[test]
+    fn the_greenwood_draws_cleanly() {
+        const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
+        look_over("greenwood", 2, (640, 360), &[
+            (0, [0.0, 1.64, 9.0], TWO), (1, [-7.0, 1.64, 16.0], &[(-30.0, 4.0), (90.0, 0.0), (180.0, 20.0)]), (1, [5.5, 12.0, -1.0], &[(0.0, -10.0)]),
+            (2, [0.0, 1.64, 12.0], TWO), (3, [-10.0, 1.64, 1.0], &[(-90.0, 0.0)]), (4, [13.0, 1.64, 0.5], &[(90.0, 0.0)]),
+            (7, [1.0, 34.2, 6.6], TWO), (9, [-5.6, 1.9, -9.5], &[(-140.0, 2.0), (180.0, 0.0)]),
         ]);
     }
     /// Shadows are kept from one picture to the next. After walking, turning and
