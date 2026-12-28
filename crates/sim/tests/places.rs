@@ -228,6 +228,39 @@ fn nothing_floats_above_uneven_ground() {
 
 /// From every place you can stand, look every way: there must be a surface,
 /// seen from its front, or a doorway, or sky where sky is allowed.
+/// Leaves are only looked at, and so is the tree they are on: whatever stands
+/// near a way through has to have been given a trunk as well.
+#[test]
+fn every_tree_in_reach_has_a_trunk() {
+    let mut bad = vec![];
+    let mut met = 0;
+    for (w, a) in areas() {
+        let ways: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.iter().copied()).chain([a.spawn.p]).collect();
+        for g in a.groves.iter().filter(|g| g.cast.is_some()) {
+            for (at, _, _) in &g.inst {
+                let foot = at.p + Vec3::Y * 1.0;
+                let near = ways.iter().any(|p| {
+                    let from = Vec3::new(p.x, foot.y, p.z);
+                    let to = foot - from;
+                    let l = to.length();
+                    // Somewhere to stand beside it, and nothing between.
+                    (1.0..16.0).contains(&l) && (p.y - at.p.y).abs() < 2.2 && !a.portals.iter().any(|q| q.crossing(from, foot).is_some()) && a.bvh.ray(from, to / l, l - 0.8, true).is_none()
+                });
+                if !near {
+                    continue;
+                }
+                met += 1;
+                let hit = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|d| a.bvh.ray(foot + *d * 1.3, -*d, 1.3, true).is_some());
+                if !hit {
+                    bad.push(format!("{}/{}: one of the {} at {:.1} can be walked through", w.name, a.name, g.name, at.p));
+                }
+            }
+        }
+    }
+    println!("{met} trees in reach");
+    report("trees", bad);
+}
+
 #[test]
 fn no_way_to_see_the_void() {
     let mut bad: BTreeMap<String, usize> = BTreeMap::new();

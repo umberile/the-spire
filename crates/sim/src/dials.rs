@@ -108,6 +108,12 @@ impl Sim {
         self.world.dials.iter().position(|d| d.id == id).map(|i| self.hours[i])
     }
 
+    /// How much of the time there is any in a place: all of it, where nobody
+    /// has a dial to say otherwise.
+    pub fn life_in(&self, area: usize) -> f32 {
+        self.hour_at(area).map_or(1.0, |h| h.life)
+    }
+
     pub fn hour_of(&self, dial: &str) -> f32 {
         self.world.dials.iter().position(|d| d.id == dial).map_or(16.0, |i| self.hours[i].now)
     }

@@ -53,6 +53,8 @@ pub struct World {
     pub great: Vec<usize>,
     /// And who is heard now and then after that.
     pub haunts: Vec<crate::harbour::Haunt>,
+    pub wild: Vec<crate::harbour::Wild>,
+    pub drones: Vec<crate::harbour::Droning>,
     /// What you arrive already knowing (test room only).
     pub known: Vec<Art>,
 }
@@ -188,6 +190,8 @@ impl World {
         o.penned.iter_mut().for_each(|x| x.body += b0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
+        o.wild.iter_mut().for_each(|x| x.area += a0);
+        o.drones.iter_mut().for_each(|x| x.area += a0);
         o.dials.iter_mut().for_each(|x| x.area += a0);
         o.strikes.iter_mut().for_each(|x| x.area += a0);
         o.shoals.iter_mut().for_each(|x| (x.area, x.mesh) = (x.area + a0, x.mesh + m0));
@@ -208,6 +212,8 @@ impl World {
         self.damp.append(&mut o.damp);
         self.penned.append(&mut o.penned);
         self.haunts.append(&mut o.haunts);
+        self.wild.append(&mut o.wild);
+        self.drones.append(&mut o.drones);
         self.shoals.append(&mut o.shoals);
         self.meshes.append(&mut o.meshes);
         self.bodies.append(&mut o.bodies);

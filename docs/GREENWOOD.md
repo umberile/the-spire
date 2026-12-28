@@ -5,8 +5,9 @@ afternoon. This is the working plan. Tick things off as they are done and tested
 
 ## To beat
 
-The Exchange takes the scripted player 5.7 minutes and has nine puzzles. This floor: at least
-eight minutes and thirteen puzzles.
+The Exchange takes the scripted player 5.7 minutes and has nine puzzles. This floor was to have at
+least eight minutes and thirteen puzzles. It has 10.1 minutes and seventeen. The next one starts
+from there.
 
 ## The one rule
 
@@ -50,14 +51,14 @@ clips it. They turn their heads when nobody is looking. When the evening comes t
 | 1 | Porter's garden | The lesson. The town gate shuts at three. | Tell the dial it is earlier (1). Leave the light behind and get through (2). Lamp on an arm, pushed to five (3) |
 | 2 | The Green | Hub. Timber houses, the Long Oak, a tea table, a clock with four small faces. Every shop says BACK AT FIVE. A dark square in the sky, with a ladder | |
 | 3 | Water garden | A pond that is full at dawn and empty by five. Lilies open by day | Cross at nine, when the water is still high and the lilies are already open (4) |
-| 4 | The mill | | Ride the wheel up by its plumb plate, stopping it by the hour (5). The miller's lamp, whose beam tells the dial five (6) |
+| 4 | The mill, in the water garden | | Ride the wheel up by its plumb plate, stopping it by the hour (5). The miller's lamp, whose beam tells the dial five (6) |
 | 5 | Orchard | No blade in its dial: peaches hang in the air half-way down | Find the blade, which is cutting cake on the Green (7). The bean that grows by night lifts whoever stands on it (8). Hang the lantern past the bees (9) |
 | 6 | Night garden | He kept one corner at midnight for himself | A maze whose ways are open at different hours (10). Get a light nearer the blade than his is (11) |
 | | Five o'clock | The four dials agree, the clock strikes, the shops open | |
 | 7 | Lampman's, and the end house | Who looked after the sun. The boy's room | The crank, and what it fits (12) |
 | 8 | The Long Oak | Walk up the trunk | Plates and limbs, up to the hatch (13) |
 | 9 | The loft over the afternoon | The back of the sky: ropes, a moon under a dust sheet, night rolled up on a batten | Let down the night (14). Light the stars (15). Free the sun (16) |
-| | The ride down | On the sun's own carriage, with the evening coming on below | |
+| | The ride down | In a basket, with the evening coming on below | |
 | 10 | The Green by night | Lamps, hollow hedges, the empty bed | |
 | | The well | At the bottom, a street the wrong way up, with its lights on | |
 
@@ -69,13 +70,14 @@ peach tree fenced off, due to fruit once in three thousand years, this afternoon
 been at it. A tortoise with letters on its shell. A square of flattened grass the size of a
 cottage, and the tracks of a very large hen.
 
-## What the engine needs
+## What the engine gained
 
-- [ ] `Dial`: which light it believes, and the hour it says. Saved.
-- [ ] A place whose sky follows an hour: sun, moon, stars, colours, shadows.
-- [ ] `Drive::Hours`: a part that goes where the hour puts it.
-- [ ] Doorways not drawn from one side, for looking down out of the sky.
+`DEVELOPMENT.md` says how each of these works.
 
-## Done
-
-(nothing yet)
+- [x] `Dial`: which light it believes, and the hour it says. Saved.
+- [x] A place whose sky follows an hour: sun, moon, stars, colours, shadows.
+- [x] `Drive::Hours`: a part that goes where the hour puts it.
+- [x] Doorways not drawn from one side, for looking down out of the sky.
+- [x] Leaves with holes in them, in groves and hedges, that move in the wind.
+- [x] A boat that carries somebody from one place into another.
+- [x] Birds, bees, crickets and an owl, each by a clock of its own.

@@ -112,8 +112,8 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let lid = part(w, "well-lid", area, hinge, g.mesh, Motion::Turn { axis: Vec3::X, angle: -1.68 }, Drive::Flag("well-open"), 0.45, Noise::Wood);
     let top = Quat::from_mat3(&Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y));
     let under = Quat::from_mat3(&Mat3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y));
-    b.a.signs.push(Sign { text: "SHUT\nuntil evening", pose: Iso::new(v3(0.0, 0.0462, 0.95), top), w: 0.92, h: 0.42, size: 0.14, ink: [0.70, 0.66, 0.56], on: Some(lid), ..Default::default() });
-    b.a.signs.push(Sign { text: "INVERTED QUARTER\nby well\n\nOne at a time.\nFeet first, for what good\nit will do you.", pose: Iso::new(v3(0.0, -0.0012, 0.98), under), w: 1.36, h: 1.0, size: 0.115, ink: [0.80, 0.76, 0.66], on: Some(lid), ..Default::default() });
+    b.a.signs.push(Sign { text: "SHUT\nuntil evening", pose: Iso::new(v3(0.0, 0.0462, 0.95), top), w: 0.92, h: 0.42, size: 0.14, ink: [0.12, 0.10, 0.08], on: Some(lid), ..Default::default() });
+    b.a.signs.push(Sign { text: "INVERTED QUARTER\nby well\n\nOne at a time.\nFeet first, for what good\nit will do you.", pose: Iso::new(v3(0.0, -0.0012, 0.98), under), w: 1.36, h: 1.0, size: 0.115, ink: [0.12, 0.10, 0.08], on: Some(lid), ..Default::default() });
     b.interact(Interact::new("well", "Listen at the well", Verb::Listen(&["Nailed down, a long time ago. With an ear to it you can hear a street: shoes, a door, and somebody practising the piano. It all sounds as if it were being done by people standing on their heads."]), at.point(v3(0.0, 0.92, 0.0)), 0.62, 2.6).until("well-open"));
     w.rules.push(Rule { flag: "well-open", when: vec![When::Since("landed", 11.0)], text: "Over by the houses somebody has taken the lid off the well. There is a light on at the bottom.", keeps: true });
     b.a.beacons.push(Beacon { flag: "well-open", pos: at.point(v3(0.0, -3.6, 0.0)), size: 0.0, color: v3(1.0, 0.74, 0.42) * 0.55, reach: 8.0 });
@@ -602,8 +602,8 @@ fn well_house(w: &mut World, b: &mut AreaBuilder, area: usize, t: &Iso) {
     }));
     // For whoever has just come out, the right way up for them.
     let face = |z: f32, s: f32, q: Quat| Iso::new(v3(0.0, -SLAB - (y0 + y1) * 0.5, z + s * 0.0312), q);
-    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 1.30, h: 1.0, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
-    b.a.signs.push(Sign { text: "GREENWOOD\nby well\n\nMind the evening.", pose: face(-1.72, -1.0, t.q * Quat::from_rotation_y(PI)), w: 1.30, h: 1.0, size: 0.125, ink: [1.5, 1.42, 1.2], ..Default::default() });
+    b.a.signs.push(Sign { text: "YOU ARE STANDING ON OUR ROOF.\n\nKindly come down.\n(Up.)", pose: face(-1.72, 1.0, Quat::IDENTITY), w: 2.30, h: 1.2, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
+    b.a.signs.push(Sign { text: "GREENWOOD\nby well\n\nMind the evening.", pose: face(-1.72, -1.0, t.q * Quat::from_rotation_y(PI)), w: 2.30, h: 1.2, size: 0.125, ink: [3.4, 3.2, 2.7], ..Default::default() });
     b.a.beacons.push(Beacon { flag: "", pos: v3(0.0, -SLAB - 1.9, 0.75), size: 0.0, color: v3(1.0, 0.76, 0.48) * 0.42, reach: 4.5 });
     let on = Iso::new(v3(0.0, -SLAB, PLUMB), Quat::from_rotation_x(FRAC_PI_2));
     plate_at(w, b, area, "plate in the road", on, 0.62);
@@ -677,7 +677,7 @@ fn held_down(b: &mut AreaBuilder, t: &Iso, rows: &[Vec<House>; 2]) {
     // What the street is called.
     let k = &rows[1][1];
     let p = Iso::new(t.point(v3(WIDE - 0.02, KERB + 2.98, k.z + k.w * 0.5 - 0.75)), t.q * Quat::from_rotation_y(-FRAC_PI_2));
-    board(b, "name of the street", p, (1.05, 0.24), 0.135, "HIGH STREET", [0.05, 0.08, 0.13], [1.5, 1.42, 1.2]);
+    board(b, "name of the street", p, (1.05, 0.24), 0.135, "HIGH STREET", [0.05, 0.08, 0.13], [3.4, 3.2, 2.7]);
 }
 
 /// As far as anybody goes tonight.
@@ -732,6 +732,6 @@ fn gate(b: &mut AreaBuilder, t: &Iso) {
     })));
     let at = |x: f32, y: f32, z: f32| t.point(v3(x, y, GATE + z));
     b.a.beacons.push(Beacon { flag: "", pos: at(0.0, 2.9, 1.2), size: 0.0, color: v3(1.0, 0.70, 0.38) * 0.45, reach: 8.0 });
-    board(b, "terms", Iso::new(at(-2.55, 1.62, 0.030), t.q), (1.16, 1.22), 0.074, "THE INVERTED QUARTER\n\nThe ground of this Quarter\nis the property of\nC. VAEL, Esq.\nand is no longer here.\n\nHOLD THE RAIL.\n\nOsric Fenn, for the Council", [0.05, 0.08, 0.13], [1.5, 1.42, 1.2]);
+    board(b, "terms", Iso::new(at(-2.55, 1.62, 0.030), t.q), (1.16, 1.22), 0.074, "THE INVERTED QUARTER\n\nThe ground of this Quarter\nis the property of\nC. VAEL, Esq.\nand is no longer here.\n\nHOLD THE RAIL.\n\nOsric Fenn, for the Council", [0.05, 0.08, 0.13], [3.4, 3.2, 2.7]);
     b.interact(Interact::new("the-rail", "Take hold of the rail", Verb::Finish("inverted"), at(0.72, 1.0, 0.60), 0.34, 2.6));
 }

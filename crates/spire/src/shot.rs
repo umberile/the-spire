@@ -337,7 +337,10 @@ mod tests {
     #[test]
     fn nothing_flashes_up_in_a_doorway() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let world = std::sync::Arc::new(spire_sim::places::by_name("approach").unwrap());
+        // SPIRE_PLACES=greenwood looks at one part alone, and SPIRE_FAULTS=folder
+        // keeps both pictures of any doorway where they differ.
+        let only = std::env::var("SPIRE_PLACES").unwrap_or("approach".into());
+        let world = std::sync::Arc::new(spire_sim::places::by_name(&only).unwrap());
         let mut r = match renderer(Quality { mirrors: false, ..Quality::level(1) }) {
             Ok(r) => r,
             Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
@@ -363,7 +366,9 @@ mod tests {
             for p in a.portals.iter().filter(|p| p.to_area != usize::MAX && !p.name.contains("side") && !p.name.contains("ahead")) {
                 for yaw in [90f32, -40.0] {
                     let q = p.pose.q * Quat::from_rotation_y(yaw.to_radians());
-                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, p.h.min(1.64), z));
+                    // In the middle of a hatch, and not with one's eye in the edge of it.
+                    let eye = if p.h < 1.7 { p.h * 0.6 } else { 1.64 };
+                    let stand = |z: f32| p.pose.point(Vec3::new(0.1, eye, z));
                     let (one, e) = shoot(ai, Iso::new(stand(0.002), q), None);
                     let there = p.to_area;
                     let (two, _) = shoot(there, Iso::new(p.xf.point(stand(-0.002)), p.xf.q * q), Some(e));
@@ -372,9 +377,17 @@ mod tests {
                     println!("{} / {} looking {yaw}: {part:.1}% differs", a.name, p.name);
                     if part > 4.0 {
                         bad.push(format!("{} / {} looking {yaw}: {part:.0}% of the picture changes", a.name, p.name));
+                        if let Some(to) = std::env::var_os("SPIRE_FAULTS") {
+                            for (n, px) in [("here", &one), ("there", &two)] {
+                                save_png(&std::path::Path::new(&to).join(format!("{}-{}{yaw}-{n}.png", a.name, p.name)), w, h, px).unwrap();
+                            }
+                        }
                     }
                 }
             }
+        }
+        if only != "approach" {
+            return assert!(bad.is_empty(), "{} faults:\n  {}", bad.len(), bad.join("\n  "));
         }
         // Where the seventh floor is joined to itself, straight overhead: one ceiling, no line.
         let up = Quat::from_rotation_y(90f32.to_radians()) * Quat::from_rotation_x(60f32.to_radians());

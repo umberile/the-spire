@@ -6,6 +6,7 @@ use super::kit::*;
 use super::trees::Kinds;
 use super::{dial, sky, FOUR};
 use crate::geo::*;
+use crate::harbour::{Drone, Droning};
 use crate::level::*;
 use crate::places::exchange::town::IRON;
 use crate::places::figures::ball;
@@ -427,6 +428,7 @@ fn bees(w: &mut World, b: &mut AreaBuilder, yews: &mut Hedges, area: usize) {
         let me = part(w, id, area, Iso::new(p, Quat::IDENTITY), Mesh::default(), Motion::Slide(Vec3::NEG_Y * 3.4), Drive::Flag("orchard:sleep"), 0.7, Noise::None);
         w.parts[me].solid = false;
         stands.push((me, p));
+        w.drones.push(Droning { area, pos: p, drone: Drone::Bees, near: 2.2, when: &["orchard:bees"], until: "" });
     }
     for (k, (on, p)) in stands.into_iter().enumerate() {
         for (j, (id, axis, rate, n)) in [(["bees-0", "bees-3"][k], v3(0.2, 1.0, 0.1), 2.3f32, 34usize), (["bees-1", "bees-4"][k], v3(-0.5, 1.0, 0.6), -3.1, 26), (["bees-2", "bees-5"][k], v3(1.0, 0.3, 0.2), 1.9, 20)].into_iter().enumerate() {

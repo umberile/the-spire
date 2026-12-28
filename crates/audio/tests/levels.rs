@@ -83,6 +83,9 @@ fn the_balance_is_right() {
     for (n, v) in [("stone", stone), ("chain", chain), ("engine", engine)] {
         assert!((-40.0..-18.0).contains(&v), "{n} at {v:.0} dB");
     }
+    let bees = level(Scene { bees: 1.0, ..quiet() });
+    println!("bees {bees:.0} dB");
+    assert!((-40.0..-22.0).contains(&bees), "bees at {bees:.0} dB");
     assert!(still < -80.0, "silence is not silent: {still:.0} dB");
 }
 

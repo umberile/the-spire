@@ -4,7 +4,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use glam::Vec3;
 use spire_audio::{At, Bank, Cue, Mixer, Msg, Scene, Surface, Throat};
 use spire_sim::geo::Mat;
-use spire_sim::harbour::Life;
+use spire_sim::harbour::{Drone, Life};
 use spire_sim::level::{Fuel, Motion, Noise};
 use spire_sim::sim::{Event, Sim};
 use spire_sim::watch::VOICE;
@@ -91,12 +91,17 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
                 Life::Timber => (Cue::Timber, 14.0, 0.45),
                 Life::Rigging => (Cue::Rigging, 16.0, 0.40),
                 Life::Bell(hz) => (Cue::Bell(*hz), 40.0, 0.34),
+                Life::Blackbird { new } => (Cue::Blackbird { new: *new }, 20.0, 0.62),
+                Life::Pigeon => (Cue::Pigeon, 24.0, 0.50),
+                Life::Owl => (Cue::Owl, 24.0, 0.60),
+                Life::Cricket => (Cue::Cricket, 5.0, 0.42),
             };
             // Raising a voice makes it carry more than it makes it loud.
             let mut a = hear(sim, *area, *pos, near * raised);
             a.gain *= loud * raised.sqrt();
             // There is glass in the way, or a good deal of air.
-            a.dull = (a.dull + 0.22).min(1.0);
+            let open = matches!(life, Life::Blackbird { .. } | Life::Pigeon | Life::Owl | Life::Cricket);
+            a.dull = (a.dull + if open { 0.0 } else { 0.22 }).min(1.0);
             (c, a)
         }
         Event::Stops { area, pos, noise } => match noise {
@@ -137,7 +142,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     }
     // At the bottom of a sea there is always something going over.
     let sea = if a.env.under.is_some() { 0.34 } else { 0.0 };
-    let mut wind = a.env.wind.max(sea) * (0.2 + 0.8 * sky);
+    let mut wind = a.env.wind.max(sea) * sim.life_in(p.area) * (0.2 + 0.8 * sky);
     // A windy place is heard through its doorway, and so is a wet one.
     let mut water = a.env.water;
     // And there is one overhead, once there is anybody to hear it.
@@ -147,8 +152,16 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
     for d in &a.portals {
         if let Some(b) = sim.world.areas.get(d.to_area) {
             let l = p.eye().distance(d.pose.p + d.pose.dir(Vec3::Y));
-            wind = wind.max(b.env.wind * 0.55 / (1.0 + (l / 3.0).powi(2)));
+            wind = wind.max(b.env.wind * sim.life_in(d.to_area) * 0.55 / (1.0 + (l / 3.0).powi(2)));
             water = water.max(b.env.water * 0.45 / (1.0 + (l / 4.0).powi(2)));
+        }
+    }
+    let (mut bees, mut drift) = (0.0f32, 0.0f32);
+    for d in sim.world.drones.iter().filter(|d| sim.is_time(d.when, d.until)) {
+        let h = hear(sim, d.area, d.pos, d.near);
+        match d.drone {
+            Drone::Bees => (bees, drift) = (bees + h.gain * 0.5, drift + h.gain * 0.5 * h.pan),
+            Drone::Race => water = water.max(h.gain * 0.8),
         }
     }
     let (mut fire, mut lean) = (0.0f32, 0.0f32);
@@ -194,7 +207,7 @@ pub fn scene(sim: &Sim, volume: f32, paused: bool) -> Scene {
             waltz = At { dull: (h.dull + t.wall).min(1.0), ..h };
         }
     }
-    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, water, echo, fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
+    Scene { waltz: waltz.gain, waltz_pan: waltz.pan, waltz_dull: waltz.dull, grind, chain, engine, wind, water, echo, bees: bees.min(1.0), bees_pan: drift / bees.max(1e-3), fire: fire.min(1.3), fire_pan: lean / fire.max(1e-3), hush: sim.hush(), volume, paused }
 }
 
 /// The recordings, made for one sample rate at a time. Making them takes a good
@@ -496,6 +509,35 @@ mod tests {
         assert!(deck.wind > 0.3 && deck.water > 0.5 && deck.hush == 0.0);
         assert!(top.0 > -44.0 && top.0 < -24.0 && top.1 < -3.0, "{top:?}");
         assert!(street.0 < top.0 - 12.0, "{street:?} against {top:?}");
+    }
+
+    /// The bird over the wind, the bees near their stands, and night with
+    /// crickets in it: all of it heard, and none of it loud.
+    #[test]
+    fn the_wood_can_be_heard() {
+        let w = Arc::new(places::by_name("greenwood").unwrap());
+        let on = |area: &str, at: Vec3, flags: &[&str]| {
+            let mut s = Sim::new(w.clone());
+            s.flags.extend(flags.iter().map(|f| f.to_string()));
+            stand(&mut s, w.area_named(area).unwrap(), at);
+            (0..240).for_each(|_| s.tick(&Input::default()));
+            s.events.clear();
+            let sc = scene(&s, 0.8, false);
+            (sc, listen(&mut s, 28.0, Input::default()))
+        };
+        let green = Vec3::new(0.0, 1.5, 9.0);
+        let (_, day) = on("the-green", green, &[]);
+        let (_, night) = on("the-green", green, &["evening", "night"]);
+        let stand_at = w.drones.iter().find(|d| d.drone == Drone::Bees).expect("bees").pos;
+        let (hive, bees) = on("orchard", stand_at + Vec3::new(0.0, 1.2, 1.6), &["orchard-blade"]);
+        let (far, _) = on("orchard", Vec3::new(0.0, 1.5, 12.0), &["orchard-blade"]);
+        let (still, nothing) = on("orchard", Vec3::new(0.0, 1.5, 12.0), &[]);
+        println!("green {day:.0?}, by night {night:.0?}, by the bees {bees:.0?}, no time at all {nothing:.0?} (average, peak dB)");
+        assert!(day.1 > day.0 + 14.0 && day.1 < -3.0, "the bird is lost in the wind: {day:?}");
+        assert!(night.1 > night.0 + 10.0 && night.1 < -3.0, "{night:?}");
+        assert!(hive.bees > 0.35 && hive.bees > far.bees * 2.0, "{:.2} by the stand and {:.2} at the gate", hive.bees, far.bees);
+        println!("{still:?}");
+        assert!(still.bees == 0.0 && still.wind < 0.01 && nothing.0 < day.0 - 15.0, "{nothing:?}");
     }
 
     #[test]

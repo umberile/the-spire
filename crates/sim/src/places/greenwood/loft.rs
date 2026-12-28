@@ -416,7 +416,7 @@ fn gallery(w: &mut World, b: &mut AreaBuilder, area: usize) {
     board(b, "stars' board", Iso::new(v3(KNOCK.x + 0.95, OVER - 0.62, KNOCK.z + 0.052), over), (0.74, 0.30), 0.105, "STARS\nRing and return", [0.12, 0.13, 0.20], [2.6, 2.4, 1.8]);
     let down = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_X, Vec3::NEG_Z, Vec3::NEG_Y));
     for (text, p, w0, h, size) in [("PIM WAS HERE\nit is just the back", v3(3.6, OVER - 0.003, 1.9), 1.6, 0.42, 0.135), ("SO WAS C", v3(3.75, OVER - 0.003, 1.45), 0.8, 0.2, 0.12)] {
-        b.a.signs.push(Sign { text, pose: Iso::new(p, down), w: w0, h, size, ink: [0.80, 0.80, 0.74], ..Default::default() });
+        b.a.signs.push(Sign { text, pose: Iso::new(p, down), w: w0, h, size, ink: [2.7, 2.7, 2.5], ..Default::default() });
     }
     plate_at(w, b, area, "plate overhead", Iso::new(v3(KNOCK.x, OVER, 4.1), Quat::from_rotation_x(FRAC_PI_2)), 0.75);
 
@@ -1124,7 +1124,7 @@ fn things(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
     }));
     for (text, x, y, wide) in [("THE LADLE", -0.46, 0.46, 0.40), ("THE OTHER LADLE", -0.60, -0.12, 0.5), ("THE HEN\nwants a new tin", 0.30, 0.56, 0.5), ("MRS PELL", 0.59, -0.47, 0.4), ("What is up there, and in what order. J.T.", 0.0, -0.64, 1.7)] {
-        b.a.signs.push(Sign { text, pose: Iso::new(chart.point(v3(x, y, 0.0232)), chart.q), w: wide, h: 0.13, size: 0.050, ink: [0.88, 0.84, 0.70], ..Default::default() });
+        b.a.signs.push(Sign { text, pose: Iso::new(chart.point(v3(x, y, 0.0232)), chart.q), w: wide, h: 0.13, size: 0.050, ink: [3.2, 3.0, 2.5], ..Default::default() });
     }
     // The moon, behind a curtain, being let alone.
     let moon = v3(-11.6, DECK + 1.45, 6.4);

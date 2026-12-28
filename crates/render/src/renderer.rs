@@ -1332,7 +1332,9 @@ impl Renderer {
                     continue;
                 }
                 let c = p.corners();
-                let close = l.z < 0.7;
+                // In it or all but, and not only level with it a long way along the
+                // same wall: two doors in one row of houses are that.
+                let close = l.z < 0.7 && l.x.abs() < p.w * 0.5 + 0.7 && (-0.7..p.h + 0.7).contains(&l.y);
                 if !close && views[i].planes.iter().any(|pl| c.iter().all(|q| pl.truncate().dot(*q) + pl.w < 0.0)) {
                     continue;
                 }
@@ -1369,7 +1371,7 @@ impl Renderer {
                     kids: vec![],
                     gate: (0, 0),
                     // Out to the corners of a very wide view.
-                    brink: l.z < NEAR * 5.0,
+                    brink: close && l.z < NEAR * 5.0,
                     shadow: -1,
                     scissor: sc,
                     lights: (0, 0),
@@ -1672,7 +1674,10 @@ impl Renderer {
             }
             // Light that comes in from the places beyond.
             let mut ng = 0;
-            for (pi, p) in a.portals.iter().enumerate().filter(|(_, p)| p.to_area != usize::MAX) {
+            // The nearest of them, where there are more doors than there is room for.
+            let mut gates: Vec<(usize, &Portal)> = a.portals.iter().enumerate().filter(|(_, p)| p.to_area != usize::MAX).collect();
+            gates.sort_by(|(_, p), (_, q)| p.pose.p.distance(cam.p).total_cmp(&q.pose.p.distance(cam.p)));
+            for (pi, p) in gates {
                 // A shut door keeps light in, except on the side it is seen from.
                 let entered = v.clip.truncate() != Vec3::ZERO && (p.pose.p.dot(v.clip.truncate()) + v.clip.w).abs() < 0.01;
                 let shut = f.shut.contains(&(v.area, pi)) || f.shut.contains(&(p.to_area, p.to_portal));
@@ -2475,14 +2480,26 @@ fn cube_face(eye: Vec3, d: Vec3, up: Vec3, near: f32, far: f32) -> Mat4 {
 fn screen_box(cam: &Iso, tx: f32, ty: f32, c: &[Vec3; 4], w: u32, h: u32, within: [u32; 4]) -> [u32; 4] {
     let inv = cam.inv();
     let (mut lo, mut hi) = (Vec2::splat(2.0), Vec2::splat(-2.0));
-    for v in c {
-        let q = inv.point(*v);
-        if -q.z < 0.05 {
-            return within;
-        }
+    // As much of it as is in front of the eye.
+    const NEAREST: f32 = 0.05;
+    let q = c.map(|v| inv.point(v));
+    let mut take = |q: Vec3| {
         let n = Vec2::new(q.x / (-q.z * tx), q.y / (-q.z * ty));
         lo = lo.min(n);
         hi = hi.max(n);
+    };
+    for i in 0..4 {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        let (da, db) = (-a.z - NEAREST, -b.z - NEAREST);
+        if da >= 0.0 {
+            take(a);
+        }
+        if (da < 0.0) != (db < 0.0) {
+            take(a + (b - a) * (da / (da - db)));
+        }
+    }
+    if lo.x > hi.x {
+        return [within[0], within[1], 0, 0];
     }
     let px = |v: f32, n: u32| ((v * 0.5 + 0.5) * n as f32).clamp(0.0, n as f32);
     let (x0, x1) = ((px(lo.x, w) - 1.0).max(within[0] as f32) as u32, (px(hi.x, w) + 2.0).min((within[0] + within[2]) as f32) as u32);

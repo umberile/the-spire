@@ -5,7 +5,7 @@
 use super::green::board;
 use super::houses::{self, gable, roof, timbered, BEAM, LIME};
 use super::kit::*;
-use super::trees::Kinds;
+use super::trees::{self, Kinds};
 use super::{dial, sky, FOUR};
 use crate::geo::*;
 use crate::level::*;
@@ -779,8 +779,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     });
     // It was at the dial a minute ago.
     for (k, (p, t, words, when, until)) in [
-        (v3(1.55, 0.022, 5.35), 0.5f32, "IT IS STILL FOUR", "", "water:runs"),
-        (v3(2.35, 0.046, N - 0.95), 2.7, "MIND THE LAST ONE", "water:runs", "mill-open"),
+        (v3(1.55, 0.022, 5.35), 0.5f32, "IT IS STILL\nFOUR", "", "water:runs"),
+        (v3(2.35, 0.046, N - 0.95), 2.7, "MIND THE\nLAST ONE", "water:runs", "mill-open"),
         (v3(10.6, 0.022, -9.3), 0.2, "TOLD YOU SO", "mill-open", ""),
     ]
     .into_iter()
@@ -790,7 +790,7 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
         tortoise(&mut g);
         let by = if until.is_empty() { Drive::Flag(when) } else { Drive::While(when, until) };
         let me = part(w, ["tortoise-0", "tortoise-1", "tortoise-2"][k], area, Iso::new(p, Quat::from_rotation_y(t)), g.mesh, Motion::Here, by, 1.0, Noise::None);
-        b.a.signs.push(Sign { text: words, pose: Iso::new(SHELL + Vec3::Y * 0.0035, Quat::from_rotation_x(-FRAC_PI_2)), w: 0.21, h: 0.10, size: 0.030, ink: [4.5, 4.2, 2.2], on: Some(me), when, until, ..Default::default() });
+        b.a.signs.push(Sign { text: words, pose: Iso::new(SHELL + Vec3::Y * 0.0035, Quat::from_rotation_x(-FRAC_PI_2)), w: 0.21, h: 0.10, size: 0.027, ink: [4.5, 4.2, 2.2], on: Some(me), when, until, ..Default::default() });
     }
 
     let xm = (MX.0 + MX.1) * 0.5;
@@ -808,6 +808,9 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     let far = 200.0;
     b.a.beyond = vec![(v3(-far, 2.4, -far), v3(far, 60.0, Z0 + 0.3)), (v3(-far, 2.4, Z1 - 0.3), v3(far, 60.0, far)), (v3(-far, 2.4, -far), v3(-X + 0.3, 60.0, far)), (v3(X - 0.3, 2.4, -far), v3(far, 60.0, far))];
     b.a.turned = "You are not the sort of person who climbs walls. It has been a long day.";
+    // A lime on the far lawn, and a young tree in each of the near corners.
+    let planted = [(1, v3(-9.5, -0.05, -16.5), 0.7, 1.0, 1.0), (3, v3(-13.0, -0.05, 9.6), 1.9, 0.9, 1.0), (3, v3(12.4, -0.05, 9.9), 0.4, 0.95, 1.05)].map(|(sort, at, turn, size, tone)| trees::Stood { at, sort, turn, size, tone });
+    b.solid("trunks", Support::Rests, |g| trees::trunks(g, &planted, |_| true));
     w.areas.push(b.finish());
     yews.plant(w, area);
 
@@ -838,10 +841,8 @@ pub fn build(w: &mut World, kinds: &Kinds, sown: &Sown) -> usize {
     }
     w.areas[area].scatter.push(Scatter { name: "reeds", mesh: m, inst, range: 60.0, far: Some((m + 1, 14.0)), dense: false });
 
-    // Two limes on the far lawn, poplars behind the wall, and the wood.
-    kinds.plant(w, area, 1, v3(-9.5, -0.05, -16.5), 0.7);
-    kinds.plant_sized(w, area, 3, v3(-13.0, -0.05, 9.6), 1.9, 0.9, 1.0);
-    kinds.plant_sized(w, area, 3, v3(12.4, -0.05, 9.9), 0.4, 0.95, 1.05);
+    // Poplars behind the wall, and the wood.
+    kinds.plant_all(w, area, &planted);
     for k in 0..9 {
         kinds.plant_sized(w, area, 2, v3(-14.0 + 4.4 * k as f32, -0.1, Z0 - 5.5 - 0.8 * (k % 2) as f32), k as f32 * 1.7, 0.80 + 0.05 * (k % 3) as f32, 1.0);
     }

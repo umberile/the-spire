@@ -230,7 +230,7 @@ pub fn build() -> AreaBuilder {
     b.solid("bed of the gate", Support::Shell, |g| g.place(gate().p, gate().q, gate_bed));
     b.solid("water gate", Support::Rests, |g| g.place(gate().p, gate().q, water_gate));
     b.portal("sea gate", gate(), GATE);
-    b.a.signs.push(Sign { text: "GREENWOOD", pose: Iso::new(gate().point(v3(0.0, 4.48, 0.372)), gate().q), w: 2.6, h: 0.16, size: 0.15, ink: [0.16, 0.14, 0.10], ..Default::default() });
+    b.a.signs.push(Sign { text: "GREENWOOD", pose: Iso::new(gate().point(v3(0.0, 4.48, 0.372)), gate().q), w: 2.6, h: 0.16, size: 0.115, ink: [0.16, 0.14, 0.10], ..Default::default() });
     let sign = Iso::yaw(v3(-1.05, stage + 1.10, z1 + 1.4), 0.95 + FRAC_PI_2 * 1.05);
     b.solid("ferry board", Support::Fixed, |g| {
         g.mat(Mat::Wood, TIMBER);

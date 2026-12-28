@@ -233,6 +233,10 @@ fn a_game_left_at_the_boat_goes_on_to_the_end() {
     if let Some(to) = std::env::var_os("SPIRE_SAVE") {
         std::fs::write(to, serde_json::to_string(&b.sim.save()).unwrap()).unwrap();
     }
+    let r = greenwood::up_the_well(&mut b);
+    ok(&b, "up the well again", r);
+    let r = greenwood::by_night(&mut b);
+    ok(&b, "round all of it by night", r);
 }
 
 /// Only the oak, for whoever has the crank.
@@ -248,4 +252,52 @@ fn the_oak_can_be_climbed_to_the_sky() {
     ok(&b, "and down with the sun", r);
     let r = greenwood::well(&mut b);
     ok(&b, "and down the well", r);
+}
+
+/// What sings, calls or creaks in so many seconds, and when.
+fn sings(b: &mut Bot, secs: f32) -> Vec<(f32, spire_sim::harbour::Life)> {
+    // Here, that is. Some of what is over the wall keeps other hours.
+    let here = b.sim.player.area;
+    let mut v = vec![];
+    for _ in 0..(secs * 60.0) as i32 {
+        b.sim.tick(&Input::default());
+        for e in std::mem::take(&mut b.sim.events) {
+            match e {
+                Event::Stir { area, life, .. } if area == here => v.push((b.sim.time as f32, life)),
+                _ => {}
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn one_bird_says_one_thing_until_the_evening() {
+    use spire_sim::harbour::Life;
+    let mut b = at("the-green", v3(0.0, 0.03, 9.0), 0.0);
+    let day = sings(&mut b, 180.0);
+    let bird: Vec<f32> = day.iter().filter(|d| matches!(d.1, Life::Blackbird { new: false })).map(|d| d.0).collect();
+    println!("{} of {} are the bird", bird.len(), day.len());
+    assert!((11..=14).contains(&bird.len()), "it sang {} times in three minutes", bird.len());
+    assert!(bird.windows(2).all(|w| (w[1] - w[0] - 14.0).abs() < 0.03), "it was not to the breath: {bird:?}");
+    assert!(!day.iter().any(|d| matches!(d.1, Life::Cricket | Life::Owl | Life::Blackbird { new: true })), "something of the night sang in the afternoon");
+    b.sim.flags.insert("evening".into());
+    let dusk = sings(&mut b, 60.0);
+    let new: Vec<f32> = dusk.iter().filter(|d| matches!(d.1, Life::Blackbird { new: true })).map(|d| d.0).collect();
+    assert!(new.len() >= 7, "it had {} things to say about the evening", new.len());
+    assert!(new.windows(2).any(|w| (w[1] - w[0] - 6.4).abs() > 0.5), "it still goes by the clock");
+    assert!(!dusk.iter().any(|d| matches!(d.1, Life::Blackbird { new: false } | Life::Pigeon)));
+    b.sim.flags.insert("well-open".into());
+    sings(&mut b, 20.0);
+    let night = sings(&mut b, 60.0);
+    let (crickets, owls) = (night.iter().filter(|d| matches!(d.1, Life::Cricket)).count(), night.iter().filter(|d| matches!(d.1, Life::Owl)).count());
+    println!("{crickets} chirps and {owls} owls in a minute");
+    assert!(crickets > 200 && (1..=3).contains(&owls));
+    assert!(!night.iter().any(|d| matches!(d.1, Life::Blackbird { .. })), "birds are up late");
+}
+
+#[test]
+fn nothing_is_heard_where_it_is_no_time_at_all() {
+    let mut b = at("orchard", v3(0.0, 0.03, 12.0), 0.0);
+    assert!(sings(&mut b, 40.0).is_empty(), "something sang in an orchard without an hour");
 }

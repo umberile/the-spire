@@ -2,6 +2,7 @@
 //! the afternoon ever since. `docs/GREENWOOD.md` says what is meant to be here.
 
 pub mod green;
+pub mod heard;
 pub mod homes;
 pub mod houses;
 pub mod kit;
@@ -143,6 +144,7 @@ pub fn build() -> World {
     w.link((green, "well"), (street, "green"));
     let ride = ride::build(&mut w, &kinds, &sown);
     w.link((ride, "porter"), (porter, "ride"));
+    heard::build(&mut w, &heard::Where { porter, green, water, orchard, night, loft, street, ride });
     // To stay, and not only on the way past.
     w.rules.push(Rule {
         flag: "five",

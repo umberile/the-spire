@@ -586,3 +586,54 @@ pub fn well(b: &mut Bot) -> Res {
     b.path(&[v3(0.0, -0.6, PLUMB - 2.6), v3(0.0, -0.6, GATE + 2.0)])?;
     b.use_thing("the-rail")
 }
+
+/// Up the well again, which from below is a matter of falling, and off the
+/// inside of its roof.
+pub fn up_the_well(b: &mut Bot) -> Res {
+    use spire_sim::places::greenwood::well::head;
+    b.path(&[v3(0.0, -0.6, -8.0), v3(2.4, -0.6, -4.0), v3(2.6, -0.6, 0.0)])?;
+    // A run, a jump on to the kerb, and in. Then hold still.
+    b.look_at(v3(0.0, b.sim.player.eye().y, 0.0))?;
+    for _ in 0..240 {
+        let p = &b.sim.player;
+        if b.sim.world.areas[p.area].name == "the-green" {
+            break;
+        }
+        let (off, on) = (p.pos.with_y(0.0).length(), p.grounded);
+        let far = p.pos.x > 0.15;
+        b.tick(Input { mv: glam::Vec2::Y * far as u8 as f32, jump: on && off < 2.1, ..Default::default() });
+    }
+    b.land()?;
+    here(b, "the-green")?;
+    let p = head().inv().point(b.sim.player.pos);
+    if !(2.0..3.9).contains(&p.y) {
+        return Err(format!("not in the roof of the well: {}", b.place()));
+    }
+    // To the front of it, over the steps.
+    b.walk(head().point(v3(0.0, p.y, 1.0)), 0.12, 4.0, |_| false)?;
+    b.upright()?;
+    b.path(&[head().point(v3(0.0, 0.0, 2.9))])
+}
+
+/// Into each of the gardens after dark, some way about in it, and out again.
+pub fn by_night(b: &mut Bot) -> Res {
+    here(b, "the-green")?;
+    b.path(&[v3(4.6, 0.02, 0.0), v3(17.6, 0.02, 0.0)])?;
+    b.go_through("orchard")?;
+    b.path(&[v3(-6.5, 0.03, 0.0), v3(-4.0, 0.03, 1.55), v3(-1.5, 0.03, 0.0), v3(-4.0, 0.03, 1.55), v3(-6.5, 0.03, 0.0)])?;
+    b.go_through("green")?;
+    b.path(&[v3(17.6, 0.02, 0.0), v3(4.6, 0.02, 0.0), v3(0.0, 0.02, -4.6), v3(0.0, 0.02, -20.0)])?;
+    b.go_through("water")?;
+    b.path(&[v3(0.0, 0.02, 7.0), v3(6.0, 0.02, 7.0), v3(0.0, 0.02, 12.0)])?;
+    b.go_through("green")?;
+    b.path(&[v3(0.0, 0.02, -4.6), v3(-4.6, 0.02, 0.0), v3(-20.0, 0.02, 0.0)])?;
+    b.go_through("night")?;
+    b.path(&[v3(13.2, 0.0, 0.0), v3(13.2, 0.0, 7.6), v3(14.1, 0.0, 8.0), v3(14.1, 0.0, 10.4), v3(13.2, 0.0, 13.2), v3(-4.0, 0.0, 13.2), v3(13.2, 0.0, 13.2), v3(14.1, 0.0, 10.4), v3(14.1, 0.0, 8.0), v3(13.2, 0.0, 7.6), v3(13.2, 0.0, 0.0)])?;
+    b.go_through("green")?;
+    b.path(&[v3(-4.6, 0.02, 0.0), v3(0.0, 0.02, 4.6), v3(0.0, 0.02, 20.0)])?;
+    b.go_through("porter")?;
+    b.path(&[v3(0.0, 0.02, -2.6), v3(2.4, 0.02, 0.0), v3(0.0, 0.02, 2.6), v3(0.0, 0.02, 9.0)])?;
+    b.go_through("ride")?;
+    // And home, if anybody wants to go.
+    b.path(&[v3(-3.0, 0.0, -36.4), v3(-3.0, 0.0, -33.0), v3(-4.2, 0.0, -22.0), v3(-5.4, 0.0, -12.0), v3(-5.2, 0.0, -6.0)])
+}
