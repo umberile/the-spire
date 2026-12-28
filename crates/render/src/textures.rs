@@ -24,7 +24,7 @@ packed! {
     Wood "wood", Bark "bark", Bronze "bronze", Gilt "gilt", Iron "iron", Cloth "cloth", Slate "slate", Plaster "plaster",
     Paper "paper", Ash "ash", Wax "wax", Tile "tile", Marble "marble", Panel "panel", Leather "leather", Rug "rug",
     Frieze "frieze", Brocade "brocade", Glass "glass", Firmament "firmament", Leaves "leaves",
-    Boughs "boughs", Lawn "lawn", Brick "brick",
+    Boughs "boughs", Lawn "lawn", Brick "brick", Hedge "hedge",
 }
 
 /// How much a material shines like metal, and how much weather and soot take to it.
@@ -54,19 +54,19 @@ pub fn prelude() -> String {
     let head = |i: usize, at: usize| if i < Mat::LAYERS { f32::from_le_bytes(PACKED[i][at..at + 4].try_into().unwrap()) } else { 1.0 };
     list("SCALE", &|i| if matches!(ORDER.get(i), Some(Mat::Rug | Mat::Leaves | Mat::Boughs)) { 1.0 } else { head(i, 8) });
     // Blades of grass are not something to look down into.
-    list("RELIEF", &|i| if i < Mat::LAYERS && i != Mat::Lawn as usize { head(i, 12) } else { 0.0 });
+    list("RELIEF", &|i| if i < Mat::LAYERS && i != Mat::Lawn as usize && i != Mat::Hedge as usize { head(i, 12) } else { 0.0 });
     list("METAL", &|i| nature(Mat::from_u32(i as u32)).0);
     list("STONE", &|i| nature(Mat::from_u32(i as u32)).1);
     // How much of the last fine grain it takes, right under the nose. What has
     // been planed, polished, painted or tanned should not look like sandstone.
     list("GRAIN", &|i| match Mat::from_u32(i as u32) {
-        Mat::Wax | Mat::Glass | Mat::Glow | Mat::Leaves | Mat::Boughs => 0.06,
+        Mat::Wax | Mat::Glass | Mat::Glow | Mat::Leaves | Mat::Boughs | Mat::Hedge => 0.06,
         Mat::Leather | Mat::Marble | Mat::Panel | Mat::Paper => 0.15,
         Mat::Brocade | Mat::Cloth | Mat::Rug | Mat::Firmament | Mat::Slate => 0.30,
         Mat::Wood | Mat::Tile | Mat::Plaster => 0.55,
         _ => 1.0,
     });
-    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("WAX", Mat::Wax), ("PLASTER", Mat::Plaster), ("RUBBLE", Mat::Rubble), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade), ("LEAVES", Mat::Leaves), ("LAWN", Mat::Lawn)] {
+    for (n, m) in [("EARTH", Mat::Earth), ("GRASS", Mat::Grass), ("ROCK", Mat::Rock), ("COBBLE", Mat::Cobble), ("GLASS", Mat::Glass), ("GLOW", Mat::Glow), ("GROUND", Mat::Ground), ("CLOTH", Mat::Cloth), ("WAX", Mat::Wax), ("PLASTER", Mat::Plaster), ("RUBBLE", Mat::Rubble), ("BARK", Mat::Bark), ("BROCADE", Mat::Brocade), ("LEAVES", Mat::Leaves), ("LAWN", Mat::Lawn), ("HEDGE", Mat::Hedge)] {
         s += &format!("const {n} = {}u;\n", m as u32);
     }
     s

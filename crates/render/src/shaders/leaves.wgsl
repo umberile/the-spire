@@ -50,13 +50,16 @@ const LEAST = 0.12;
     let to = mid - V.cam.xyz;
     let far = length(to) / size;
     let reach = v.extra.w * V.deep.z;
-    let left = clamp(1.25 * pow(reach / max(far, 1e-3), 1.7), LEAST, 1.25);
+    // In a shadow it is one and the same share wherever the eye is, or the
+    // shade under a tree would change as one walked.
+    let shade = V.deep.w > 0.5;
+    let left = select(clamp(1.25 * pow(reach / max(far, 1e-3), 1.7), LEAST, 1.25), 1.25 * V.deep.z, shade);
     let rank = (f32(i) - v.extra.y + 0.5) / v.extra.z;
-    var l = f.l * size * min(pow(max(far / reach, 1.0), 0.70), 2.0);
+    var l = f.l * size * min(select(pow(max(far / reach, 1.0), 0.70), pow(V.deep.z, -0.45), shade), 2.0);
     // The last fifth of those that are left are on their way out.
     l *= saturate((1.0 - rank / left) * 5.0);
     // One that is seen edge on is only a spike. The sun does not mind.
-    if (V.deep.w < 0.5) { l *= smoothstep(0.03, 0.24, abs(dot(up, to)) / max(length(to), 1e-3)); }
+    if (!shade) { l *= smoothstep(0.03, 0.24, abs(dot(up, to)) / max(length(to), 1e-3)); }
 
     // The picture: which quarter of which sheet, and the mirrored ones.
     let pic = i32(round(abs(n4.w) * 127.0)) - 1;
@@ -79,7 +82,7 @@ const LEAST = 0.12;
         p += up * (g * q.y * l * 0.10 * sin(t * 3.7 + f32(i & 255u) * 0.7));
     }
     o.pos = p;
-    o.clip = V.vp * vec4f(p - V.cam.xyz * f32(V.deep.w < 0.5), 1.0);
+    o.clip = V.vp * vec4f(p - V.cam.xyz * f32(!shade), 1.0);
     // Rounded, or every card would be one flat patch of light.
     o.n = normalize(turn * n4.xyz) + side * q.x * 0.55 + along * (q.y - 0.5) * 0.35;
     o.side = side * flip;
@@ -92,7 +95,7 @@ const LEAST = 0.12;
 /// How much of a dot is leaf: its four parts, as softly as the picture's own
 /// dots allow.
 fn covered(i: LeafOut) -> f32 {
-    let dx = dpdx(i.uv); let dy = dpdy(i.uv);
+    let dx = dpdx(i.uv) * 0.6; let dy = dpdy(i.uv) * 0.6;
     let a = textureSampleGrad(tex_albedo, samp, i.uv, u32(i.kind.x), dx, dy).a;
     // Shrunk copies of the outline run together: far off, what counts is how
     // much of the square was leaf.
@@ -137,7 +140,8 @@ fn green(p: vec3f, clip: vec4f, n: vec3f, geo_n: vec3f, base: vec3f, open: f32, 
     var hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
     if (V.probe_o.w > 0.5) { hemi = towards(round_at(p, geo_n), n, 0.667) * mix(1.0, open, 0.6) + z.fill; }
     hemi = mix(hemi, dot(hemi, vec3f(0.33)) * vec3f(1.02, 1.12, 0.66), among);
-    var ambient = base * hemi;
+    // What light there is in there has been from leaf to leaf.
+    var ambient = base * hemi * 1.25;
     var direct = vec3f(0.0);
     let through = base * vec3f(1.12, 1.06, 0.62);
     if (V.sun_col.r > 0.0) {
@@ -196,7 +200,8 @@ fn green(p: vec3f, clip: vec4f, n: vec3f, geo_n: vec3f, base: vec3f, open: f32, 
 }
 
 @fragment fn fs_leaf(i: LeafOut) -> @location(0) vec4f {
-    let dx = dpdx(i.uv); let dy = dpdy(i.uv);
+    // A little sharper than it should be, or it is all daubs from halfway off.
+    let dx = dpdx(i.uv) * 0.6; let dy = dpdy(i.uv) * 0.6;
     let al = textureSampleGrad(tex_albedo, samp, i.uv, u32(i.kind.x), dx, dy);
     let su = textureSampleGrad(tex_surface, samp, i.uv, u32(i.kind.x), dx, dy);
     let sm = su.xy * 2.0 - 1.0;

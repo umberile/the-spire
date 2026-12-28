@@ -20,7 +20,7 @@ use std::f32::consts::{PI, TAU};
 /// What is laid over the bricks' own colour.
 pub const BRICK: Tint = [1.0, 0.97, 0.93];
 pub const COPING: Tint = [0.80, 0.74, 0.62];
-pub const YEW: Tint = [0.120, 0.190, 0.062];
+pub const YEW: Tint = [0.135, 0.205, 0.070];
 pub const TURF: Tint = [0.150, 0.215, 0.062];
 pub const PATH: Tint = [0.72, 0.58, 0.46];
 pub const LEAD: Tint = [0.33, 0.35, 0.37];
@@ -125,6 +125,14 @@ pub fn stems(g: &mut Geo, at: &Iso, ways: &[Vec<Vec3>]) {
     }
 }
 
+/// The dense inside of a clipped lump, its face as fine as on a straight hedge.
+fn knob(g: &mut Geo, c: Vec3, half: Vec3, seg: usize) {
+    let from = g.mesh.verts.len();
+    g.with(Affine3A::from_scale_rotation_translation(half, Quat::IDENTITY, c), |g| ball(g, seg));
+    let k = half.element_sum() / 3.0;
+    g.mesh.verts[from..].iter_mut().for_each(|v| v.uv = v.uv.map(|u| u * k));
+}
+
 impl Hedges {
     pub fn run(&mut self, g: &mut Geo, a: Vec2, b: Vec2, w: f32, h: f32, seed: u64) {
         let (at, l) = run(a, b);
@@ -171,8 +179,8 @@ impl Hedges {
         let heart = (lo + hi) * 0.5;
         let c = at.point(heart.with_y(lo.y));
         g.place(at.p, at.q, |g| {
-            g.mat(Mat::Grass, shade(YEW, 0.42));
-            let d = Vec3::splat(0.17);
+            g.mat(Mat::Hedge, YEW);
+            let d = Vec3::splat(0.045);
             g.boxy(lo + v3(if on0 { 0.0 } else { d.x }, 0.0, d.z), hi - v3(if on1 { 0.0 } else { d.x }, d.y, d.z));
         });
         let mut g = Foliage { sway: 0.012, ..Default::default() };
@@ -187,18 +195,18 @@ impl Hedges {
         for (o, u, v) in faces {
             let (lu, lv) = (u.length(), v.length());
             let n = u.cross(v).normalize();
-            let l = f32::min(0.40, (lu.min(lv) * 0.9).max(0.24));
-            let many = (lu * lv * 46.0 * (0.40 / l).powf(1.5)) as usize;
+            let l = 0.19;
+            let many = (lu * lv * 90.0) as usize;
             for _ in 0..many.max(6) {
                 let p = o + u * r.f() + v * r.f();
                 let lump = noise3((at.point(p)) * 0.9 + s) - 0.5;
-                let p = p + n * (lump * 0.09 + r.range(-0.09, 0.03));
+                let p = p + n * r.range(-0.035, 0.012);
                 let high = ((p.y - lo.y) / d.y).clamp(0.0, 1.0);
                 let tone = r.range(0.84, 1.20) * mix(0.84, 1.10, high) * (1.0 + 0.5 * lump);
                 g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
                 g.open = mix(0.66, 1.0, high);
                 let along = v3(r.s(), r.s() + 0.25, r.s()).normalize_or(Vec3::Y);
-                let along = (along - n * along.dot(n) * 0.72).normalize_or(Vec3::Y);
+                let along = (along - n * along.dot(n) * 0.66).normalize_or(Vec3::Y);
                 let face = (n + v3(r.s(), r.s(), r.s()) * 0.40).normalize();
                 let l = l * r.range(0.8, 1.2);
                 let lit = (n + (p - heart).normalize_or(n) * 0.35 + v3(r.s(), r.s(), r.s()) * 0.18).normalize();
@@ -206,7 +214,7 @@ impl Hedges {
                 g.hang(q, at.dir(along), at.dir(face), at.dir(lit), l, 0.0, Leaf::BOUGH + 3);
             }
         }
-        self.all.push((c, g, 7.0));
+        self.all.push((c, g, 6.0));
     }
 
     pub fn plant(self, w: &mut World, area: usize) {
@@ -227,16 +235,16 @@ impl Hedges {
         let mut r = Rng::new(seed);
         let mid = at.point(c);
         g.place(at.p, at.q, |g| {
-            g.mat(Mat::Grass, shade(YEW, 0.42));
-            g.with(Affine3A::from_scale_rotation_translation((half - 0.055).max(Vec3::splat(0.02)), Quat::IDENTITY, c), |g| ball(g, 12));
+            g.mat(Mat::Hedge, YEW);
+            knob(g, c, (half - 0.030).max(Vec3::splat(0.02)), 20);
         });
         let mut g = Foliage { sway: 0.004, ..Default::default() };
         let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
-        let l = f32::min(0.18, half.min_element() * 1.5);
-        for _ in 0..(face * 230.0) as usize + 14 {
+        let l = f32::min(0.13, half.min_element() * 1.2);
+        for _ in 0..(face * 200.0) as usize + 14 {
             let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
             let n = (d / half).normalize();
-            let p = c + d * half * r.range(0.86, 1.0);
+            let p = c + d * (half - r.range(0.0, 0.035));
             let tone = r.range(0.84, 1.20) * mix(0.80, 1.12, d.y * 0.5 + 0.5);
             g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
             g.open = mix(0.62, 1.0, d.y * 0.5 + 0.5);
@@ -263,15 +271,15 @@ impl Hedges {
         }
         let mut r = Rng::new(seed);
         g.place(at.p, at.q, |g| {
-            g.mat(Mat::Grass, shade(YEW, 0.42));
+            g.mat(Mat::Hedge, YEW);
             for &(c, h) in &all {
-                g.with(Affine3A::from_scale_rotation_translation((h - 0.030).max(h * 0.62), Quat::IDENTITY, c), |g| ball(g, 9));
+                knob(g, c, (h - 0.018).max(h * 0.75), 12);
             }
         });
         let mid = at.point(all.iter().map(|a| a.0).sum::<Vec3>() / all.len() as f32);
         let mut g = Foliage { sway: 0.003, ..Default::default() };
         for (i, &(c, half)) in all.iter().enumerate() {
-            let l = f32::min(0.11, half.min_element() * 1.3);
+            let l = f32::min(0.085, half.min_element() * 1.2);
             let face = 4.0 * PI * (half.x * half.y * half.z).powf(2.0 / 3.0);
             for _ in 0..(face * 440.0) as usize + 6 {
                 let d = v3(r.s(), r.s(), r.s()).normalize_or(Vec3::Y);
@@ -280,7 +288,7 @@ impl Hedges {
                     continue;
                 }
                 let n = (d / half).normalize();
-                let p = c + d * half * r.range(0.90, 1.0);
+                let p = c + d * (half - half.min_element() * r.range(0.0, 0.14));
                 let tone = r.range(0.86, 1.16) * mix(0.82, 1.10, n.y * 0.5 + 0.5);
                 g.tint = [YEW[0] * tone * r.range(0.9, 1.3), YEW[1] * tone, YEW[2] * tone];
                 g.open = mix(0.64, 1.0, n.y * 0.5 + 0.5);

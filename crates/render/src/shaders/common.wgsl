@@ -365,27 +365,53 @@ fn cascade_of(depth: f32) -> i32 {
     return i;
 }
 
+/// The same by one slice of the map. The higher up what stands in the way, the
+/// softer the edge of its shade: a chair's is crisp, and a tree's is not.
+fn sun_slice(p: vec3f, n: vec3f, i: i32, turn: f32) -> f32 {
+    let m = V.casc[i];
+    let texel = V.texel[i];
+    let layer = i32(V.sun_col.w) + i;
+    let away = clamp(dot(n, V.sun_dir.xyz), 0.0, 1.0);
+    let tilt = sqrt(1.0 - away * away);
+    let rot = mat2x2f(cos(turn), sin(turn), -sin(turn), cos(turn));
+    // Looked for a little way round, and so from a little way off the surface.
+    let look = 4.5;
+    let f = m * vec4f(p + n * texel * (1.0 + look * tilt), 1.0);
+    let at = (f.xy * vec2f(0.5, -0.5) + 0.5) * V.screen.w;
+    var sum = 0.0;
+    var hits = 0.0;
+    for (var k = 0; k < 6; k++) {
+        let b = f32(k) * 2.39996;
+        let o = rot * vec2f(cos(b), sin(b)) * sqrt((f32(k) + 0.5) / 6.0) * look;
+        let d = textureLoad(sun_map, clamp(vec2i(at + o), vec2i(0), vec2i(i32(V.screen.w) - 1)), layer, 0);
+        if (d < f.z - 0.00004) { sum += f.z - d; hits += 1.0; }
+    }
+    let high = sum / max(hits, 1.0) / length(vec3f(m[0].z, m[1].z, m[2].z));
+    let soft = clamp(high * 0.011 / texel, 1.35 + 0.35 * f32(i == 0), 5.0);
+    let q = m * vec4f(p + n * texel * (1.0 + soft * tilt), 1.0);
+    let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+    let taps = select(8, 16, soft > 2.2);
+    var s = 0.0;
+    for (var k = 0; k < taps; k++) {
+        let b = f32(k) * 2.39996;
+        let o = rot * vec2f(cos(b), sin(b)) * sqrt((f32(k) + 0.5) / f32(taps)) * soft / V.screen.w;
+        s += textureSampleCompareLevel(sun_map, samp_cmp, uv + o, layer, q.z - 0.00004);
+    }
+    return s / f32(taps);
+}
+
 /// How much sun reaches a point: 0..1, softened.
 fn sun_shadow(p: vec3f, n: vec3f, depth: f32, frag: vec2f) -> f32 {
     if (V.sun_col.w < 0.0) { return 1.0; }
     if (depth > V.splits.w) { return 1.0; }
     let i = cascade_of(depth);
-    let texel = V.texel[i];
-    let slope = clamp(1.0 - dot(n, V.sun_dir.xyz), 0.0, 1.0);
-    let q = V.casc[i] * vec4f(p + n * texel * (1.0 + 2.2 * slope), 1.0);
-    let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
-    let layer = i32(V.sun_col.w) + i;
-    let a = ign(frag) * 6.2831;
-    let rot = mat2x2f(cos(a), sin(a), -sin(a), cos(a));
-    var s = 0.0;
-    let r = (1.35 + 0.35 * f32(i == 0)) / V.screen.w;
-    for (var k = 0; k < 8; k++) {
-        let t = (f32(k) + 0.5) / 8.0;
-        let b = f32(k) * 2.39996;
-        let o = rot * (vec2f(cos(b), sin(b)) * sqrt(t)) * r;
-        s += textureSampleCompareLevel(sun_map, samp_cmp, uv + o, layer, q.z - 0.00004);
-    }
-    return mix(s / 8.0, 1.0, smoothstep(V.splits.w * 0.85, V.splits.w, depth));
+    let turn = ign(frag) * 6.2831;
+    var s = sun_slice(p, n, i, turn);
+    // One slice runs into the next, so that no line goes before the traveller.
+    let end = V.splits[i];
+    let over = smoothstep(end * 0.86, end, depth);
+    if (over > 0.0 && i < 3) { s = mix(s, sun_slice(p, n, i + 1, turn), over); }
+    return mix(s, 1.0, smoothstep(V.splits.w * 0.85, V.splits.w, depth));
 }
 
 /// Slow patches of shade from clouds passing over.

@@ -229,6 +229,9 @@ struct GpuGrove {
     home: Vec<(Iso, f32, f32)>,
 }
 
+/// What share of a tree's leaves each slice of the sun's shadow is drawn with.
+const SHADING: [f32; 4] = [0.75, 0.55, 0.32, 0.18];
+
 impl GpuGrove {
     /// Stand them here.
     fn stand(&mut self, q: &Queue, all: Vec<(Iso, f32, f32)>) {
@@ -359,9 +362,8 @@ struct ShadowJob {
     ball: Vec4,
     sun: bool,
     part: Part,
-    /// Whose view it is for, and how near that is shown all of a tree in it.
-    eye: Vec3,
-    reach: f32,
+    /// How much of a tree is drawn in it.
+    share: f32,
 }
 
 struct GpuWorld {
@@ -1971,10 +1973,10 @@ impl Renderer {
                 let mut u = slots[views.iter().position(|v| v.shadow == si as i32 * 4).unwrap()];
                 u.vp = *vp;
                 // The wider the slice, the less there is to be seen of any one leaf.
-                let reach = u.deep.z * [0.9, 0.75, 0.5, 0.35][k];
-                (u.deep.z, u.deep.w) = (reach, 1.0);
+                let share = SHADING[k];
+                (u.deep.z, u.deep.w) = (share, 1.0);
                 let view = layer(&self.sun_map, si * 4 + k);
-                let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part, eye: u.cam.truncate(), reach };
+                let job = |view, part| ShadowJob { slot: slots.len(), view, area: *area, planes: box_planes(vp), ball: Vec4::new(0.0, 0.0, 0.0, 1e9), sun: true, part, share };
                 // Only the two near ones follow what the wind does.
                 let sways = k < 2 && f.env(*area).wind > 0.0;
                 match (stale[si][k], &self.still_map) {
@@ -1995,15 +1997,15 @@ impl Renderer {
                 let p = cube_face(l.pos, d, up, 0.03, l.radius);
                 let mut u = slots[views.iter().position(|v| v.area == l.area).unwrap()];
                 u.vp = p;
-                let reach = u.deep.z * 0.5;
-                (u.deep.z, u.deep.w) = (reach, 1.0);
+                let share = SHADING[1];
+                (u.deep.z, u.deep.w) = (share, 1.0);
                 let view = self.point_map.create_view(&TextureViewDescriptor {
                     dimension: Some(TextureViewDimension::D2),
                     base_array_layer: (ci * 6 + fi) as u32,
                     array_layer_count: Some(1),
                     ..Default::default()
                 });
-                shadow_jobs.push(ShadowJob { slot: slots.len(), view, area: l.area, planes: side_planes(&p), ball: l.pos.extend(l.radius), sun: false, part: Part::Whole, eye: u.cam.truncate(), reach });
+                shadow_jobs.push(ShadowJob { slot: slots.len(), view, area: l.area, planes: side_planes(&p), ball: l.pos.extend(l.radius), sun: false, part: Part::Whole, share });
                 slots.push(u);
             }
         }
@@ -2016,7 +2018,7 @@ impl Renderer {
         let (bind, bind_null) = self.bind.as_ref().unwrap();
 
         let mut st = self.stats;
-        for ShadowJob { slot, view, area, planes, ball, sun, part, eye, reach } in &shadow_jobs {
+        for ShadowJob { slot, view, area, planes, ball, sun, part, share } in &shadow_jobs {
             let mut load = LoadOp::Clear(1.0);
             if let (Part::Moving { from, to, .. }, Some(still)) = (part, &self.still_map) {
                 let at = |texture, z| TexelCopyTextureInfo { texture, mip_level: 0, origin: Origin3d { x: 0, y: 0, z }, aspect: TextureAspect::All };
@@ -2092,8 +2094,8 @@ impl Renderer {
                 p.set_index_buffer(gw.quads.slice(..), IndexFormat::Uint32);
                 for g in &ga.groves {
                     p.set_vertex_buffer(1, g.inst[1].slice(..));
-                    for (i, (k, lo, hi)) in g.at.iter().enumerate().filter(|(_, (_, lo, hi))| near(*lo, *hi)) {
-                        let n = g.left(eye.clamp(*lo, *hi).distance(*eye) / k, *reach);
+                    let n = (g.leaves.1 as f32 * (share * 1.25).min(1.0)).ceil() as u32;
+                    for (i, _) in g.at.iter().enumerate().filter(|(_, (_, lo, hi))| near(*lo, *hi)) {
                         p.draw_indexed(0..n * 6, g.leaves.0 as i32 * 4, i as u32..i as u32 + 1);
                         st.shadow_draws += 1;
                         st.shadow_tris += n as u64 * 2;

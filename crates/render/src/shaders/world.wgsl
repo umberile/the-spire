@@ -114,7 +114,8 @@ fn brdf(s: Surf, l: vec3f, rad: vec3f) -> vec3f {
     let k = a * 0.5;
     let g = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
     let f0 = mix(vec3f(0.035), s.base, s.metal);
-    let f = f0 + (1.0 - f0) * pow(saturate(1.0 - vh), 5.0);
+    // Nothing rough turns to a mirror for being looked along.
+    let f = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - vh), 5.0);
     let diff = s.base * (1.0 - s.metal) / PI;
     return (diff + min(d * g, 40.0) * f) * rad * nl;
 }
@@ -502,8 +503,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (m == LAWN) {
         // Its tint is the colour it comes out as. Where that is not green the
         // turf is worn through, to earth or to sand.
-        let k = smoothstep(1.02, 1.25, tint.g / max(tint.r, 1e-3));
         let q = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.63, 0.0) - 0.5;
+        let k = smoothstep(1.02, 1.18, tint.g / max(tint.r, 1e-3) + (q.g * 0.6 + q.b * 0.7 + al.g - 0.215) * 0.55);
         base = tint * mix(vec3f(1.0 + (q.r * 0.5 + q.a * 0.7) * smoothstep(30.0, 4.0, dist)), al.rgb * vec3f(7.0, 4.9, 16.8), k);
         n = normalize(mix(geo_n, n, 0.55 * k));
         su = vec4f(0.5, 0.5, 0.86, mix(1.0, su.w, k));

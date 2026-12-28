@@ -48,17 +48,19 @@ pub enum Mat {
     Lawn = 29,
     /// Old garden brick.
     Brick = 30,
+    /// The face of a clipped yew.
+    Hedge = 31,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 31,
+    Glow = 32,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 32,
+    Ground = 33,
 }
 
 impl Mat {
-    pub const COUNT: usize = 33;
+    pub const COUNT: usize = 34;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 31;
+    pub const LAYERS: usize = 32;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.

@@ -510,25 +510,28 @@ fn ground(g: &mut Geo) {
 /// The path up the middle of it, in two ruts, going off into the grass.
 fn worn(g: &mut Geo) {
     let (z0, z1) = (STAGE.0 + 0.5, WALL + 2.35);
-    let (n, m) = (190usize, 12usize);
+    let (n, m) = (210usize, 24usize);
     g.mat(Mat::Lawn, [1.0; 3]);
     let at = |i: usize, j: usize| {
         let z = mix(z0, z1, i as f32 / n as f32);
         let s = j as f32 / m as f32 * 2.0 - 1.0;
-        let half = 1.12 + 0.26 * noise2(v2(z * 0.6, s.signum() * 3.0), 8) + 0.13 * noise2(v2(z * 2.3, s.signum() * 5.0), 9);
+        let half = 1.62;
         let x = way_at(z) + s * half;
         // Under the grass at the edges, and lower where the wheels go.
-        let rut = (1.0 - ((s.abs() - 0.50) / 0.20).powi(2)).max(0.0);
-        (v3(x, lie_of(x, z) + 0.030 - 0.075 * s.abs().powi(8) - 0.016 * rut, z), s, rut)
+        let rut = (1.0 - ((s.abs() - 0.36) / 0.15).powi(2)).max(0.0);
+        // How far in from the edge of what is worn, which wanders.
+        let bare = 0.70 + 0.11 * noise2(v2(z * 0.6, s.signum() * 3.0), 8) + 0.07 * noise2(v2(z * 2.3, s.signum() * 5.0), 9);
+        let worn = smooth(bare + 0.10, bare - 0.10, s.abs());
+        (v3(x, lie_of(x, z) + 0.030 - 0.075 * s.abs().powi(8) - 0.020 * rut, z), worn, s, rut)
     };
     let mut row: Vec<Vec<u32>> = vec![];
     for i in 0..=n {
         row.push((0..=m).map(|j| {
-            let (p, s, rut) = at(i, j);
+            let (p, worn, s, rut) = at(i, j);
             let dust = v3(0.50, 0.40, 0.265) * (0.90 + 0.22 * noise2(v2(p.x, p.z) * 0.8, 33));
             // A strip of grass has kept hold up the middle.
-            let mid = smooth(0.24, 0.05, s.abs()) * smooth(-0.35, 0.25, noise2(v2(p.x * 0.5, p.z) * 0.45, 34));
-            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.95)), (mid * 0.80).max(smooth(0.70, 1.0, s.abs())));
+            let mid = smooth(0.17, 0.04, s.abs()) * smooth(-0.35, 0.25, noise2(v2(p.x * 0.5, p.z) * 0.45, 34));
+            let c = (dust * mix(1.0, 0.78, rut)).lerp(Vec3::from(shade(TURF, 0.95)), (mid * 0.80).max(1.0 - worn));
             g.tint = c.into();
             g.vert(p, Vec3::Y, v2(p.x, p.z))
         }).collect());

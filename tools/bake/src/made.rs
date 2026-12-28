@@ -46,6 +46,7 @@ pub fn all() -> Vec<Recipe> {
         r("firmament", firmament, None, 1.0),
         r("leaves", leaves, None, 0.7),
         r("boughs", boughs, None, 0.7),
+        r("hedge", hedge, Some([0.400, 0.440, 0.290]), 0.9),
         r("lawn", lawn, Some([0.150, 0.215, 0.062]), 0.9),
         r("brick", brick, Some([0.390, 0.205, 0.135]), 0.9),
     ]
@@ -1137,6 +1138,65 @@ fn lawn() -> Skin {
             }
         }
         dot(top + tuft * 0.004, mul(c, 1.0 + 0.30 * tuft), 0.80)
+    })
+}
+
+/// The face of a yew hedge that has been clipped for a hundred years: the ends
+/// of a great many short sprays, one over another, and the dark behind them.
+fn hedge() -> Skin {
+    let m = 0.90;
+    Skin::paint(m, |u, v| {
+        let lump = fbm(u, v, 7, 3, 0.6, 981);
+        let mut top = 0.0f32;
+        let mut c = [0.050f32, 0.050, 0.035];
+        for (layer, (cells, long)) in [(15i32, 0.120f32), (18, 0.105), (21, 0.090), (24, 0.076)].into_iter().enumerate() {
+            let side = m / cells as f32;
+            let (gx, gy) = (u * cells as f32, v * cells as f32);
+            let reach = (long * 1.2 / side).ceil() as i32;
+            for j in -reach..=reach {
+                for i in -reach..=reach {
+                    let (ci, cj) = (gx.floor() as i32 + i, gy.floor() as i32 + j);
+                    let (wi, wj) = (ci.rem_euclid(cells), cj.rem_euclid(cells));
+                    let id = wi * 211 + wj * 7919 + layer as i32 * 1_299_709;
+                    let r = |k: i32| rnd(id, k, 982);
+                    let (px, py) = ((ci as f32 + r(1) - gx) * side, (cj as f32 + r(2) - gy) * side);
+                    let l = long * (0.60 + 0.5 * r(3));
+                    if px * px + py * py > l * l * 1.2 {
+                        continue;
+                    }
+                    // They come out every way, but more of them upwards.
+                    let lean = (r(4) - 0.5) * 5.2;
+                    let (dx, dy) = (lean.sin(), -lean.cos());
+                    let s = -(px * dx + py * dy) / l;
+                    if !(-0.02..1.06).contains(&s) {
+                        continue;
+                    }
+                    let w = -(py * dx - px * dy) - (r(5) - 0.5) * 0.35 * l * s * s;
+                    // Two rows of needles, sloping forward from the stalk.
+                    let far = 0.0185 * (0.75 + 0.5 * r(6)) * (1.0 - (s * 1.25 - 0.35).abs().powi(3)).max(0.0);
+                    let gap = 0.0068;
+                    let q = (s * l - w.abs() * 0.62) / gap + if w > 0.0 { 0.5 } else { 0.0 };
+                    let n = q.floor();
+                    let f = (q - n - 0.5).abs() * gap;
+                    let e = w.abs() / far.max(1e-4);
+                    let half = 0.0024 * (1.0 - e.powi(4)).max(0.0);
+                    let stalk = w.abs() < 0.0008 && s < 0.96;
+                    if (e >= 1.0 || f > half) && !stalk {
+                        continue;
+                    }
+                    let h = 0.006 * layer as f32 + 0.012 * s + 0.004 * r(7) + 0.0014 * (1.0 - f / half.max(1e-5)).clamp(0.0, 1.0) + 0.006 * lump;
+                    if h > top {
+                        top = h;
+                        let young = smooth(0.55, 1.0, s) * r(8);
+                        let g = mix([0.58, 0.68, 0.46], [0.86, 0.90, 0.52], young);
+                        let g = if stalk { [0.52, 0.42, 0.30] } else { g };
+                        let own = rnd(n as i32, id, 983);
+                        c = mul(g, (0.20 + 0.14 * layer as f32 + 0.38 * s) * (0.60 + 0.65 * r(9)) * (0.80 + 0.40 * own) * (1.0 + if w > 0.0 { 0.08 } else { -0.08 }));
+                    }
+                }
+            }
+        }
+        dot(top, mul(c, 1.0 + 0.35 * lump), 0.72)
     })
 }
 
