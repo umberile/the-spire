@@ -59,7 +59,9 @@ const LEAST = 0.12;
     // The last fifth of those that are left are on their way out.
     l *= saturate((1.0 - rank / left) * 5.0);
     // One that is seen edge on is only a spike. The sun does not mind.
-    if (!shade) { l *= smoothstep(0.03, 0.24, abs(dot(up, to)) / max(length(to), 1e-3)); }
+    // And one right before the eye draws back, for somebody walking through low
+    // boughs would see nothing else.
+    if (!shade) { l *= smoothstep(0.03, 0.24, abs(dot(up, to)) / max(length(to), 1e-3)) * smoothstep(0.30, 1.25, length(to) / max(l, 0.35)); }
 
     // The picture: which quarter of which sheet, and the mirrored ones.
     let pic = i32(round(abs(n4.w) * 127.0)) - 1;
