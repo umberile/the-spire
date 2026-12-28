@@ -1,7 +1,7 @@
 # TEMPORARY, with .github/workflows/hunt.yml. Starts the finished game over and over on Windows,
 # goes in, turns round, and asks for a picture, as tools/windows_hands.ps1 does. Twice that never
 # came. Says how long the first picture took the driver, and who was busy if it was never done.
-param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "")
+param([Parameter(Mandatory)][string]$Exe, [string]$Warp = "", [int]$Tries = 8, [string]$What = "", [switch]$Trap)
 $ErrorActionPreference = 'Stop'
 $here = Get-Content -Raw (Join-Path $PSScriptRoot 'windows_hands.ps1')
 Add-Type -TypeDefinition ([regex]::Match($here, "(?s)@'\r?\n(.*?)\r?\n'@").Groups[1].Value)
@@ -16,6 +16,49 @@ if ($Warp) {
     Copy-Item "$tmp\warp\build\native\bin\x64\d3d10warp.dll" (Split-Path $Exe)
 }
 $env:SPIRE_NO_BOX = '1'
+# Who is busy, for a game that is stuck.
+@'
+.sympath srv*D:\symbols*https://msdl.microsoft.com/download/symbols
+.reload /f d3d10warp.dll
+!runaway
+~*kn 12
+lmvm d3d10warp
+q
+'@ | Set-Content "$tmp\who.txt"
+# Every block of memory on a page of its own, and the first misuse of any caught in the act.
+@'
+.sympath srv*D:\symbols*https://msdl.microsoft.com/download/symbols
+sxn eh
+sxe -c ".echo CAUGHT; .exr -1; r; ub @rip L6; u @rip L3; .echo MEMORY; !heap -p -a @$exr_param1; .echo STACK; kn 30; .echo DRIVER; lmvm d3d10warp; q" av
+g
+.echo ENDED
+q
+'@ | Set-Content "$tmp\trap.txt"
+if ($Trap) {
+    $k = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$(Split-Path $Exe -Leaf)"
+    New-Item -Force $k | Out-Null
+    Set-ItemProperty $k GlobalFlag 0x02000000 -Type DWord
+    Set-ItemProperty $k PageHeapFlags 3 -Type DWord
+    $caught = 0
+    for ($n = 1; $n -le $Tries; $n++) {
+        $data = Join-Path $tmp "trap$n"; New-Item -ItemType Directory -Force $data | Out-Null
+        '{"display":"Windowed","quality":0}' | Set-Content -Encoding ascii (Join-Path $data 'settings.json')
+        $env:SPIRE_DATA = $data; $log = Join-Path $data 'logs\spire.log'; $t = Get-Date
+        $p = Start-Process $cdb -PassThru -NoNewWindow -RedirectStandardOutput "$tmp\out.txt" -RedirectStandardError "$tmp\err.txt" -ArgumentList "-cf `"$tmp\trap.txt`" `"$Exe`""
+        $null = $p.Handle
+        while (-not $p.HasExited -and ((Get-Date) - $t).TotalSeconds -lt 420 -and -not ((Test-Path $log) -and (Get-Content -Raw $log) -match 'the card had drawn it')) { Start-Sleep 1 }
+        Start-Sleep 5
+        $drawn = (Test-Path $log) -and (Get-Content -Raw $log) -match 'the card had drawn it'
+        if (-not $p.HasExited) { Get-Process | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force; Start-Sleep 3; if (-not $p.HasExited) { $p.Kill() } }
+        $said = Get-Content "$tmp\out.txt"
+        $hit = [bool]($said -match '^CAUGHT'); if ($hit) { $caught++ }
+        "try ${n}: caught=$hit, first picture drawn=$drawn, $([int]((Get-Date) - $t).TotalSeconds) s"
+        if ($n -eq 1 -or ($hit -and $caught -le 2)) { $said | Where-Object { $_ -notmatch '^ModLoad|^\s*$|NatVis' } | Select-Object -Last 90 }
+        if (Test-Path $log) { Get-Content $log | Select-Object -Last 6 }
+    }
+    "RESULT: ${What} under the trap: $caught of $Tries caught"
+    exit 0
+}
 function Tap([int]$scan) { [Hands]::Key($scan, $false); Start-Sleep -Milliseconds 150; [Hands]::Key($scan, $true); Start-Sleep -Milliseconds 700 }
 $bad = 0
 for ($n = 1; $n -le $Tries; $n++) {
@@ -46,9 +89,9 @@ for ($n = 1; $n -le $Tries; $n++) {
     "try ${n}: $end; handed over and drawn at: $($say -join ', ') s; processor $([int]$game.TotalProcessorTime.TotalSeconds) s; driver $dll"
     if ($end -ne 'fine') { $bad++ }
     if ($end -eq 'HUNG') {
-        foreach ($k in 1, 2) {
-            & $cdb -pv -p $game.Id -c ".sympath srv*D:\symbols*https://msdl.microsoft.com/download/symbols; !runaway; ~*kc 14; q" 2>&1 | Where-Object { $_ -notmatch '^ModLoad|^\s*$|^\*' } | Select-Object -Last 260 | ForEach-Object { "$_" }
-            Start-Sleep 5; $game.Refresh(); "--- processor $([int]$game.TotalProcessorTime.TotalSeconds) s"
+        foreach ($k in 1, 2, 3) {
+            & $cdb -pv -p $game.Id -cf "$tmp\who.txt" 2>&1 | Where-Object { $_ -notmatch '^ModLoad|^\s*$|NatVis|Repositor|WARNING: White' } | Select-Object -Last 330 | ForEach-Object { "$_" }
+            Start-Sleep 4; $game.Refresh(); "--- processor $([int]$game.TotalProcessorTime.TotalSeconds) s"
         }
     }
     if ($end -ne 'fine') { & $read }

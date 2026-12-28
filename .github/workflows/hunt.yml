@@ -29,21 +29,26 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: "hunt-${{ matrix.of }}", path: target/release/spire.exe, retention-days: 1 }
   hunt:
-    name: ${{ matrix.of }} ${{ matrix.warp || 'as Windows has it' }} ${{ matrix.n }}
+    name: ${{ matrix.of }} ${{ matrix.warp || 'as Windows has it' }} ${{ matrix.how }} ${{ matrix.n }}
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        of: [branch, main]
-        warp: ["", "1.0.23"]
-        n: [1, 2, 3, 4]
-        exclude:
-          - { of: main, warp: "1.0.23" }
+        include:
+          - { of: branch, warp: "", how: "-Tries 10", n: 1 }
+          - { of: branch, warp: "", how: "-Tries 10", n: 2 }
+          - { of: branch, warp: "", how: "-Tries 10", n: 3 }
+          - { of: branch, warp: "", how: "-Trap -Tries 3", n: 1 }
+          - { of: branch, warp: "", how: "-Trap -Tries 3", n: 2 }
+          - { of: main, warp: "", how: "-Trap -Tries 3", n: 1 }
+          - { of: main, warp: "", how: "-Trap -Tries 3", n: 2 }
+          - { of: branch, warp: "1.0.23", how: "-Trap -Tries 3", n: 1 }
+          - { of: branch, warp: "1.0.23", how: "-Trap -Tries 3", n: 2 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: "hunt-${{ matrix.of }}", path: play }
       - shell: pwsh
-        run: '& tools\hunt.ps1 -Exe play\spire.exe -Warp "${{ matrix.warp }}" -Tries 9 -What "${{ matrix.of }} ${{ matrix.warp }}"'
+        run: '& tools\hunt.ps1 -Exe play\spire.exe -Warp "${{ matrix.warp }}" ${{ matrix.how }} -What "${{ matrix.of }} ${{ matrix.warp }}"'
