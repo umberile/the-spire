@@ -32,8 +32,11 @@ pub enum Act {
     /// Begin, but ask first if that would replace a save.
     Begin,
     BeginAnyway,
-    TestRoom,
-    TestRoomFresh,
+    /// Somewhere that is not in the tower, with a save of its own ...
+    Aside(&'static str),
+    /// ... from its beginning, or from there.
+    AsideFresh(&'static str),
+    AsideOn(&'static str),
     Settings,
     Controls,
     Journal,
@@ -216,6 +219,11 @@ pub const HOME: &str = "approach";
 /// How quickly knees give and straighten, per second.
 const KNEES: f32 = 14.0;
 const LAB: &str = "lab";
+/// One clearing of the floor that is to take the Greenwood's place.
+pub const CLEARING: &str = "felling";
+fn aside(w: &str) -> &'static str {
+    if w == CLEARING { "The clearing" } else { "The test room" }
+}
 /// 50 degrees up and down.
 const TITLE_VIEW: f32 = 0.872_664_6;
 const LEAVE: &str = "Leave";
@@ -573,7 +581,7 @@ impl Game {
                 if self.store.has_save(HOME) {
                     v.push(("Continue".to_string(), Act::Continue));
                 }
-                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), ("The test room", Act::TestRoom), ("Leave", Act::Quit)]));
+                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), (aside(CLEARING), Act::Aside(CLEARING)), (aside(LAB), Act::Aside(LAB)), ("Leave", Act::Quit)]));
                 v
             }
             Some(Page::Pause) => r(&[
@@ -727,12 +735,12 @@ impl Game {
                 &[("Go back", Act::Back), ("Begin again", Act::BeginAnyway)],
             )),
             Act::Begin | Act::BeginAnyway => self.go(HOME, Start::New),
-            Act::TestRoom if self.store.has_save(LAB) => self.open(ask(
-                "The test room",
+            Act::Aside(w) if self.store.has_save(w) => self.open(ask(
+                aside(w),
                 "You have been here before.".into(),
-                &[("Carry on from there", Act::LoadLast), ("Start it afresh", Act::TestRoomFresh), ("Go back", Act::Back)],
+                &[("Carry on from there", Act::AsideOn(w)), ("Start it afresh", Act::AsideFresh(w)), ("Go back", Act::Back)],
             )),
-            Act::TestRoom | Act::TestRoomFresh => self.go(LAB, Start::New),
+            Act::Aside(w) | Act::AsideFresh(w) => self.go(w, Start::New),
             Act::Settings => self.open(Page::Settings),
             Act::Controls => self.open(Page::Controls),
             Act::Journal => self.open(Page::Journal),
@@ -757,8 +765,8 @@ impl Game {
                     &[("Stay here", Act::Back), ("Return to it", Act::LoadLastAnyway)],
                 ));
             }
-            Act::LoadLast | Act::LoadLastAnyway => {
-                let w = if self.playing { self.sim.as_ref().map_or(HOME, |s| s.world.name) } else { LAB };
+            Act::LoadLast | Act::LoadLastAnyway | Act::AsideOn(_) => {
+                let w = if let Act::AsideOn(w) = a { w } else { self.sim.as_ref().map_or(HOME, |s| s.world.name) };
                 if self.store.has_save(w) {
                     self.resume_save(w);
                 } else {
@@ -1598,7 +1606,7 @@ mod tests {
         g.playing = true;
         g.sim = None;
         let mut ui = Ui::new();
-        for name in ["lab", "approach"] {
+        for name in ["lab", "felling", "approach"] {
             let w = build(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
             all.extend(w.tuned.iter().flat_map(|t| [t.deaf.to_string(), t.faint.to_string()]));
@@ -1618,7 +1626,7 @@ mod tests {
             all.retain(|s| !s.is_empty());
             all.sort();
             all.dedup();
-            assert!(name == "lab" || all.len() > 150, "only {} lines in {name}", all.len());
+            assert!(name != "approach" || all.len() > 150, "only {} lines in {name}", all.len());
             for s in all {
                 for size in [(1280, 720), (640, 400)] {
                     g.size = size;

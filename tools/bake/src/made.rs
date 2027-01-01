@@ -48,6 +48,9 @@ pub fn all() -> Vec<Recipe> {
         r("boughs", boughs, None, 0.7),
         r("hedge", hedge, Some([0.400, 0.440, 0.290]), 0.9),
         r("lawn", lawn, Some([0.150, 0.215, 0.062]), 0.9),
+        r("litter", || photo("dry_decay_leaves", 1.05, 0.022), Some([0.345, 0.150, 0.066]), 1.2),
+        r("beech", beech, Some([0.330, 0.322, 0.298]), 1.1),
+        r("cliff", cliff, Some([0.300, 0.255, 0.205]), 1.1),
         r("brick", brick, Some([0.390, 0.205, 0.135]), 0.9),
     ]
 }
@@ -275,6 +278,50 @@ fn earth() -> Skin {
 
 fn litter() -> Skin {
     grown("forest_ground_04", None, N)
+}
+
+/// From a photograph, which has to be fetched first: `DEVELOPMENT.md` says how,
+/// and `ASSET_CREDITS.md` whose it is. `relief` is from its lowest dot to its
+/// highest.
+fn photo(name: &str, metres: f32, relief: f32) -> Skin {
+    let of = |what: &str| {
+        let p = format!("{}/photos/{name}_{what}.png", env!("CARGO_MANIFEST_DIR"));
+        image::open(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
+    };
+    let (c, h, r) = (of("diff").to_rgb8(), of("disp").to_luma16(), of("rough").to_luma16());
+    assert_eq!((c.width(), c.height()), (N as u32, N as u32));
+    let (lo, hi) = h.pixels().fold((u16::MAX, 0), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+    let at = |i: usize| ((i % N) as u32, (i / N) as u32);
+    let d = (0..N * N)
+        .map(|i| {
+            let (x, y) = at(i);
+            let up = (h.get_pixel(x, y)[0] - lo) as f32 / (hi - lo).max(1) as f32;
+            dot(up * relief, c.get_pixel(x, y).0.map(|v| matsynth::material::from_srgb(v as f32 / 255.0)), r.get_pixel(x, y)[0] as f32 / 65535.0)
+        })
+        .collect();
+    Skin { n: N, metres, d }
+}
+
+/// Smooth and grey. The one in the photograph has more yellow on it than a
+/// beech would put up with.
+fn beech() -> Skin {
+    let mut k = photo("japanese_hackberry_bark", 1.9, 0.012);
+    for d in &mut k.d {
+        let grey = d.c[0] * 0.30 + d.c[1] * 0.60 + d.c[2] * 0.10;
+        d.c = mix(d.c, [grey * 1.02, grey * 1.01, grey * 0.94], 0.72);
+    }
+    k
+}
+
+/// Sandstone in beds, with most of the orange taken out of it: the leaves are
+/// to be the brightest thing in the wood.
+fn cliff() -> Skin {
+    let mut k = photo("cliff_side", 3.1, 0.11);
+    for d in &mut k.d {
+        let grey = d.c[0] * 0.30 + d.c[1] * 0.60 + d.c[2] * 0.10;
+        d.c = mix(d.c, [grey * 1.10, grey, grey * 0.84], 0.68);
+    }
+    k
 }
 
 /// An old oak's: long ridges that run up it, part, and run together again, with

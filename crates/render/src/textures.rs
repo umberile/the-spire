@@ -25,6 +25,7 @@ packed! {
     Paper "paper", Ash "ash", Wax "wax", Tile "tile", Marble "marble", Panel "panel", Leather "leather", Rug "rug",
     Frieze "frieze", Brocade "brocade", Glass "glass", Firmament "firmament", Leaves "leaves",
     Boughs "boughs", Lawn "lawn", Brick "brick", Hedge "hedge",
+    Litter "litter", Beech "beech", Cliff "cliff",
 }
 
 /// How much a material shines like metal, and how much weather and soot take to it.

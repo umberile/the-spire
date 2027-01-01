@@ -22,6 +22,7 @@ pub struct World {
     pub shy: Vec<usize>,
     /// Meshes that throw no shadow, such as whatever the light is coming from.
     pub bright: Vec<usize>,
+    pub stopped: Vec<Stopped>,
     pub plates: Vec<Plate>,
     pub lenses: Vec<Lens>,
     pub mirrors: Vec<Mirror>,
@@ -203,6 +204,7 @@ impl World {
         o.statues.iter_mut().for_each(|x| (x.area, x.mesh, x.cast) = (x.area + a0, x.mesh + m0, x.cast + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.penned.iter_mut().for_each(|x| x.body += b0);
+        o.stopped.iter_mut().flat_map(|x| &mut x.parts).for_each(|x| *x += p0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
         o.wild.iter_mut().for_each(|x| x.area += a0);
@@ -237,6 +239,7 @@ impl World {
         self.nodes.append(&mut o.nodes);
         self.rules.append(&mut o.rules);
         self.parts.append(&mut o.parts);
+        self.stopped.append(&mut o.stopped);
         self.plates.append(&mut o.plates);
         self.lenses.append(&mut o.lenses);
         self.mirrors.append(&mut o.mirrors);

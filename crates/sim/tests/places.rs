@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 fn worlds() -> &'static [Arc<World>] {
     static W: OnceLock<Vec<Arc<World>>> = OnceLock::new();
     // SPIRE_PLACES=porch looks at one part alone, while it is being built.
-    let only = std::env::var("SPIRE_PLACES").unwrap_or("lab,approach".into());
+    let only = std::env::var("SPIRE_PLACES").unwrap_or("lab,felling,approach".into());
     W.get_or_init(|| only.split(',').map(|n| Arc::new(places::by_name(n).unwrap())).collect())
 }
 /// The Auditors would walk a tester back to the harbour. Once the city has its
@@ -241,7 +241,7 @@ fn every_tree_in_reach_has_a_trunk() {
     let mut met = 0;
     for (w, a) in areas() {
         let ways: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.iter().copied()).chain([a.spawn.p]).collect();
-        for g in a.groves.iter().filter(|g| g.wood.is_some()) {
+        for g in a.groves.iter().filter(|g| g.wood.is_some() && g.on.is_none()) {
             for (at, _, _) in &g.inst {
                 let foot = at.p + Vec3::Y * 1.0;
                 let near = ways.iter().any(|p| {

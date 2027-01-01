@@ -16,8 +16,9 @@ use std::time::Instant;
 pub fn surface(m: Mat) -> Surface {
     match m {
         Mat::Earth | Mat::Ground | Mat::Ash => Surface::Earth,
+        Mat::Litter => Surface::Leaves,
         Mat::Grass | Mat::Lawn => Surface::Grass,
-        Mat::Wood | Mat::Bark | Mat::Panel => Surface::Wood,
+        Mat::Wood | Mat::Bark | Mat::Beech | Mat::Panel => Surface::Wood,
         Mat::Bronze | Mat::Gilt | Mat::Iron => Surface::Metal,
         Mat::Cloth | Mat::Paper | Mat::Rug | Mat::Brocade | Mat::Leather => Surface::Cloth,
         _ => Surface::Stone,
@@ -81,7 +82,12 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::Starts { area, pos, noise } => {
             // Shutters going back all down a street are for the whole street.
             let near = if sim.world.areas[*area].env.under.is_some() { 14.0 } else { 5.0 };
-            (if *noise == Noise::Wood { Cue::Hinge } else { return None }, hear(sim, *area, *pos, near))
+            match noise {
+                Noise::Wood => (Cue::Hinge, hear(sim, *area, *pos, near)),
+                Noise::Tree => (Cue::Timber, hear(sim, *area, *pos, 30.0)),
+                Noise::Leaves => (Cue::Rustle, hear(sim, *area, *pos, 12.0)),
+                _ => return None,
+            }
         }
         Event::Stir { area, pos, life, loud: raised } => {
             let (c, near, loud) = match life {
@@ -107,6 +113,8 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::Stops { area, pos, noise } => match noise {
             Noise::Iron => (Cue::Clank, hear(sim, *area, *pos, 6.0)),
             Noise::Stone => (Cue::Land(Surface::Stone), hear(sim, *area, *pos, 6.0)),
+            // Only one way has the ground at the end of it.
+            Noise::Tree if sim.world.parts.iter().zip(&sim.parts).any(|(p, m)| p.noise == Noise::Tree && p.area == *area && m.x > 0.5) => (Cue::Crash, hear(sim, *area, *pos, 40.0)),
             _ => return None,
         },
         Event::Latch { area, pos } => (Cue::Clank, hear(sim, *area, *pos, 9.0)),

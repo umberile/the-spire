@@ -43,6 +43,48 @@ I have checked twice."),
     d("lab-plaque", "The slate in the cell", Kind::Stone,
 "WHAT IS READ BY BORROWED LIGHT IS STILL READ"),
 
+    // The clearing in the Felling.
+    d("felling-orders", "The foreman's orders", Kind::Letter,
+"One. Keep your hands off anything that has stopped. It has not finished. It will if you touch it, and it will not look to see where you are standing.
+
+Two. That means force as well, Pasco.
+
+Three. Touch it again and it goes back. This is not a game. The same bough has been down in the lane eleven times since breakfast, and nobody is any further on with breakfast.
+
+Four. NOBODY touches the big beech. He is to be sitting down for it.
+
+D. Orrick, foreman"),
+    d("felling-note", "Pinned up by the big beech", Kind::Letter,
+"Not to be let go until I am seated.
+
+I have waited nine hundred years for this tree to get out of the way, and I do not intend to be on the stairs.
+
+~There are no stairs, sir. They are on order. D. O.
+
+Then I shall wait for the stairs. Tie it to something."),
+    d("felling-book", "The foreman's day book", Kind::Ledger,
+"THURSDAY. Forty-one down by dinner and laid north, so that he can see the river. Wind getting up. Started the big one.
+
+THURSDAY. Wind stopped. So did the big one, and so did everything else. Roped it back to the old beech in the glade, to be safe. It is tarred rope. Pasco is not to smoke near it.
+
+THURSDAY. Counted the rooks. Fifty-two. There has been time to.
+
+THURSDAY. The leaves will bear. Pasco found that out, going after his hat. You can walk up them like a stair until somebody touches them, and then you come down like anybody else.
+
+THURSDAY. Let the big one down and was standing on it when Pasco sent it back up. It does not mind who is on it. I had my dinner up there. You can see the river already, if you lean.
+
+THURSDAY. The men have gone home, to see whether it is Thursday there.
+
+THURSDAY. They will be back for their tools."),
+    d("felling-card", "The card on his table", Kind::Letter,
+"RESERVED
+
+On the back, in the same hand:
+
+So you are in my chair, and you have had my tree.
+
+I am told that it takes a second and a half. Nine hundred years, and then a second and a half. I should like to know whether it was a good view. I was going to look at it once, and then have the hill moved."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

@@ -650,7 +650,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn fern(seed: u64, fronds: usize, steps: usize) -> Mesh {
+pub fn fern(seed: u64, fronds: usize, steps: usize) -> Mesh {
     let mut g = Geo::new(Mat::Grass);
     let mut r = Rng::new(seed);
     for k in 0..fronds {

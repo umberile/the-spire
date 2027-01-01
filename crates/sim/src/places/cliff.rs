@@ -21,7 +21,7 @@ fn bed(y: f32) -> (f32, f32, i32) {
 }
 
 /// How far the rock stands out at `p`, given how steep the ground behind is.
-fn stand_out(p: Vec3, along: f32, lean: f32, seed: i32) -> f32 {
+pub fn stand_out(p: Vec3, along: f32, lean: f32, seed: i32) -> f32 {
     let y = p.y + 3.2 * noise2(Vec2::new(along / 46.0, 0.5), seed) + 0.5 * noise2(Vec2::new(along / 9.0, 0.5), seed + 1);
     let (y0, h, i) = bed(y);
     let t = (y - y0) / h;

@@ -374,6 +374,9 @@ pub struct Circle {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
     Slide(Vec3),
+    /// Round an axis through its origin, slowly at first and then not: the way
+    /// a tree comes down. Whoever is standing on it goes too.
+    Fall { axis: Vec3, angle: f32 },
     /// Swings about its own origin by this many radians.
     Turn { axis: Vec3, angle: f32 },
     /// Turned by hand in even steps; `x` counts them and never ends.
@@ -421,6 +424,10 @@ pub enum Noise {
     Iron,
     Wood,
     Engine,
+    /// Forty tons of timber, and what it lands on.
+    Tree,
+    /// A great many leaves at once.
+    Leaves,
 }
 
 /// Something that moves as a whole and is solid while it does.
@@ -467,6 +474,12 @@ impl Part {
         match self.motion {
             Motion::Slide(v) => Iso::new(self.pose.p + v * ease(x), q),
             Motion::Turn { axis, angle } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, angle * ease(x))),
+            Motion::Fall { axis, angle } => {
+                // It comes down faster and faster, and springs a little as it lands.
+                let x = x.clamp(0.0, 1.0);
+                let d = if x < 0.86 { (x / 0.86).powf(2.2) } else { 1.0 - 0.016 * (std::f32::consts::PI * (x - 0.86) / 0.14).sin() };
+                Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, angle * d))
+            }
             Motion::Step { axis, step } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, step * x)),
             Motion::Spin { axis, rate } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, rate * x)),
             Motion::Climb { by, soft } => {
@@ -485,6 +498,27 @@ impl Part {
             Motion::Burn { .. } | Motion::Here => self.pose,
         }
     }
+}
+
+/// Something that was stopped in the middle of what it was doing. Touched, by
+/// hand or by force, it finishes; touched again, it goes back to where it was.
+#[derive(Clone, Debug)]
+pub struct Stopped {
+    /// What can be touched of it: any of these, anywhere on them.
+    pub parts: Vec<usize>,
+    /// Set while it is finished.
+    pub flag: &'static str,
+    /// What the prompt says: to have it finish, and to send it back.
+    pub words: [&'static str; 2],
+    /// Until this flag is set something else is holding it, and this is what
+    /// is said about that.
+    pub held: (&'static str, &'static str),
+    /// Boxes nobody may be standing in when it finishes, unless it is what they
+    /// are standing on; and what is said about that.
+    pub under: Vec<(Vec3, Vec3)>,
+    pub mind: &'static str,
+    /// Once this is set it has done with being touched.
+    pub until: &'static str,
 }
 
 /// Where weight counts. Anything heavy inside the box is felt.

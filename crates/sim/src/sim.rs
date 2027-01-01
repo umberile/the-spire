@@ -130,6 +130,8 @@ pub enum Focus {
     Heavy(usize),
     /// A part that turns when pushed.
     Turn(usize),
+    /// Something stopped half-way.
+    Stop(usize),
 }
 
 /// Said to whoever has fallen out of the world, or into the mud, or stuck fast.
@@ -480,7 +482,7 @@ impl Sim {
                 return;
             }
             // Whatever is mounted on a thing that turns comes before turning it.
-            let score = if matches!(f, Focus::Turn(_)) { 0.35 } else { miss / size } + along * 0.15;
+            let score = if matches!(f, Focus::Turn(_) | Focus::Stop(_)) { 0.35 } else { miss / size } + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
                 best = Some((score, f, at, via));
             }
@@ -512,6 +514,11 @@ impl Sim {
             let k = (h.body & !PART) as usize;
             if w.parts[k].by == Drive::Hand {
                 offer_by((from, d2, path.via), Focus::Turn(k), h.pos, 0.25, 2.6);
+            }
+        }
+        if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.body & PART != 0 && h.dist < 3.0) {
+            if let Some(i) = self.stopped((h.body & !PART) as usize) {
+                offer_by((from, d2, path.via), Focus::Stop(i), h.pos, 0.25, 3.2);
             }
         }
         let flame = self.holding_flame();
@@ -580,7 +587,7 @@ impl Sim {
             return;
         }
         // You can read a wall with a candle in your hand.
-        if self.held.is_some() && !matches!(self.focus, Some((Focus::Thing(_), _, _))) {
+        if self.held.is_some() && !matches!(self.focus, Some((Focus::Thing(_) | Focus::Stop(_), _, _))) {
             self.drop_held(Vec3::ZERO);
             self.events.push(Event::PutDown);
             return;
@@ -601,6 +608,7 @@ impl Sim {
                 self.events.push(Event::Snuffed { area: self.world.wicks[i].area, pos: at });
             }
             Some((Focus::Heavy(_), _, _)) => self.say("You get your arms round it, and it stays exactly where it is."),
+            Some((Focus::Stop(i), _, _)) => self.touch(i),
             Some((Focus::Turn(k), at, via)) => {
                 let d = via.dir(self.player.look());
                 self.turn_part(k, at, d);
@@ -1370,6 +1378,10 @@ impl Sim {
             Focus::Snuff(_) => "Put it out".into(),
             Focus::Heavy(i) => format!("Try to lift the {}", self.world.bodies[i].name),
             Focus::Turn(_) => "Push it round".into(),
+            Focus::Stop(i) => {
+                let s = &self.world.stopped[i];
+                s.words[self.flags.contains(s.flag) as usize].into()
+            }
         };
         Some((words, via.inv().point(at)))
     }

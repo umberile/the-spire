@@ -580,7 +580,7 @@ impl Sim {
                 return (Aim::Body(h.body as usize), hit);
             }
             let k = (h.body & !PART) as usize;
-            if h.body & PART != 0 && self.world.parts[k].by == Drive::Hand {
+            if h.body & PART != 0 && (self.world.parts[k].by == Drive::Hand || self.stopped(k).is_some()) {
                 return (Aim::Part(k), hit);
             }
         }
@@ -622,7 +622,38 @@ impl Sim {
         true
     }
 
+    /// Which stopped thing this part is, or is some of.
+    pub fn stopped(&self, k: usize) -> Option<usize> {
+        self.world.stopped.iter().position(|s| s.parts.contains(&k) && (s.until.is_empty() || !self.flags.contains(s.until)))
+    }
+
+    /// Have it finish, or send it back.
+    pub(crate) fn touch(&mut self, i: usize) {
+        let w = self.world.clone();
+        let s = &w.stopped[i];
+        if !s.held.0.is_empty() && !self.flags.contains(s.held.0) {
+            self.events.push(Event::Say(s.held.1));
+            return;
+        }
+        if self.flags.remove(s.flag) {
+            return;
+        }
+        let p = &self.player;
+        let aboard = p.grounded && s.parts.iter().any(|&k| p.on == PART | k as u32);
+        if p.area == w.parts[s.parts[0]].area && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
+            self.events.push(Event::Say(s.mind));
+            return;
+        }
+        self.flags.insert(s.flag.into());
+    }
+
     pub(crate) fn take_hold(&mut self) {
+        if let (Aim::Part(k), _) = self.aim() {
+            if let Some(i) = self.stopped(k) {
+                self.touch(i);
+                return;
+            }
+        }
         if let (Aim::Body(i), hit) = self.aim() {
             if self.refused(i) {
                 return;
@@ -663,7 +694,10 @@ impl Sim {
                 b.vel += (d + Vec3::Y * 0.12) * (520.0 / m).clamp(1.2, 9.0);
                 b.still = 0.0;
             }
-            Aim::Part(k) => self.turn_part(k, hit.unwrap().pos, d),
+            Aim::Part(k) => match self.stopped(k) {
+                Some(i) => self.touch(i),
+                None => self.turn_part(k, hit.unwrap().pos, d),
+            },
             Aim::Node(i) => self.strike(i, 3.2),
             Aim::Rose(_) | Aim::Nothing => {}
         }
