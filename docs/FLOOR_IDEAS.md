@@ -111,6 +111,10 @@ the city sold its time, and it is always the same afternoon. Three were offered 
 and **the user picked the Felling**: "felling is fun, yeah". One clearing with two or three puzzles comes
 first, for the user to play. The other two are kept for another day.
 
+That clearing is built (`felling`, "The clearing" on the title menu): a bridge, a way to get the bridge out of
+the door it lands in, and a ride up it to a chair. A scripted player needs a minute. The rest waits for what
+the user says of it.
+
 ### The Felling
 
 **Look.** A huge beech wood in autumn, copper and gold, in the middle of a gale that has stopped.
