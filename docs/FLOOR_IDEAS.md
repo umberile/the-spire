@@ -104,6 +104,42 @@ What the approved ones have in common: one plain rule that can be watched at wor
 once and then used, a joke at Vael's expense or a picture nobody has seen before, and very
 little to be told in words. New ones are offered here, and nothing is built until it is picked.
 
+## A different Greenwood
+
+The user turned down the one that was built, with its sundials and its look. What the brief fixes:
+the city sold its time, and it is always the same afternoon. Three were offered in January 2027.
+
+### The Felling
+
+**Look.** A huge beech wood in autumn, copper and gold, in the middle of a gale that has stopped.
+Leaves hang in the air by the thousand. A tree is half-way down. A flock has just gone up.
+
+**The idea.** Everything was stopped in the middle of something. Touch it and it finishes, at once;
+touch it again and it goes back. The tree comes down and is a bridge. Leaves are stairs until you let them fall.
+
+**Vael.** He is having the wood felled for a view, and has been waiting for that tree for nine hundred years.
+
+**Needs.** Parts with one movement each, which can be started, stopped and sent back. Most of it is there.
+
+### The Rings
+
+**Look.** An old, dark, mossy forest with a town built into trunks as wide as houses.
+
+**The idea.** A tree's years can be lifted out of it as a wooden ring, and given to another. A
+sapling given three hundred goes up through the floor with you on it; a giant without them is an
+acorn, and the door it was blocking is clear. To be kept apart from the Allotments, where what is buried comes up bigger.
+
+**Needs.** Each tree in a few sizes, and growth that carries whoever stands on it.
+
+### The Wood That Waits
+
+**Look.** White birches in fog, one red coat a long way off. The uncanny one.
+
+**The idea.** It has no time of its own, so nothing happens while you look. Turn your back and the
+bramble draws in, the kettle boils, the trees have come closer. To be kept apart from the Baths and the Auditors, which are near it.
+
+**Needs.** What the Auditors do already, for trees and for things.
+
 ## Out of doors
 
 The user asked for these in December: a floor under open sky, to make a player wonder
