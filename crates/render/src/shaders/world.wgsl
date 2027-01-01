@@ -427,9 +427,10 @@ fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
     let curved = (sides && !ground) || (ground && i.color.g > 0.02);
     let rock = select(m, ROCK, ground);
     var t = Tex(vec4f(0.0), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
-    var wrap = pow(abs(n), vec3f(6.0));
+    var wrap = vec3f(0.0);
     if (curved) {
         t.su = vec4f(0.0);
+        wrap = pow(abs(n), vec3f(6.0));
         wrap /= wrap.x + wrap.y + wrap.z;
         wrap = max(wrap - 0.05, vec3f(0.0));
         wrap /= wrap.x + wrap.y + wrap.z;
@@ -678,11 +679,14 @@ fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
             if (ga.sun_col.w <= 0.0 || dot(n, ga.sun_dir.xyz) <= 0.0 || dot(i.pos - ga.o.xyz, ga.u.xyz) <= -ga.sun_col.w) { att = 0.0; }
             else { ld = ga.sun_dir.xyz; rad = ga.sun_col.rgb; way = i32(k) - 1; edge = 0.03; }
         } else if (k > 0u) {
-            l = lights[V.counts.z + clusters[first + k - suns]];
-            let d = l.pos.xyz - i.pos;
+            // All of it is only read once it is known to reach.
+            let which = V.counts.z + clusters[first + k - suns];
+            let here = lights[which].pos;
+            let d = here.xyz - i.pos;
             let q = dot(d, d);
-            let reach = l.pos.w;
+            let reach = here.w;
             if (q > reach * reach) { att = 0.0; } else {
+                l = lights[which];
                 ld = d / sqrt(q);
                 // A flame is not a point: held against a wall it does not burn it white.
                 att = sq(clamp(1.0 - sq(q / (reach * reach)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
