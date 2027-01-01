@@ -120,7 +120,7 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
         let blue = smoothstep(0.20, 0.0, y) * 0.5 * (1.0 - big);
         var c = mix(vec3f(1.0, 0.28, 0.045), vec3f(1.0, 0.72, 0.30), core) * (2.2 + 5.0 * core);
         c = mix(c, vec3f(0.12, 0.22, 0.75), blue);
-        let g = air(i.pos, dir, dist, vec3f(0.0));
+        let g = air(dir, ahead(dir), dist, vec3f(0.0));
         return vec4f(c * body * g.through * clipped * i.kind.y, 0.0);
     }
     if (i.kind.x < 1.5) {
@@ -130,7 +130,7 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
         if (i.kind.z > 0.5) { a *= smoothstep(0.0, 0.9, i.pos.y - i.kind.y); }
         // An eye inside the halo would have it over the whole view like milk.
         a *= smoothstep(0.25, 1.0, distance(i.at.xyz, V.cam.xyz) / i.at.w);
-        let g = air(i.pos, dir, dist, vec3f(0.0));
+        let g = air(dir, ahead(dir), dist, vec3f(0.0));
         return vec4f(i.color.rgb * a * g.through * clipped, 0.0);
     }
     if (i.kind.x < 2.5) {
@@ -158,7 +158,8 @@ fn behind(o: vec3f, d: vec3f, grow: f32) -> f32 {
     let s = max(dot(dir, V.sun_dir.xyz), 0.0);
     let side = dot(normalize(dir.xz + vec2f(1e-5)), normalize(V.sun_dir.xz + vec2f(1e-5))) * 0.5 + 0.5;
     let col = mix(V.cloud_dark.rgb * 1.7, V.cloud_lit.rgb, clamp(0.20 + 0.35 * side * side + 0.5 * s * s, 0.0, 1.0));
-    let g = air(i.pos, dir, dist, sky(dir));
+    let w = ahead(dir);
+    let g = air(dir, w, dist, sky(dir, w.cloud));
     return vec4f((col * g.through + g.add) * a, a);
 }
 

@@ -200,11 +200,12 @@ fn green(p: vec3f, clip: vec4f, n: vec3f, geo_n: vec3f, base: vec3f, open: f32, 
         if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * 0.35; }
     }
     hazy = true;
-    var behind = sky_soft(dir);
-    if (dist > V.air.y * 0.04) { behind = sky(dir); }
-    let a = air(p, dir, dist, behind);
+    let w = ahead(dir);
+    var behind = sky_soft(dir, w.cloud);
+    if (dist > V.air.y * 0.04) { behind = sky(dir, w.cloud); }
+    let a = air(dir, w, dist, behind);
     let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
-    lit = lit * a.through + a.add + beams_calm(dir, dist, clip.xy, V.screen.z);
+    lit = lit * a.through + a.add + beams_calm(dir, w, dist, clip.xy, V.screen.z);
     return vec4f(sane(lit), clamp(share, 0.0, 1.0) * f32(dist < 120.0));
 }
 
