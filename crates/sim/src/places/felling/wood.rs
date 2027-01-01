@@ -95,7 +95,7 @@ pub fn land(g: &mut Geo) {
                     let steep = smooth(0.80, 0.45, up(x, z).y);
                     let k = (1.42 + 0.50 * fbm2(v2(x, z) * 0.16, 46, 3)) * mix(1.0, 0.62, steep);
                     let gold = smooth(-0.35, 0.45, noise2(v2(x, z) * 0.13, 47)) * (1.0 - steep);
-                    g.tint = [k, k * mix(1.10, 1.46, gold), k * mix(1.02, 1.20, gold)];
+                    g.tint = [k, k * mix(1.02, 1.62, gold), k * mix(0.94, 1.22, gold)];
                 }
                 g.vert(v3(x, lie(x, z), z), up(x, z), v2(x, z))
             });
@@ -225,7 +225,7 @@ pub fn bracken(w: &mut World, area: usize, keep: &dyn Fn(Vec2) -> bool) {
         let mut r = Rng::new(74);
         for v in &mut m.verts {
             let k = v.color[1] as f32 / 255.0 * r.range(0.9, 1.1);
-            v.color[..3].copy_from_slice(&[1.75f32, 0.88, 0.16].map(|c| (k * c * 255.0).min(255.0) as u8));
+            v.color[..3].copy_from_slice(&[2.2f32, 1.12, 0.20].map(|c| (k * c * 255.0).min(255.0) as u8));
             v.normal[3] = 0;
         }
         w.meshes.push(m);
@@ -237,12 +237,12 @@ pub fn bracken(w: &mut World, area: usize, keep: &dyn Fn(Vec2) -> bool) {
         let d = outside(p);
         // In beds, up on the banks, and a little way down them.
         let bed = noise2(p * 0.17, 57) + 0.35 * noise2(p * 0.6, 58);
-        if d < 0.5 || d > 20.0 || bed < if d < 2.6 { 0.06 } else { -0.06 } || (p.y - cut(p.x)).abs() < EDGE + 0.9 || !keep(p) {
+        if d < 0.5 || d > 20.0 || bed < if d < 2.6 { -0.12 } else { -0.10 } || (p.y - cut(p.x)).abs() < EDGE + 0.9 || !keep(p) {
             continue;
         }
         let n = up(p.x, p.y);
         inst.push([v3(p.x, lie(p.x, p.y) - 0.05, p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.55, 1.25), n.x * 0.5 + r.s() * 0.1, n.z * 0.5 + r.s() * 0.1, r.range(0.7, 1.2))]);
-        if inst.len() >= 5200 {
+        if inst.len() >= 6500 {
             break;
         }
     }
@@ -493,6 +493,43 @@ pub fn trunks(g: &mut Geo, all: &[Stood]) {
     }
 }
 
+/// A cut end: the grain goes round, dark at the heart and next to the bark.
+/// `rim` is listed anticlockwise as it is looked at.
+pub fn sawn(g: &mut Geo, mid: Vec3, rim: &[Vec3], seed: u64) {
+    let mut q = Rng::new(seed + 31);
+    let m = rim.len();
+    let n = (rim[0] - mid).cross(rim[m / 4] - mid).normalize();
+    let r = rim[0].distance(mid);
+    let pale = shade([1.10, 0.86, 0.60], q.range(0.84, 1.04));
+    let (cut, heart) = (v2(q.f() * 3.0, q.f() * 3.0), (rim[q.int(m)] - mid) * 0.12);
+    let fs = [0.0f32, 0.07, 0.20, 0.36, 0.53, 0.71, 0.90, 1.0];
+    let shades = [0.55f32, 0.66, 0.86, 0.95, 1.0, 1.0, 0.95, 0.62];
+    for i in 0..fs.len() - 1 {
+        for k in 0..m {
+            let c = [(k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1)].map(|(k, i)| {
+                // A ring is a little darker on one side of where it stops.
+                let s = shades[i];
+                g.mat(Mat::Wood, [pale[0] * s, pale[1] * s * s.sqrt(), pale[2] * s * s]);
+                let at = (mid + heart * (1.0 - fs[i])).lerp(rim[k % m], fs[i]);
+                g.vert(at, n, cut + v2(fs[i] * r * 1.1, k as f32 * 0.13 / m as f32))
+            });
+            g.index3(c[0], c[3], c[2]);
+            g.index3(c[0], c[2], c[1]);
+        }
+    }
+}
+
+/// A length of trunk, lying along z from `a` to `b`, sawn at both ends.
+pub fn billet(g: &mut Geo, r: f32, a: f32, b: f32, seed: u64) {
+    let m = 18;
+    let lobe = |k: usize| { let t = TAU * (k % m) as f32 / m as f32; r * (1.0 + 0.04 * (t * 2.0 + seed as f32).cos() + 0.02 * (t * 3.0).sin()) };
+    let at = |k: usize, z: f32| { let t = TAU * (k % m) as f32 / m as f32; v3(t.cos(), t.sin(), 0.0) * lobe(k) + Vec3::Z * z };
+    g.mat(Mat::Beech, [0.95; 3]);
+    g.loft(4, Vec3::Y, false, false, m, |i| Vec3::Z * mix(a, b, i as f32 / 3.0), |_, k| Vec2::from_angle(TAU * k as f32 / m as f32) * lobe(m + m / 2 - k));
+    sawn(g, Vec3::Z * b, &(0..m).map(|k| at(k, b)).collect::<Vec<_>>(), seed);
+    sawn(g, Vec3::Z * a, &(0..m).rev().map(|k| at(k, a)).collect::<Vec<_>>(), seed + 1);
+}
+
 /// What has been cut already: a pale top with its rings, a hinge of splinters
 /// along one side, and roots.
 pub fn stump(g: &mut Geo, at: Vec3, r: f32, h: f32, seed: u64) {
@@ -509,16 +546,7 @@ pub fn stump(g: &mut Geo, at: Vec3, r: f32, h: f32, seed: u64) {
         g.mat(Mat::Wood, [1.02, 0.84, 0.60]);
         // As wide as the trunk is there, and a hair over it.
         let rim = |k: usize| { let a = TAU * (k % 20) as f32 / 20.0; v3(a.cos(), 0.0, -a.sin()) * r * (1.0 + (-h / (r * 0.45)).exp() * (0.15 + 0.60 * (0.5 + 0.5 * (a * 5.0).cos()).powi(2))) + Vec3::Y * h };
-        for k in 0..20 {
-            g.tri(Vec3::Y * (h + 0.008), rim(k), rim(k + 1));
-        }
-        // Rings, drawn in with a darker dye.
-        for k in 1..6 {
-            let rr = r * k as f32 / 6.4;
-            g.mat(Mat::Wood, [0.78, 0.58, 0.38]);
-            let ring: Vec<Vec3> = (0..26).map(|i| { let a = TAU * i as f32 / 26.0; v3(a.cos(), 0.0, a.sin()) * rr * (1.0 + 0.03 * (a * 2.0 + k as f32).sin()) + Vec3::Y * (h + 0.0085) }).collect();
-            g.sweep(&[v2(-0.005, -0.002), v2(0.005, -0.002), v2(0.0, 0.002)], &ring, Vec3::Y, true, false);
-        }
+        sawn(g, Vec3::Y * (h + 0.008), &(0..20).map(rim).collect::<Vec<_>>(), seed);
         g.mat(Mat::Wood, [1.10, 0.92, 0.66]);
         for i in 0..9 {
             let x = mix(-0.7, 0.7, (i as f32 + 0.5) / 9.0) * r;
@@ -712,13 +740,14 @@ pub fn loose(w: &mut World, area: usize) {
     }
     let mut r = Rng::new(72);
     let mut inst = vec![];
-    for _ in 0..9000 {
-        let p = v2(r.range(-14.0, 14.0), r.range(-40.0, 45.0));
+    for _ in 0..13000 {
+        let p = v2(r.range(-17.0, 17.0), r.range(-44.0, 45.0));
         let d = outside(p);
-        if d > 1.6 || (p.y - cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7 || up(p.x, p.y).y < 0.8 {
+        let n = up(p.x, p.y);
+        if d > 4.5 || (p.y - cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7 {
             continue;
         }
-        inst.push([v3(p.x, lie(p.x, p.y), p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.8, 1.2), 0.0, 0.0, r.range(0.8, 1.15))]);
+        inst.push([v3(p.x, lie(p.x, p.y), p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.8, 1.2), n.x / n.y.max(0.3), n.z / n.y.max(0.3), r.range(0.8, 1.15))]);
     }
     w.areas[area].scatter.push(Scatter { name: "loose leaves", mesh: first, inst, range: 34.0, far: Some((first + 1, 11.0)), dense: false });
 }
@@ -733,6 +762,7 @@ pub fn beyond(g: &mut Geo) {
         let end = 150.0 * smooth(900.0, 1800.0, d) * (0.5 + 0.6 * noise2(v2(x * 0.0021, 3.0), 52).abs());
         -36.0 + hills + end + 2.5 * fbm2(v2(x, z) * 0.03, 53, 3) * smooth(12.0, 50.0, off) - 11.0 * smooth(40.0, 15.0, off)
     };
+    let bed = |x: f32, z: f32| { let d = -z; (x - (10.0 + 60.0 * (d * 0.0075).sin() + 0.05 * d)).abs() };
     let (nx, nz) = (170usize, 130usize);
     let gx = |i: usize, z: f32| { let t = i as f32 / nx as f32 * 2.0 - 1.0; t * (190.0 + 1.15 * -z) };
     let gz = |j: usize| -128.0 - 1900.0 * (j as f32 / nz as f32).powf(1.9);
@@ -743,7 +773,7 @@ pub fn beyond(g: &mut Geo) {
                 let x = gx(i, z);
                 let wood = smooth(-0.05, 0.10, fbm2(v2(x, z) * 0.011, 54, 3));
                 // The woods stand up out of the fields.
-                let y = h(x, z) + wood * smooth(135.0, 230.0, -z) * (5.0 + 6.0 * noise2(v2(x, z) * 0.19, 59).abs());
+                let y = h(x, z) + wood * smooth(135.0, 230.0, -z) * smooth(42.0, 75.0, bed(x, z)) * (5.0 + 6.0 * noise2(v2(x, z) * 0.19, 59).abs());
                 let e = 3.0 + -z * 0.01;
                 let n = v3(h(x - e, z) - h(x + e, z), 2.0 * e, h(x, z - e) - h(x, z + e)).normalize();
                 // Woods that have turned, and fields between them.
@@ -756,7 +786,7 @@ pub fn beyond(g: &mut Geo) {
             g.index3(q[0], q[2], q[3]);
         }
     }
-    g.mat(Mat::Glow, [0.62, 0.46, 0.31]);
+    g.mat(Mat::Glow, [0.34, 0.27, 0.21]);
     let y = -43.5;
     for j in 0..nz * 3 {
         let z = |j: usize| -128.0 - 1700.0 * (j as f32 / (nz * 3) as f32).powf(1.7);

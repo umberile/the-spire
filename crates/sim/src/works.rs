@@ -584,6 +584,13 @@ impl Sim {
                 return (Aim::Part(k), hit);
             }
         }
+        // What has stopped is waiting to be touched, and answers from further off.
+        if let Some(h) = if hit.is_none() && !self.world.stopped.is_empty() { self.cast(p.area, o, d, 26.0, true) } else { None } {
+            let k = (h.body & !PART) as usize;
+            if h.body != u32::MAX && h.body & PART != 0 && self.stopped(k).is_some() {
+                return (Aim::Part(k), Some(h));
+            }
+        }
         // Near enough counts, for small things.
         let end = hit.map_or(REACH, |h| h.dist);
         let path = self.world.trace(p.area, o, o + d * end);

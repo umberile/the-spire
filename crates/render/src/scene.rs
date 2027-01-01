@@ -544,6 +544,11 @@ impl<'a> Frame<'a> {
         match (sim.held, sim.mind, sim.aimed) {
             (Some((i, _)), Some(_), _) => hold(i, 0.11, &mut f),
             (None, _, Aim::Body(i)) => hold(i, 0.035, &mut f),
+            (None, _, Aim::Part(k)) if sim.stopped(k).is_some() => {
+                if let Some(h) = sim.aim().1 {
+                    f.fx.push((world.parts[k].area, h.pos - sim.player.look() * 0.06, Fx::Glow { size: 0.34 + h.dist * 0.035, color: blue * 0.13, floor: None }));
+                }
+            }
             (_, _, Aim::Rose(Some(i))) => {
                 // The plate that would answer shows that it has noticed.
                 let (r, at) = (&world.roses[i], sim.rose(i));
@@ -598,6 +603,13 @@ impl<'a> Frame<'a> {
                     Drive::Hand => mark(p.area, sim.poses[k].p, Art::Manus, 1.0),
                     Drive::Heat if !sim.parts[k].lit => mark(p.area, sim.poses[k].p, Art::Ignis, 1.0),
                     _ => {}
+                }
+            }
+            for s in world.stopped.iter().filter(|s| s.until.is_empty() || !sim.flags.contains(s.until)) {
+                if let Some(&k) = s.parts.iter().find(|&&k| !sim.nowhere(k)) {
+                    let p = &world.parts[k];
+                    let (lo, hi) = world.meshes[p.hull.unwrap_or(p.mesh)].bounds();
+                    mark(p.area, sim.poses[k].point((lo + hi) * 0.5), Art::Manus, 1.0);
                 }
             }
             for q in world.tuned.iter().filter(|q| sim.listens(q)) {

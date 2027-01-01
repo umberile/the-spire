@@ -47,7 +47,7 @@ fn bole() -> Mesh {
         let r = (thick(a) + butt) * (1.0 + 0.030 * (t * 3.0 + a * 0.45).sin());
         let p = Vec2::from_angle(t) * r;
         // The upper side has been taken off level, as far as anybody need walk.
-        let top = mix(flat(a), 9.0, smooth(CLEAR, CLEAR + 1.5, a));
+        let top = mix(flat(a), 9.0, smooth(CLEAR + 0.7, CLEAR + 1.5, a));
         v2(p.x, p.y.min(top))
     });
     // The hewn face: one long chip after another, taken off along the grain.
@@ -57,8 +57,8 @@ fn bole() -> Mesh {
     for j in 0..n {
         let (u, v) = (mix(-1.0, 1.0, j as f32 / n as f32), mix(-1.0, 1.0, (j + 1) as f32 / n as f32));
         let mut a = -0.05 - 0.3 * r.f();
-        while a < CLEAR + 0.1 {
-            let b = (a + r.range(0.5, 1.5)).min(CLEAR + 0.2);
+        while a < CLEAR + 0.8 {
+            let b = (a + r.range(0.5, 1.5)).min(CLEAR + 0.9);
             let (deep, tip) = (r.range(0.001, 0.005), r.range(0.0, 0.002));
             let k = r.range(0.90, 1.05);
             let p = |u: f32, a: f32, y: f32| v3(u * half(a.max(0.0)), flat(a) + 0.014 - y, -a.max(-0.05));
@@ -133,9 +133,7 @@ pub fn build(w: &mut World, b: &mut AreaBuilder) {
         });
         g.mat(Mat::Wood, [1.08, 0.88, 0.61]);
         let rim = |k: usize| { let a = TAU * (k % 34) as f32 / 34.0; at + v3(a.cos(), 0.0, -a.sin()) * 1.28 * (1.0 + (-0.60f32 / 0.42).exp() * (0.15 + 0.62 * (0.5 + 0.5 * (a * 7.0).cos()).powi(2))) + Vec3::Y * 0.60 };
-        for k in 0..34 {
-            g.tri(at + Vec3::Y * 0.61, rim(k), rim(k + 1));
-        }
+        wood::sawn(g, at + Vec3::Y * 0.61, &(0..34).map(rim).collect::<Vec<_>>(), 303);
         let mut r = Rng::new(303);
         for i in 0..26 {
             let p = at + v3(mix(-0.85, 0.85, (i as f32 + 0.5) / 26.0), 0.58, -0.55 + r.s() * 0.18);
@@ -243,8 +241,8 @@ fn platform(b: &mut AreaBuilder) {
                 let low = lie(x, z);
                 g.mat(Mat::Beech, [0.96, 0.96, 0.92]);
                 g.cylinder(v3(x, low - 0.3, z), r, y + 0.3 - low, 14);
-                g.mat(Mat::Wood, shade([1.06, 0.84, 0.58], 0.9 + 0.05 * ((i + 2) % 3) as f32));
-                g.cylinder(v3(x, y - 0.012, z), r * 0.965, 0.016, 14);
+                let rim: Vec<Vec3> = (0..14).map(|k| { let a = TAU * k as f32 / 14.0; v3(x + a.cos() * r, y, z - a.sin() * r) }).collect();
+                wood::sawn(g, v3(x, y + 0.004, z), &rim, (i * 3) as u64 + (s + 1.0) as u64);
             }
         }
     });

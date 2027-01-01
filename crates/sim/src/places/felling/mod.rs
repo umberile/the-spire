@@ -33,7 +33,7 @@ pub fn sky() -> Env {
         cloud_lit: v3(1.0, 0.78, 0.55),
         cloud_dark: v3(0.44, 0.37, 0.40),
         cloud_cover: 0.42,
-        ambient_up: v3(0.300, 0.330, 0.400),
+        ambient_up: v3(0.380, 0.400, 0.460),
         ambient_down: v3(0.300, 0.205, 0.125),
         mist: v3(0.74, 0.54, 0.36),
         mist_density: 0.0019,
@@ -117,6 +117,7 @@ pub fn build() -> World {
     });
     gate(&mut b);
     bits(&mut b);
+    camp(&mut b);
 
     w.areas.push(b.a);
     let woods = wood::wood(&mut w);
@@ -189,14 +190,7 @@ fn bits(b: &mut AreaBuilder) {
         for s in [-1.0f32, 1.0] {
             g.bevel(v3(s * 1.1 - 0.13, -0.25, -0.34), v3(s * 1.1 + 0.13, 0.22, 0.34), 0.03);
         }
-        g.place(v3(0.0, 0.55, 0.0), Quat::from_rotation_z(PI * 0.5), |g| {
-            g.mat(Mat::Beech, [0.95; 3]);
-            g.cylinder(v3(0.0, -1.7, 0.0), 0.34, 3.4, 18);
-            g.mat(Mat::Wood, [1.05, 0.84, 0.58]);
-            for s in [-1.70f32, 1.70] {
-                g.cylinder(v3(0.0, s - 0.006, 0.0), 0.325, 0.012, 18);
-            }
-        });
+        g.place(v3(0.0, 0.55, 0.0), Quat::from_rotation_y(PI * 0.5), |g| wood::billet(g, 0.34, -1.7, 1.7, 64));
     }));
     b.ghost("saw", Support::Floats, |g| g.place(v3(x, y + 0.78, z), Quat::from_rotation_y(0.5), |g| {
         g.mat(Mat::Iron, [0.62, 0.62, 0.64]);
@@ -236,13 +230,80 @@ fn bits(b: &mut AreaBuilder) {
         let mut r = Rng::new(67);
         for i in 0..16 {
             let (px, pz) = (x + 1.3 + 0.20 * (i % 6) as f32 + 0.1 * (i / 6) as f32, z + 0.4);
-            let p = v3(px, lie(px, pz) + 0.085 + 0.155 * (i / 6) as f32, pz);
-            g.mat(Mat::Beech, shade([0.95; 3], r.range(0.8, 1.05)));
-            g.place(p, Quat::from_rotation_x(PI * 0.5), |g| g.cylinder(v3(0.0, -0.26, 0.0), 0.098, 0.52, 7));
-            g.mat(Mat::Wood, shade([1.05, 0.82, 0.56], r.range(0.8, 1.1)));
-            g.place(p, Quat::from_rotation_x(PI * 0.5), |g| g.cylinder(v3(0.0, -0.263, 0.0), 0.09, 0.526, 7));
+            let p = v3(px, lie(px, pz) + 0.08 + 0.155 * (i / 6) as f32, pz);
+            let _ = r.f();
+            g.at(p, |g| wood::billet(g, 0.085, -0.26, 0.26, i));
         }
     });
+}
+
+/// Where they had their dinner, or were about to.
+fn camp(b: &mut AreaBuilder) {
+    use crate::places::props::{boot, coat};
+    let c = v2(-5.0, -26.2);
+    let on = |x: f32, z: f32| v3(x, lie(x, z), z);
+    b.solid("log seats", Support::Rests, |g| {
+        for (i, a) in [0.5f32, 1.75, 2.9, 4.3].into_iter().enumerate() {
+            let p = on(c.x + a.cos() * 1.75, c.y + a.sin() * 1.75);
+            let l = 0.62 + 0.1 * i as f32;
+            g.place(p + Vec3::Y * 0.20, Quat::from_rotation_y(-a), |g| wood::billet(g, 0.23, -l, l, 93 + i as u64));
+        }
+    });
+    b.solid("the hearth", Support::Rests, |g| {
+        let mut r = Rng::new(91);
+        for i in 0..11 {
+            let a = TAU * i as f32 / 11.0;
+            let p = on(c.x + a.cos() * 0.52, c.y + a.sin() * 0.52);
+            let m = crate::places::figures::boulder(920 + i % 4);
+            g.place(p + Vec3::Y * 0.05, Quat::from_rotation_y(r.f() * TAU), |g| g.with(glam::Affine3A::from_scale(Vec3::splat(r.range(0.24, 0.32))), |g| g.add(&m)));
+        }
+        g.mat(Mat::Ash, [0.55, 0.53, 0.51]);
+        g.at(on(c.x, c.y), |g| g.lathe(&[v2(0.46, -0.03), v2(0.36, 0.045), v2(0.0, 0.09)], 18));
+        g.mat(Mat::Bark, [0.10, 0.09, 0.09]);
+        for i in 0..5 {
+            let a = 1.2 * i as f32;
+            let p = on(c.x, c.y) + Vec3::Y * 0.10;
+            g.bar(p + v3(a.cos(), 0.0, a.sin()) * 0.36, p + v3(-a.cos() * 0.06, 0.14, -a.sin() * 0.06), 0.036, 0.028, 7);
+        }
+    });
+    // Tea for one of them, which has got as far as the mug.
+    let mug = on(-6.75, -24.4) + Vec3::Y * 0.40;
+    b.solid("mug block", Support::Rests, |g| wood::stump(g, on(-6.75, -24.4), 0.26, 0.392, 92));
+    b.solid("mug", Support::Rests, |g| g.at(mug, |g| {
+        g.mat(Mat::Iron, [0.80, 0.82, 0.84]);
+        g.lathe(&[v2(0.0, 0.0), v2(0.042, 0.0), v2(0.046, 0.006), v2(0.046, 0.088), v2(0.042, 0.088), v2(0.042, 0.050), v2(0.0, 0.050)], 20);
+        g.sweep(&ngon(7, 0.006, 0.0), &[v3(0.045, 0.072, 0.0), v3(0.075, 0.064, 0.0), v3(0.078, 0.034, 0.0), v3(0.045, 0.020, 0.0)], Vec3::Z, false, false);
+    }));
+    b.ghost("kettle", Support::Floats, |g| {
+        let spout = mug + v3(-0.005, 0.40, 0.0);
+        g.place(spout + v3(-0.27, 0.13, 0.0), Quat::from_rotation_z(-0.70), |g| {
+            g.mat(Mat::Iron, [0.17, 0.17, 0.18]);
+            g.lathe(&[v2(0.0, -0.10), v2(0.115, -0.10), v2(0.140, -0.07), v2(0.135, 0.02), v2(0.095, 0.085), v2(0.05, 0.10), v2(0.05, 0.11), v2(0.0, 0.122)], 26);
+            g.at(Vec3::Y * 0.12, |g| g.lathe(&[v2(0.0, 0.0), v2(0.014, 0.0), v2(0.018, 0.018), v2(0.0, 0.03)], 10));
+            g.bar(v3(0.11, -0.03, 0.0), v3(0.235, 0.085, 0.0), 0.030, 0.015, 9);
+            let hoop: Vec<Vec3> = (0..=12).map(|i| { let a = PI * i as f32 / 12.0; v3(0.115 * a.cos(), 0.06 + 0.17 * a.sin(), 0.0) }).collect();
+            g.sweep(&ngon(7, 0.007, 0.0), &hoop, Vec3::Z, false, true);
+        });
+        // What is coming out of it, and the steam over the mug.
+        g.mat(Mat::Wax, [0.34, 0.15, 0.05]);
+        g.bar(spout + v3(0.0, 0.01, 0.0), mug + v3(0.004, 0.05, 0.0), 0.0065, 0.0035, 8);
+    });
+    // Coats on the posts of the gap, and boots under one of them.
+    for (i, (x, seed)) in [(-1.80f32, 3.0f32), (1.80, 8.0)].into_iter().enumerate() {
+        let m = coat(seed, 1.02);
+        b.ghost(if i == 0 { "a coat" } else { "another coat" }, Support::Fixed, |g| g.place(v3(x, 1.18, WALL - 0.47), Quat::from_rotation_y(PI), |g| {
+            g.mat(Mat::Cloth, if i == 0 { [0.16, 0.18, 0.13] } else { [0.26, 0.15, 0.09] });
+            g.add_dyed(&m);
+        }));
+    }
+    let pair = boot();
+    for s in [-1.0f32, 1.0] {
+        let p = on(-2.35 + 0.085 * s, -18.0) - Vec3::Y * 0.01;
+        b.solid("boots", Support::Rests, |g| g.place(p, Quat::from_rotation_y(PI + 0.12 * s), |g| {
+            g.mat(Mat::Leather, [0.16, 0.10, 0.065]);
+            g.add_dyed(&pair);
+        }));
+    }
 }
 
 /// The first thing in the way: a bough, torn off and half-way to the ground.
