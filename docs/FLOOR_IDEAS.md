@@ -107,7 +107,9 @@ little to be told in words. New ones are offered here, and nothing is built unti
 ## A different Greenwood
 
 The user turned down the one that was built, with its sundials and its look. What the brief fixes:
-the city sold its time, and it is always the same afternoon. Three were offered in January 2027.
+the city sold its time, and it is always the same afternoon. Three were offered in January 2027,
+and **the user picked the Felling**: "felling is fun, yeah". One clearing with two or three puzzles comes
+first, for the user to play. The other two are kept for another day.
 
 ### The Felling
 

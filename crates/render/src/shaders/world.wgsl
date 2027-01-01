@@ -640,6 +640,17 @@ fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
     let sunny = (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || blade) && V.sun_col.r > 0.0;
+    // What gets here of the sun. Not in the loop below, where it belongs: with it
+    // in there a software driver took a good deal longer wherever there are lamps.
+    var sunshine = V.sun_col.rgb;
+    var glowing = vec3f(0.0);
+    if (sunny) {
+        let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
+        sunshine *= sh;
+        if (sh > 0.0 && V.probe_n.w > 0.5) { sunshine *= stained(i.pos); }
+        // Light comes through a dry blade as well as off it.
+        if (blade) { glowing = s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
+    }
 
     // Small lights near this pixel.
     let cz = u32(clamp(log2(max(depth, 0.25) * 4.0) * 2.4, 0.0, f32(CZ - 1u)));
@@ -653,22 +664,20 @@ fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
     // No `continue` in here, for a light that does not reach: with even one of
     // them Mesa's software driver made a loop of this that never came to an end.
     let suns = 1u + V.counts.y;
-    for (var k = 0u; k < suns + num; k++) {
+    for (var k = select(1u, 0u, sunny); k < suns + num; k++) {
         var ld = V.sun_dir.xyz;
-        var rad = V.sun_col.rgb;
+        var rad = sunshine;
         var att = 1.0;
         // Which doorway it has to get through, if any, and how soft its edge is.
         var way = -1;
         var edge = 0.02;
         var l: Light;
-        if (k == 0u) {
-            if (!sunny) { att = 0.0; }
-        } else if (k < suns) {
+        if (k > 0u && k < suns) {
             let ga = V.gates[k - 1u];
             // No further down than it really falls: what is under the floor is dark.
             if (ga.sun_col.w <= 0.0 || dot(n, ga.sun_dir.xyz) <= 0.0 || dot(i.pos - ga.o.xyz, ga.u.xyz) <= -ga.sun_col.w) { att = 0.0; }
             else { ld = ga.sun_dir.xyz; rad = ga.sun_col.rgb; way = i32(k) - 1; edge = 0.03; }
-        } else {
+        } else if (k > 0u) {
             l = lights[V.counts.z + clusters[first + k - suns]];
             let d = l.pos.xyz - i.pos;
             let q = dot(d, d);
@@ -694,20 +703,13 @@ fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
         }
         if (way >= 0) { att *= gate_hit(V.gates[way], i.pos, ld, edge); }
         if (att > 0.0) {
-            if (k == 0u) {
-                let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
-                rad *= sh;
-                if (sh > 0.0 && V.probe_n.w > 0.5) { rad *= stained(i.pos); }
-                // Light comes through a dry blade as well as off it.
-                if (blade) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
-            } else if (k < suns) {
-                rad *= att;
-            } else {
+            if (k < suns) { rad *= att; } else {
                 att *= point_shadow(l, i.pos, geo_n);
                 rad = l.col.rgb * att * PI;
                 ambient += s.base * l.col.rgb * att * select(0.045, 0.012, V.probe_o.w > 0.5);
             }
             direct += brdf(s, ld, rad);
+            if (k == 0u) { direct += glowing; }
         }
     }
 
