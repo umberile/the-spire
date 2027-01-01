@@ -155,35 +155,9 @@ fn point_shadow(l: Light, p: vec3f, n: vec3f) -> f32 {
 }
 
 struct Look { al: vec4f, su: vec4f }
-/// Rock and ground never show where they repeat: two copies, shifted by a slow
-/// noise, trade places wherever one stands higher than the other.
-fn loose(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
-    let l = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
-    let k = floor(l);
-    let f = l - k;
-    let a = uv + sin(vec2f(3.1, 7.7) * k) * 3.0;
-    let b = uv + sin(vec2f(3.1, 7.7) * (k + 1.0)) * 3.0;
-    var o: Look;
-    if (f < 0.68) {
-        o.al = textureSampleGrad(tex_albedo, samp, a, m, dx, dy);
-        o.su = textureSampleGrad(tex_surface, samp, a, m, dx, dy);
-        if (f < 0.32) { return o; }
-    }
-    var q: Look;
-    q.al = textureSampleGrad(tex_albedo, samp, b, m, dx, dy);
-    q.su = textureSampleGrad(tex_surface, samp, b, m, dx, dy);
-    if (f >= 0.68) { return q; }
-    let w = smoothstep(0.40, 0.60, f + (q.al.a - o.al.a) * 0.22);
-    return Look(mix(o.al, q.al, w), mix(o.su, q.su, w));
-}
 fn plain(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
     return Look(textureSampleGrad(tex_albedo, samp, uv, m, dx, dy), textureSampleGrad(tex_surface, samp, uv, m, dx, dy));
 }
-fn pick(uv: vec2f, m: u32, dx: vec2f, dy: vec2f) -> Look {
-    if (m == ROCK || m == PLASTER || m == RUBBLE) { return loose(uv, m, dx, dy); }
-    return plain(uv, m, dx, dy);
-}
-
 struct Tex { al: vec4f, su: vec4f, bend: vec3f }
 /// Sun that came through leaded glass brings its colours along.
 fn stained(p: vec3f) -> vec3f {
@@ -239,7 +213,7 @@ fn pond(p: vec3f, dir: vec3f, dist: f32, frag: vec2f) -> vec3f {
     r.y = max(abs(r.y), 0.008);
     r = normalize(r);
     let trees = smoothstep(0.62, 0.36, r.y + 0.10 * textureSampleLevel(tex_noise, samp, vec2f(atan2(r.x, r.z) * 1.3, 0.4), 0.0).b);
-    var up = mix(sky_soft(r), V.amb_up.rgb * vec3f(0.20, 0.27, 0.09), trees * 0.85);
+    var up = mix(sky_soft(r, in_cloud(r)), V.amb_up.rgb * vec3f(0.20, 0.27, 0.09), trees * 0.85);
     // Four dots share what they find, and it is a little blurred: leaves with
     // sky between them would otherwise lie on the water as white grit.
     var seen = mirrored(p, r, 0.09, frag);
@@ -303,35 +277,6 @@ fn mirrored(pos: vec3f, r: vec3f, rough: f32, frag: vec2f) -> vec4f {
     return vec4f(0.0);
 }
 
-/// A texture laid on from three sides, for shapes too curved to unwrap.
-fn from_sides(p: vec3f, n: vec3f, m: u32, scale: f32, px: vec3f, py: vec3f) -> Tex {
-    var w = pow(abs(n), vec3f(6.0));
-    w /= w.x + w.y + w.z;
-    w = max(w - 0.05, vec3f(0.0));
-    w /= w.x + w.y + w.z;
-    var t = Tex(vec4f(0.0), vec4f(0.0), vec3f(0.0));
-    let q = p / scale; let dx = px / scale; let dy = py / scale;
-    if (w.x > 0.0) {
-        let s = pick(vec2f(q.z, -q.y), m, vec2f(dx.z, -dx.y), vec2f(dy.z, -dy.y));
-        t.al += w.x * s.al;
-        t.su += w.x * s.su;
-        t.bend += w.x * vec3f(0.0, 1.0 - s.su.y * 2.0, s.su.x * 2.0 - 1.0);
-    }
-    if (w.y > 0.0) {
-        let s = pick(q.xz, m, dx.xz, dy.xz);
-        t.al += w.y * s.al;
-        t.su += w.y * s.su;
-        t.bend += w.y * vec3f(s.su.x * 2.0 - 1.0, 0.0, s.su.y * 2.0 - 1.0);
-    }
-    if (w.z > 0.0) {
-        let s = pick(vec2f(q.x, -q.y), m, vec2f(dx.x, -dx.y), vec2f(dy.x, -dy.y));
-        t.al += w.z * s.al;
-        t.su += w.z * s.su;
-        t.bend += w.z * vec3f(s.su.x * 2.0 - 1.0, 1.0 - s.su.y * 2.0, 0.0);
-    }
-    return t;
-}
-
 /// Where the eye really meets a surface with depth to it: follow the view
 /// down through the relief. `v` points to the eye; its z is out of the surface.
 /// `near` is how much of its full depth it has here: less of it takes fewer steps.
@@ -393,12 +338,13 @@ fn lay(uv: vec2f, m: u32, l: Lie) -> Laid {
     if (V.sun_col.w >= 0.0 && l.dist < 12.0) { sunk = relief_shade(at, m, l.sun, depth, l.dx, l.dy); }
     return Laid(plain(at.xy, m, l.dx, l.dy), sunk);
 }
-/// Plaster and rubble the same with no two stretches of wall alike, by the means `loose` has.
-fn lay_on(uv: vec2f, m: u32, l: Lie) -> Laid {
+/// Rock, ground and plaster never show where they repeat: two copies, shifted by
+/// a slow noise, trade places wherever one stands higher than the other.
+fn lay_on(uv: vec2f, m: u32, l: Lie, loose: bool) -> Laid {
     var one = uv;
     var two = uv;
     var f = 0.0;
-    if (m == PLASTER || m == RUBBLE || m == LAWN) {
+    if (loose) {
         let u = textureSampleLevel(tex_noise, samp, uv * 0.117, 0.0).r * 11.0;
         let k = floor(u);
         f = u - k;
@@ -419,10 +365,37 @@ fn lay_on(uv: vec2f, m: u32, l: Lie) -> Laid {
     return Laid(Look(mix(o.t.al, q.t.al, w), mix(o.t.su, q.t.su, w)), mix(o.sunk, q.sunk, w));
 }
 
+struct Lit { ambient: vec3f, all: vec3f }
+/// Every call is written out in full wherever it stands, and there is a limit to
+/// how long that may get (`no_shader_outgrows_the_software_driver`). So whatever
+/// is long is called from one place, and where it is wanted more than once that
+/// place is in a loop: over the textures that make up a surface, over the ways
+/// one sees in it and through it, and over everything that lights it.
 fn shade(i: VOut, front: bool) -> vec4f {
     let to = i.pos - V.cam.xyz;
     let dist = length(to);
     let dir = to / dist;
+    let w = ahead(dir);
+    var behind = sky_soft(dir, w.cloud);
+    // What glows is only its own light, and has no share of anything else's.
+    let glows = (i.mat & 0xffu) == GLOW;
+    var c = Lit(vec3f(0.0), i.color.rgb * 6.0);
+    if (!glows) {
+        c = lit_up(i, front, dir, dist, behind);
+        hazy = true;
+        if (dist > V.air.y * 0.04) { behind = sky(dir, w.cloud); }
+    }
+    let a = air(dir, w, dist, behind);
+    var o = vec4f(c.all * a.through + a.add, 0.0);
+    if (!glows) {
+        let share = dot(c.ambient, vec3f(0.33)) / max(dot(c.all, vec3f(0.33)), 1e-5) * a.through;
+        o = vec4f(o.rgb + beams_calm(dir, w, dist, i.clip.xy, V.screen.z), clamp(share, 0.0, 1.0) * f32(dist < 120.0));
+    }
+    return o;
+}
+/// What a surface sends to the eye, before there is any air in front of it.
+fn lit_up(i: VOut, front: bool, dir: vec3f, dist: f32, soft: vec3f) -> Lit {
+    let to = i.pos - V.cam.xyz;
     let depth = -dot(to, V.back.xyz);
     let m = i.mat & 0xffu;
     let sides = (i.mat & 0x100u) != 0u;
@@ -431,15 +404,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // Blades of grass are lit alike from either side.
     let blade = m == GRASS;
     if (!front && !blade) { n = -n; }
-
-    // Every call is written out in full wherever it stands, and there is a limit
-    // to how long this may get (`no_shader_outgrows_the_software_driver`). So
-    // whatever is long is called from as few places as will do.
-    let soft = sky_soft(dir);
-    if (m == GLOW) {
-        let g = air(i.pos, dir, dist, soft);
-        return vec4f(i.color.rgb * 6.0 * g.through + g.add, 0.0);
-    }
 
     var uv = i.uv / SCALE[m];
     let dx = dpdx(uv); let dy = dpdy(uv);
@@ -456,25 +420,75 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var su: vec4f;
     var tint = i.color.rgb;
     var sunk = 1.0;
+    // What it is made up of: 0, 1 and 2 are one texture laid on from three sides,
+    // for shapes too curved to unwrap; 3, 4 and 5 the earth, grass and paving of
+    // open ground; and 6 is the one texture that most things have.
+    let ground = m == GROUND;
+    let curved = (sides && !ground) || (ground && i.color.g > 0.02);
+    let rock = select(m, ROCK, ground);
     var t = Tex(vec4f(0.0), vec4f(0.5, 0.5, 0.9, 1.0), vec3f(0.0));
-    if ((sides && m != GROUND) || (m == GROUND && i.color.g > 0.02)) {
-        let what = select(m, ROCK, m == GROUND);
-        t = from_sides(i.pos, n, what, SCALE[what] * select(1.0, 1.35, m == GROUND), px, py);
+    var wrap = vec3f(0.0);
+    if (curved) {
+        t.su = vec4f(0.0);
+        wrap = pow(abs(n), vec3f(6.0));
+        wrap /= wrap.x + wrap.y + wrap.z;
+        wrap = max(wrap - 0.05, vec3f(0.0));
+        wrap /= wrap.x + wrap.y + wrap.z;
     }
-    if (m == GROUND) {
+    let none = Look(vec4f(0.0), vec4f(0.0));
+    var e = none; var g = none; var c = none;
+    let sun = V.sun_dir.xyz;
+    let ends = select(vec2i(select(6, 0, curved), select(6, 2, curved)), vec2i(select(3, 0, curved), 5), ground);
+    for (var k = ends.x; k <= ends.y; k++) {
+        let skip = (k < 3 && wrap[min(k, 2)] <= 0.0) || (k == 4 && i.color.r <= 0.02) || (k == 5 && i.color.b <= 0.02);
+        if (!skip) {
+            var what = m;
+            var at = uv;
+            var lie = Lie(dx, dy, vt, vec3f(dot(sun, tt) * im, dot(sun, bb) * im, dot(sun, n)), dist, im > 0.0);
+            var loose = m == PLASTER || m == RUBBLE || m == LAWN;
+            if (k < 3) {
+                what = rock;
+                loose = m == PLASTER || m == RUBBLE || what == ROCK;
+                let scale = SCALE[what] * select(1.0, 1.35, ground);
+                let q = i.pos / scale; let ex = px / scale; let ey = py / scale;
+                let over = vec2f(1.0, -1.0);
+                at = q.xz;
+                lie.dx = ex.xz;
+                lie.dy = ey.xz;
+                if (k == 0) { at = q.zy * over; lie.dx = ex.zy * over; lie.dy = ey.zy * over; }
+                if (k == 2) { at = q.xy * over; lie.dx = ex.xy * over; lie.dy = ey.xy * over; }
+                lie.known = false;
+            } else if (k < 6) {
+                what = select(select(EARTH, GRASS, k == 4), COBBLE, k == 5);
+                let more = select(1.0, 1.45, k == 4);
+                at = uv * more / SCALE[what];
+                lie.dx = dx * (more / SCALE[what]);
+                lie.dy = dy * (more / SCALE[what]);
+                lie.known = false;
+                loose = k < 5;
+                if (k == 5) {
+                    let h = textureSampleGrad(tex_albedo, samp, at, COBBLE, lie.dx, lie.dy).a;
+                    let lean = -vt.xy / max(vt.z, 0.35) * smoothstep(14.0, 5.0, dist);
+                    at += lean * (1.0 - h) * RELIEF[COBBLE] * (more / SCALE[what]);
+                }
+            }
+            let laid = lay_on(at, what, lie, loose);
+            if (k < 3) {
+                let s = laid.t;
+                t.al += wrap[k] * s.al;
+                t.su += wrap[k] * s.su;
+                let b = s.su.xy * 2.0 - 1.0;
+                t.bend += wrap[k] * select(select(vec3f(b.x, 0.0, b.y), vec3f(0.0, -b.y, b.x), k == 0), vec3f(b.x, -b.y, 0.0), k == 2);
+            }
+            else if (k == 3) { e = laid.t; }
+            else if (k == 4) { g = laid.t; }
+            else if (k == 5) { c = laid.t; }
+            else { al = laid.t.al; su = laid.t.su; sunk = laid.sunk; }
+        }
+    }
+    if (ground) {
         // Ground: earth, grass, rock and paving, each showing through where
         // the one above it is thin.
-        let lean = -vt.xy / max(vt.z, 0.35) * smoothstep(14.0, 5.0, dist);
-        let ue = uv / SCALE[EARTH]; let ug = uv * 1.45 / SCALE[GRASS]; let uc = uv / SCALE[COBBLE];
-        let ka = 1.0 / SCALE[EARTH]; let kg = 1.45 / SCALE[GRASS]; let kc = 1.0 / SCALE[COBBLE];
-        var c = Look(vec4f(0.0), vec4f(0.0));
-        if (i.color.b > 0.02) {
-            let h = textureSampleGrad(tex_albedo, samp, uc, COBBLE, dx * kc, dy * kc).a;
-            c = plain(uc + lean * (1.0 - h) * RELIEF[COBBLE] * kc, COBBLE, dx * kc, dy * kc);
-        }
-        let e = loose(ue, EARTH, dx * ka, dy * ka);
-        var g = Look(vec4f(0.0), vec4f(0.0));
-        if (i.color.r > 0.02) { g = loose(ug, GRASS, dx * kg, dy * kg); }
         let nz = textureSampleLevel(tex_noise, samp, i.pos.xz * 0.021, 0.0);
         let wob = (nz.b - 0.5) * 0.7 + (nz.a - 0.5) * 0.4;
         var w = vec4f(0.35 + e.al.a * 0.5, (i.color.r + wob * 0.5) * 1.7 + g.al.a * 0.35 - 0.25, i.color.g * 2.4 + t.al.a * 0.5 - 0.35, i.color.b * 2.1 + wob * 0.6 + c.al.a * 0.9 - 0.75);
@@ -492,13 +506,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
         al = t.al;
         su = vec4f(0.5, 0.5, t.su.zw);
         bend = t.bend;
-    } else {
-        let l = V.sun_dir.xyz;
-        let lie = Lie(dx, dy, vt, vec3f(dot(l, tt) * im, dot(l, bb) * im, dot(l, n)), dist, im > 0.0);
-        let laid = lay_on(uv, m, lie);
-        al = laid.t.al;
-        su = laid.t.su;
-        sunk = laid.sunk;
     }
     let sm = su.xy * 2.0 - 1.0;
     // Where the shape itself turns within a dot, as thin rails do, a sharp
@@ -581,18 +588,33 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let cav = su.w;
     let r = reflect(dir, n);
     var hemi = mix(V.amb_down.rgb, V.amb_up.rgb, n.y * 0.5 + 0.5) * z.sky * open + z.fill;
-    var shine = sky_soft(r) * z.sky * open * V.ground.w;
-    if (V.probe_o.w > 0.5) {
-        let s = round_at(i.pos, geo_n);
-        hemi = towards(s, n, 0.667) * mix(1.0, open, 0.6) + z.fill;
-        shine = towards(s, r, 0.9) * open;
-    }
-    // Out of doors most of what a curved piece of metal would show is off the
-    // screen, and what is on it ends in hard steps. The sky does better there.
+    // Seen in it, and, if it is blown glass, seen through it: the light of the
+    // room comes from the far side, bent.
+    let nv = saturate(dot(s.n, -dir));
+    var shine = vec3f(0.0);
     var seen = vec4f(0.0);
-    if (V.probe_o.w > 0.5 || s.metal < 0.5 || z.sky < 0.5) { seen = mirrored(i.pos, r, s.rough, i.clip.xy); }
-    // What stands round about is darker than the sky.
-    else { shine *= mix(0.30, 1.0, smoothstep(-0.10, 0.55, r.y)); }
+    var past = vec3f(0.0);
+    var back = vec4f(0.0);
+    for (var k = 0; k <= i32(blown); k++) {
+        let through = k == 1;
+        var way = r;
+        if (through) { way = normalize(dir - s.n * 0.55 * nv); }
+        var from0 = sky_soft(way, in_cloud(way)) * z.sky * open * V.ground.w;
+        if (V.probe_o.w > 0.5) {
+            let rd = round_at(i.pos, select(geo_n, -geo_n, through));
+            if (!through) { hemi = towards(rd, n, 0.667) * mix(1.0, open, 0.6) + z.fill; }
+            from0 = towards(rd, way, select(0.9, 0.95, through)) * select(open, 1.0, through);
+        }
+        // Out of doors most of what a curved piece of metal would show is off the
+        // screen, and what is on it ends in hard steps. The sky does better there.
+        var found = vec4f(0.0);
+        if (V.probe_o.w > 0.5 || s.metal < 0.5 || z.sky < 0.5) {
+            found = mirrored(select(i.pos, i.pos + way * 0.17, through), way, select(s.rough, 0.10, through), i.clip.xy);
+        }
+        // What stands round about is darker than the sky.
+        else { from0 *= mix(0.30, 1.0, smoothstep(-0.10, 0.55, r.y)); }
+        if (through) { past = from0; back = found; } else { shine = from0; seen = found; }
+    }
     // Four dots look for it, each from a little further on, and share what they find.
     let odd = floor(i.clip.xy) - floor(i.clip.xy * 0.5) * 2.0;
     seen += dpdxFine(seen) * (0.5 - odd.x);
@@ -607,14 +629,8 @@ fn shade(i: VOut, front: bool) -> vec4f {
     ambient += shine * fr * cav * (1.0 - s.rough * 0.55);
     ambient += hemi * f0 * s.metal * 0.6 * (1.0 - seen.a);
     if (blown) {
-        // The light of the room comes through it from the far side, bent, and
-        // tinted twice over where one looks along the wall of it.
-        let nv = saturate(dot(s.n, -dir));
-        let bent = normalize(dir - s.n * 0.55 * nv);
-        var past = sky_soft(bent) * z.sky * open * V.ground.w;
-        if (V.probe_o.w > 0.5) { past = towards(round_at(i.pos, -geo_n), bent, 0.95); }
-        // And where it can be seen in the picture, what is really behind.
-        let back = mirrored(i.pos + bent * 0.17, bent, 0.10, i.clip.xy);
+        // It is tinted twice over where one looks along the wall of it. And where
+        // it can be seen in the picture, it is what is really behind.
         past = mix(past * 0.6, back.rgb * 1.3, back.a);
         ambient += past * tint * mix(tint * 0.30, vec3f(0.75), smoothstep(0.05, 0.70, nv)) * 0.62;
         ambient += shine * 0.9 * pow(1.0 - nv, 3.0);
@@ -624,21 +640,17 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
     var direct = vec3f(0.0);
     let ndl = dot(n, V.sun_dir.xyz);
-    if ((ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || blade) && V.sun_col.r > 0.0) {
+    let sunny = (ndl > 0.0 && dot(geo_n, V.sun_dir.xyz) > -0.15 || blade) && V.sun_col.r > 0.0;
+    // What gets here of the sun. Not in the loop below, where it belongs: with it
+    // in there a software driver took a good deal longer wherever there are lamps.
+    var sunshine = V.sun_col.rgb;
+    var glowing = vec3f(0.0);
+    if (sunny) {
         let sh = sun_shadow(i.pos, geo_n, depth, i.clip.xy) * cloud_shade(i.pos) * sunk * dappled(i.pos);
-        var tone = V.sun_col.rgb * sh;
-        if (sh > 0.0 && V.probe_n.w > 0.5) { tone *= stained(i.pos); }
-        direct += brdf(s, V.sun_dir.xyz, tone);
+        sunshine *= sh;
+        if (sh > 0.0 && V.probe_n.w > 0.5) { sunshine *= stained(i.pos); }
         // Light comes through a dry blade as well as off it.
-        if (blade) { direct += s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
-    }
-    // Another place's sun, falling through a doorway onto this floor.
-    for (var g = 0u; g < V.counts.y; g++) {
-        let ga = V.gates[g];
-        // No further down than it really falls: what is under the floor is dark.
-        if (ga.sun_col.w > 0.0 && dot(n, ga.sun_dir.xyz) > 0.0 && dot(i.pos - ga.o.xyz, ga.u.xyz) > -ga.sun_col.w) {
-            direct += brdf(s, ga.sun_dir.xyz, ga.sun_col.rgb * gate_hit(ga, i.pos, ga.sun_dir.xyz, 0.03));
-        }
+        if (blade) { glowing = s.base * V.sun_col.rgb * sh * (0.12 + 0.60 * pow(max(dot(dir, V.sun_dir.xyz), 0.0), 3.0) * smoothstep(-0.12, 0.06, ndl)); }
     }
 
     // Small lights near this pixel.
@@ -648,34 +660,61 @@ fn shade(i: VOut, front: bool) -> vec4f {
     let cell = clusters[V.counts.w + (cz * CY + cy) * CX + cx];
     let first = cell >> 8u;
     let num = cell & 0xffu;
-    for (var k = 0u; k < num; k++) {
-        let l = lights[V.counts.z + clusters[first + k]];
-        let d = l.pos.xyz - i.pos;
-        let q = dot(d, d);
-        let rad = l.pos.w;
-        if (q > rad * rad) { continue; }
-        let di = sqrt(q);
-        let ld = d / di;
-        // A flame is not a point: held against a wall it does not burn it white.
-        var att = sq(clamp(1.0 - sq(q / (rad * rad)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
-        // What the shade keeps in has no edge to it.
-        if (l.gate.w > 0.5) { att *= 0.45 + 0.55 * smoothstep(0.15, 0.85, abs(ld.y)); }
-        // Wax and silk let through what burns just behind them.
-        if (m == WAX && l.gate.x < 0.0 && q < 0.075) {
-            direct += s.base * l.col.rgb * (0.35 * smoothstep(0.075, 0.01, q) * smoothstep(0.15, -0.35, dot(ld, geo_n)));
-        }
-        if (l.gate.x >= 0.0) {
-            let ga = V.gates[u32(l.gate.x)];
-            if (l.gate.y > 0.5) {
-                att *= clamp(dot(-ld, ga.n.xyz) * 1.2, 0.0, 1.0);
-            } else {
-                att *= gate_hit(ga, i.pos, ld, 0.02);
+    // The sun, then other places' suns falling through a doorway onto this floor,
+    // and then the small ones.
+    // No `continue` in here, for a light that does not reach: with even one of
+    // them Mesa's software driver made a loop of this that never came to an end.
+    let suns = 1u + V.counts.y;
+    for (var k = select(1u, 0u, sunny); k < suns + num; k++) {
+        var ld = V.sun_dir.xyz;
+        var rad = sunshine;
+        var att = 1.0;
+        // Which doorway it has to get through, if any, and how soft its edge is.
+        var way = -1;
+        var edge = 0.02;
+        var l: Light;
+        if (k > 0u && k < suns) {
+            let ga = V.gates[k - 1u];
+            // No further down than it really falls: what is under the floor is dark.
+            if (ga.sun_col.w <= 0.0 || dot(n, ga.sun_dir.xyz) <= 0.0 || dot(i.pos - ga.o.xyz, ga.u.xyz) <= -ga.sun_col.w) { att = 0.0; }
+            else { ld = ga.sun_dir.xyz; rad = ga.sun_col.rgb; way = i32(k) - 1; edge = 0.03; }
+        } else if (k > 0u) {
+            // All of it is only read once it is known to reach.
+            let which = V.counts.z + clusters[first + k - suns];
+            let here = lights[which].pos;
+            let d = here.xyz - i.pos;
+            let q = dot(d, d);
+            let reach = here.w;
+            if (q > reach * reach) { att = 0.0; } else {
+                l = lights[which];
+                ld = d / sqrt(q);
+                // A flame is not a point: held against a wall it does not burn it white.
+                att = sq(clamp(1.0 - sq(q / (reach * reach)), 0.0, 1.0)) / (q + 0.02 + 0.14 * exp(-q * 5.0) + l.gate.z);
+                // What the shade keeps in has no edge to it.
+                if (l.gate.w > 0.5) { att *= 0.45 + 0.55 * smoothstep(0.15, 0.85, abs(ld.y)); }
+                // Wax and silk let through what burns just behind them.
+                if (m == WAX && l.gate.x < 0.0 && q < 0.075) {
+                    direct += s.base * l.col.rgb * (0.35 * smoothstep(0.075, 0.01, q) * smoothstep(0.15, -0.35, dot(ld, geo_n)));
+                }
+                if (l.gate.x >= 0.0) {
+                    way = i32(l.gate.x);
+                    if (l.gate.y > 0.5) {
+                        att *= clamp(dot(-ld, V.gates[way].n.xyz) * 1.2, 0.0, 1.0);
+                        way = -1;
+                    }
+                }
             }
         }
-        if (att <= 0.0) { continue; }
-        att *= point_shadow(l, i.pos, geo_n);
-        direct += brdf(s, ld, l.col.rgb * att * PI);
-        ambient += s.base * l.col.rgb * att * select(0.045, 0.012, V.probe_o.w > 0.5);
+        if (way >= 0) { att *= gate_hit(V.gates[way], i.pos, ld, edge); }
+        if (att > 0.0) {
+            if (k < suns) { rad *= att; } else {
+                att *= point_shadow(l, i.pos, geo_n);
+                rad = l.col.rgb * att * PI;
+                ambient += s.base * l.col.rgb * att * select(0.045, 0.012, V.probe_o.w > 0.5);
+            }
+            direct += brdf(s, ld, rad);
+            if (k == 0u) { direct += glowing; }
+        }
     }
 
     var lit = ambient + direct;
@@ -684,13 +723,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
         let b = V.pulse.w - distance(i.pos, V.pulse.xyz);
         if (b > 0.0) { lit += V.pulse_c.rgb * (exp(-b * 1.5) * smoothstep(0.0, 0.12, b)) * (0.10 + 0.55 * fr.g + 0.5 * dot(al.rgb, vec3f(0.33)) + 0.35 * pow(1.0 - facing, 3.0)); }
     }
-    hazy = true;
-    var behind = soft;
-    if (dist > V.air.y * 0.04) { behind = sky(dir); }
-    let a = air(i.pos, dir, dist, behind);
-    let share = dot(ambient, vec3f(0.33)) / max(dot(lit, vec3f(0.33)), 1e-5) * a.through;
-    lit = lit * a.through + a.add + beams_calm(dir, dist, i.clip.xy, V.screen.z);
-    return vec4f(lit, clamp(share, 0.0, 1.0) * f32(dist < 120.0));
+    return Lit(ambient, lit);
 }
 
 /// Nothing is brighter than this, and what is not a number at all is black:
@@ -715,7 +748,8 @@ fn sane(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(64.0)); }
         c = overhead(i.pos, dir, dist);
         thick = dist * 0.55;
     }
-    let g = air(i.pos, dir, thick, sky_soft(dir));
+    let w = ahead(dir);
+    let g = air(dir, w, thick, sky_soft(dir, w.cloud));
     return vec4f(sane(c * i.color.rgb * g.through + g.add), 0.0);
 }
 /// For what has holes: grass and leaves through a doorway, and cloth on fire.

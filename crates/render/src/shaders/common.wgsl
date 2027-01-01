@@ -143,7 +143,8 @@ fn open_water(p: vec3f, dir: vec3f, dist: f32) -> vec3f {
     let s = max(dot(normalize(r), V.sun_dir.xyz), 0.0);
     // As much light in it as there is over it: none to speak of by night.
     let deep = mix(vec3f(0.012, 0.055, 0.058), vec3f(0.03, 0.115, 0.105), pow(c, 1.5)) * clamp(V.amb_up.z / 0.30, 0.10, 1.0);
-    return mix(deep, sky_soft(normalize(r)), f) + V.sun_col.rgb * (pow(s, 420.0) * 1.6 + pow(s, 40.0) * 0.035);
+    let up = normalize(r);
+    return mix(deep, sky_soft(up, in_cloud(up)), f) + V.sun_col.rgb * (pow(s, 420.0) * 1.6 + pow(s, 40.0) * 0.035);
 }
 
 /// How much more or less of the sun gets down to a point on the bottom.
@@ -238,9 +239,15 @@ fn sea_of_cloud(d: vec3f) -> Sea {
         if (p.y < tops(p.xz, m, amp)) { t1 = m; } else { t0 = m; }
     }
     let p = V.cam.xyz + d * t1;
-    let h = swell(p.xz);
     let e = 5.0 + t1 * 0.012;
-    let g = vec2f(swell(p.xz + vec2f(e, 0.0)) - h, swell(p.xz + vec2f(0.0, e)) - h) * amp / e;
+    var h = 0.0;
+    var g = vec2f(0.0);
+    for (var k = 0; k < 3; k++) {
+        let o = vec2f(f32(k == 1), f32(k == 2));
+        let high = swell(p.xz + o * e);
+        if (k == 0) { h = high; } else { g += o * (high - h); }
+    }
+    g = g * amp / e;
     let nrm = normalize(vec3f(-g.x, 0.55, -g.y));
     let fine = textureSampleLevel(tex_noise, samp, p.xz * 0.031 + h, 0.0).a - 0.5;
     let lit = clamp(dot(nrm, V.sun_dir.xyz) * 0.75 + 0.35 + fine * 0.22, 0.0, 1.0) * smoothstep(-0.35, 0.65, h);
@@ -270,16 +277,22 @@ fn within(d: vec3f) -> Within {
     return Within(V.mist.rgb * (0.62 + 0.38 * n) + V.glow.rgb * (0.34 * pow(s, 4.0) * (0.55 + 0.45 * n)), over);
 }
 
+/// What has to be known about a direction before its sky or its air can be
+/// worked out. Both are asked for, and sometimes twice, so this is found once.
+struct Ahead { cloud: Within, starts: f32 }
+fn ahead(d: vec3f) -> Ahead { return Ahead(in_cloud(d), begins(d)); }
+/// Only the cloud of it, which is all that a reflection asks about.
+fn in_cloud(d: vec3f) -> Within {
+    if (V.heaven.z > 0.5) { return within(d); }
+    return Within(vec3f(0.0), 1.0);
+}
+
 /// The sky in a direction, without mist. Distant things fade to exactly this.
 /// Set while working out haze: what is in front of the sun hides it, however
 /// far off it is.
 var<private> hazy: bool = false;
-fn sky(d: vec3f) -> vec3f {
-    var w = Within(vec3f(0.0), 1.0);
-    if (V.heaven.z >= 0.5) {
-        w = within(d);
-        if (w.over <= 0.0) { return w.white; }
-    }
+fn sky(d: vec3f, w: Within) -> vec3f {
+    if (w.over <= 0.0) { return w.white; }
     return mix(w.white, sky_over(d), w.over);
 }
 fn sky_over(d: vec3f) -> vec3f {
@@ -300,11 +313,15 @@ fn sky_over(d: vec3f) -> vec3f {
     c += V.glow.rgb * (pow(side, 3.0) * band * 0.75 + pow(s, 6.0) * 0.30 + pow(s, 48.0) * 0.55);
     if (V.zenith.w > 0.001 && y > 0.0) {
         let q = d.xz / (y + 0.16) * 6.0;
-        let n = cloud_density(q);
+        // Here, and a little nearer the sun.
+        var n = 0.0;
+        var n2 = 0.0;
+        for (var k = 0; k < 2; k++) {
+            n = n2;
+            n2 = cloud_density(q + flat_s * 1.1 * f32(k));
+        }
         let edge = 1.0 - V.zenith.w;
         let m = smoothstep(edge - 0.10, edge + 0.16, n);
-        let toward = flat_s * 1.1;
-        let n2 = cloud_density(q + toward);
         let lit = clamp(0.5 + (n - n2) * 4.5, 0.0, 1.0);
         let warm = pow(s, 2.0) * 0.75 + 0.25 * side * (1.0 - up);
         var cc = mix(V.cloud_dark.rgb, V.cloud_lit.rgb, clamp(lit * (0.09 + warm), 0.0, 1.0));
@@ -338,18 +355,14 @@ fn sky_over(d: vec3f) -> vec3f {
 }
 
 /// Sky without clouds or fine detail, for reflections and nearby haze.
-fn sky_soft(d: vec3f) -> vec3f {
+fn sky_soft(d: vec3f, w: Within) -> vec3f {
     let up = clamp(d.y, 0.0, 1.0);
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
     var c = mix(V.horizon.rgb, V.zenith.rgb, pow(up, 0.42));
     c = mix(c, V.cloud_dark.rgb * 1.3, V.zenith.w * 0.7 * smoothstep(0.0, 0.3, up));
     c += V.glow.rgb * (pow(s, 6.0) * 0.4);
     if (V.heaven.x > 0.0) { return V.zenith.rgb + vec3f(0.006, 0.007, 0.011) * V.heaven.x; }
-    if (V.heaven.z > 0.5) {
-        let w = within(d);
-        return mix(w.white, mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y)), w.over);
-    }
-    return mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y));
+    return mix(w.white, mix(c, V.ground.rgb, smoothstep(0.05, -0.15, d.y)), w.over);
 }
 
 fn sun_shadow_tap(p: vec3f, layer: i32, i: i32) -> f32 {
@@ -406,11 +419,15 @@ fn sun_shadow(p: vec3f, n: vec3f, depth: f32, frag: vec2f) -> f32 {
     if (depth > V.splits.w) { return 1.0; }
     let i = cascade_of(depth);
     let turn = ign(frag) * 6.2831;
-    var s = sun_slice(p, n, i, turn);
     // One slice runs into the next, so that no line goes before the traveller.
     let end = V.splits[i];
     let over = smoothstep(end * 0.86, end, depth);
-    if (over > 0.0 && i < 3) { s = mix(s, sun_slice(p, n, i + 1, turn), over); }
+    let last = select(i, i + 1, over > 0.0 && i < 3);
+    var s = 0.0;
+    for (var k = i; k <= last; k++) {
+        let t = sun_slice(p, n, k, turn);
+        s = select(mix(s, t, over), t, k == i);
+    }
     return mix(s, 1.0, smoothstep(V.splits.w * 0.85, V.splits.w, depth));
 }
 
@@ -462,8 +479,8 @@ fn begins(d: vec3f) -> f32 {
     if (k < 1e-4) { return 0.0; }
     return max(-(dot(V.clip.xyz, V.cam.xyz) + V.clip.w) / k, 0.0);
 }
-fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
-    let t0 = min(begins(d), whole);
+fn air(d: vec3f, w: Ahead, whole: f32, behind: vec3f) -> Air {
+    let t0 = min(w.starts, whole);
     let dist = whole - t0;
     let h0 = V.cam.y + d.y * t0 - V.cloud_dark.w;
     let k = 1.0 / V.air.x;
@@ -475,11 +492,8 @@ fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
     let ta = exp(-pow(dist / V.air.y, V.air.z));
     let s = max(dot(d, V.sun_dir.xyz), 0.0);
     var mc = V.mist.rgb + V.glow.rgb * (0.34 * pow(s, 4.0) + 0.42 * pow(s, 24.0)) * smoothstep(-0.12, 0.10, d.y + 0.08);
-    if (V.heaven.z > 0.5) {
-        // In cloud there is no horizon for the glow to stop at.
-        let w = within(d);
-        mc = mix(w.white, mc, w.over);
-    }
+    // In cloud there is no horizon for the glow to stop at.
+    mc = mix(w.cloud.white, mc, w.cloud.over);
     var a: Air;
     a.through = ta * tm;
     a.add = behind * (1.0 - ta) * tm + mc * (1.0 - tm);
@@ -487,22 +501,21 @@ fn air(pos: vec3f, d: vec3f, whole: f32, behind: vec3f) -> Air {
 }
 
 /// Sunbeams made visible by dust: march the view ray through the shadow map.
-fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f { return beams_from(d, dist, ign(frag + 13.7), steps); }
+fn beams(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f { return beams_from(d, begins(d), dist, ign(frag + 13.7), steps); }
 /// The same where nothing can smooth it afterwards, in a place seen through a
 /// doorway. Every four dots share the work: each starts its steps a quarter
 /// further on than the last, and all of them show what the four found together.
-fn beams_calm(d: vec3f, dist: f32, frag: vec2f, steps: f32) -> vec3f {
+fn beams_calm(d: vec3f, w: Ahead, dist: f32, frag: vec2f, steps: f32) -> vec3f {
     let q = floor(frag * 0.5);
     let o = floor(frag) - q * 2.0;
-    var v = beams_from(d, dist, (ign(q + 13.7) + o.x + o.y * 2.0) * 0.25, steps);
+    var v = beams_from(d, w.starts, dist, (ign(q + 13.7) + o.x + o.y * 2.0) * 0.25, steps);
     v += dpdxFine(v) * (0.5 - o.x);
     v += dpdyFine(v) * (0.5 - o.y);
     return max(v, vec3f(0.0));
 }
-fn beams_from(d: vec3f, dist: f32, j: f32, steps: f32) -> vec3f {
+fn beams_from(d: vec3f, from0: f32, dist: f32, j: f32, steps: f32) -> vec3f {
     if (V.sun_dir.w <= 0.0 || V.sun_col.w < 0.0 || steps < 1.0) { return vec3f(0.0); }
     let n = i32(steps);
-    let from0 = begins(d);
     let far = min(dist - from0, V.cloud_lit.w);
     if (far <= 0.0) { return vec3f(0.0); }
     var s = 0.0;

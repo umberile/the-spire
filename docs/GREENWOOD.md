@@ -1,5 +1,8 @@
 # The Greenwood: what is being built
 
+**To be replaced.** The user found this floor dull and wants a different Greenwood. See
+`docs/FLOOR_IDEAS.md`. What follows describes what is in the game until then.
+
 Milestone 7, the second Bargained City. It sold its time, and it is always about four in the
 afternoon. This is the working plan. Tick things off as they are done and tested.
 
