@@ -56,7 +56,7 @@ pub fn lie(x: f32, z: f32) -> f32 {
     let h = base * (1.0 - smooth(0.0, 2.0, d)) + bank + 0.05 * noise2(p * 0.55, 42);
     let t = (z - cut(x)).abs();
     let rough = noise2(p * v2(0.5, 0.35), 43);
-    mix(h, -DEEP - 0.9 + 0.5 * noise2(p * 0.4, 45), smooth(EDGE + 0.35, EDGE - 2.2, t + 0.3 * rough))
+    mix(h, -DEEP - 0.9 + 0.5 * noise2(p * 0.4, 45), smooth(EDGE + 1.02, EDGE - 0.45, t + 0.10 * rough) * smooth(84.0, 72.0, x.abs()))
 }
 
 fn up(x: f32, z: f32) -> Vec3 {
@@ -80,8 +80,8 @@ pub fn land(g: &mut Geo) {
         }
         v
     };
-    let xs = lines(&[(-44.0, -15.0, 0.97), (-15.0, 15.0, 0.62), (15.0, 44.0, 0.97)], -120.0, 120.0);
-    let zs = lines(&[(-43.0, -18.0, 0.8), (-18.0, -11.5, 0.5), (-11.5, 1.5, 0.36), (1.5, 2.5, 0.5), (2.5, 47.0, 0.72)], -150.0, 120.0);
+    let xs = lines(&[(-82.0, -44.0, 1.35), (-44.0, -15.0, 0.97), (-15.0, 15.0, 0.62), (15.0, 44.0, 0.97), (44.0, 82.0, 1.35)], -120.0, 120.0);
+    let zs = lines(&[(-43.0, -18.0, 0.8), (-18.0, -13.1, 0.5), (-13.1, -11.5, 0.36), (-11.5, 2.9, 0.36), (2.9, 47.0, 0.72)], -150.0, 120.0);
     for x in xs.windows(2) {
         for z in zs.windows(2) {
             let m = v2((x[0] + x[1]) * 0.5, (z[0] + z[1]) * 0.5);
@@ -111,12 +111,12 @@ pub fn land(g: &mut Geo) {
 /// The two sides of the cut: beds of rock with leaves lying on their ledges,
 /// and a stream at the bottom that is not going anywhere either.
 pub fn sides(g: &mut Geo) {
-    let (nx, ny) = (200usize, 34usize);
+    let (nx, ny) = (286usize, 34usize);
     for s in [-1.0f32, 1.0] {
         let at = |i: usize, j: usize| {
-            let x = -56.0 + 112.0 * i as f32 / nx as f32;
+            let x = -80.0 + 160.0 * i as f32 / nx as f32;
             let lip = cut(x) + s * (EDGE + 0.55);
-            let top = lie(x, lip);
+            let top = lie(x, lip + s * 0.75);
             let v = j as f32 / ny as f32;
             if j == ny {
                 return v3(x, top - 0.30, lip + s * 0.5);
@@ -124,6 +124,8 @@ pub fn sides(g: &mut Geo) {
             let y = mix(-DEEP - 0.6, top + 0.04, v.min(1.0));
             // Half the size the valley's are: this is a small river.
             let out = stand_out(v3(x, y, lip) * 1.7, x * 1.7 + 90.0 * s, 0.0, 70 + s as i32) * 0.62;
+            // Nowhere so far in that the earth behind it shows.
+            let out = out.max(-0.22);
             let foot = 1.9 * (1.0 - v).powf(1.6);
             let round = smooth(0.90, 1.0, v) * 0.45;
             v3(x, y, lip - s * (0.25 + out + foot - round + 0.02 * (x.abs() - 15.0).max(0.0)))
@@ -183,8 +185,8 @@ pub fn sides(g: &mut Geo) {
 pub fn stream(g: &mut Geo) {
     g.mat(Mat::Glow, [1.0; 3]);
     let first = g.mesh.verts.len();
-    for i in 0..44 {
-        let (a, b) = (-44.0 + 2.0 * i as f32, -42.0 + 2.0 * i as f32);
+    for i in 0..76 {
+        let (a, b) = (-76.0 + 2.0 * i as f32, -74.0 + 2.0 * i as f32);
         g.quad(v3(a, -DEEP + 0.28, cut(a) + 4.6), v3(b, -DEEP + 0.28, cut(b) + 4.6), v3(b, -DEEP + 0.28, cut(b) - 4.6), v3(a, -DEEP + 0.28, cut(a) - 4.6));
     }
     g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= STILL);
@@ -253,7 +255,7 @@ pub fn bracken(w: &mut World, area: usize, keep: &dyn Fn(Vec2) -> bool) {
         if x.abs() < 2.9 || noise2(v2(x, z) * 0.35, 60) < -0.25 {
             continue;
         }
-        inst.push([v3(x, lie(x, cut(x) + s * (EDGE + 0.7)) - 0.06, z).extend(r.f() * TAU), glam::Vec4::new(r.range(0.45, 0.85), r.s() * 0.15, -s * 0.35, r.range(0.8, 1.2))]);
+        inst.push([v3(x, lie(x, cut(x) + s * (EDGE + 1.3)) - 0.06, z).extend(r.f() * TAU), glam::Vec4::new(r.range(0.45, 0.85), r.s() * 0.15, -s * 0.35, r.range(0.8, 1.2))]);
     }
     w.areas[area].scatter.push(Scatter { name: "bracken", mesh: first, inst, range: 62.0, far: Some((first + 1, 13.0)), dense: true });
 }
@@ -475,10 +477,18 @@ pub fn stand() -> Vec<Stood> {
     all
 }
 
+/// Where a trunk goes into the ground: where that is lowest all round it, far
+/// off, so that none shows its underside on a slope. Nobody gets near those.
+fn foot(p: Vec2) -> f32 {
+    let far = smooth(12.0, 18.0, outside(p));
+    let low = (0..8).map(|i| p + Vec2::from_angle(TAU * i as f32 / 8.0) * 2.2).map(|q| lie(q.x, q.y)).fold(f32::MAX, f32::min);
+    mix(lie(p.x, p.y), low - 0.5 * smooth(44.0, 60.0, p.length()), far)
+}
+
 impl Wood {
     pub fn plant(&self, w: &mut World, area: usize, all: &[Stood]) {
         for (sort, name) in ["beeches", "slim beeches", "old beeches", "young beeches"].into_iter().enumerate() {
-            let inst = all.iter().filter(|s| s.sort == sort).map(|s| (Iso::yaw(v3(s.at.x, lie(s.at.x, s.at.y) - 0.12, s.at.y), s.turn), s.size, s.tone)).collect();
+            let inst = all.iter().filter(|s| s.sort == sort).map(|s| (Iso::yaw(v3(s.at.x, foot(s.at) - 0.12, s.at.y), s.turn), s.size, s.tone)).collect();
             w.areas[area].groves.push(Grove { name, wood: Some(self.wood[sort]), bare: 42.0, leaves: self.leaves[sort], reach: if sort == 3 { 14.0 } else { 27.0 }, inst, on: None });
         }
     }
@@ -786,7 +796,7 @@ pub fn beyond(g: &mut Geo) {
             g.index3(q[0], q[2], q[3]);
         }
     }
-    g.mat(Mat::Glow, [0.34, 0.27, 0.21]);
+    g.mat(Mat::Glow, [0.115, 0.095, 0.078]);
     let y = -43.5;
     for j in 0..nz * 3 {
         let z = |j: usize| -128.0 - 1700.0 * (j as f32 / (nz * 3) as f32).powf(1.7);

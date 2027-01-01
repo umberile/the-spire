@@ -355,6 +355,9 @@ impl<'a> Frame<'a> {
             let b = &world.beds[i].head;
             cam.pose = Iso::new(cam.pose.p.lerp(b.p, down), cam.pose.q.slerp(b.q, down));
         }
+        if let Some((eye, k)) = sim.lounging(t) {
+            cam.pose.p = cam.pose.p.lerp(eye, k);
+        }
         let time = sim.time as f32 - (1.0 - t) / 60.0;
         let mut f = Frame::empty(world, cam, time);
         f.skies = (0..world.areas.len()).filter_map(|a| sim.sky_at(a, t).map(|(h, e)| (a, h, e))).collect();

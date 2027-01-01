@@ -118,7 +118,8 @@ fn furnish(w: &mut World, b: &mut AreaBuilder) {
     let up = v3(AT.x, DECK, AT.z);
     let chair = Iso::yaw(up + v3(0.55, 0.0, 0.45), PI + FACING);
     b.solid("his chair", Support::Rests, |g| g.place(chair.p, chair.q, armchair));
-    b.interact(Interact::new("seat", "Sit down", Verb::Set("seated"), chair.point(v3(0.0, 0.62, 0.05)), 0.62, 2.3).until("seated"));
+    b.interact(Interact::new("seat", "Sit down", Verb::Set("sitting"), chair.point(v3(0.0, 0.62, 0.05)), 0.62, 2.3).until("seated"));
+    w.seats.push(crate::level::Seat { flag: "sitting", then: "seated", area: 0, eye: chair.point(v3(0.0, 1.20, 0.06)), stand: chair.point(v3(0.0, 0.0, 0.86)), yaw: FACING });
     let side = Iso::yaw(chair.point(v3(-0.92, 0.0, 0.10)), PI + FACING);
     b.solid("side table", Support::Rests, |g| g.place(side.p, side.q, |g| table(g, 0.56, 0.46, 0.58)));
     b.solid("his cup", Support::Rests, |g| g.place(side.point(v3(0.08, 0.582, 0.03)), side.q, |g| teacup(g, true)));

@@ -190,7 +190,7 @@ pub struct Sim {
     pub time: f64,
     pub events: Vec<Event>,
     pub focus: Option<(Focus, Vec3, Iso)>,
-    last: Input,
+    pub(crate) last: Input,
     touched: f32,
     second: Second,
     /// Where the traveller last stood firmly.
@@ -216,6 +216,8 @@ pub struct Sim {
     pub watchers: Vec<Watcher>,
     /// How long since the traveller came in at a door.
     pub(crate) arrived: f32,
+    /// In a chair, and which.
+    pub seat: Option<works::Seated>,
     /// Being shown out, and for how long.
     pub led: Option<f32>,
     /// Where the sea last felt a bell, and how long ago.
@@ -356,6 +358,7 @@ impl Sim {
             reading: 0.0,
             watchers: world.auditors.iter().map(Watcher::new).collect(),
             arrived: 0.0,
+            seat: None,
             led: None,
             tolled: None,
             struck: vec![0.0; world.strikes.len()],
@@ -649,6 +652,7 @@ impl Sim {
                     }
                     Verb::Set(flag) => {
                         self.flags.insert(flag.to_string());
+                        self.sit_in(flag);
                     }
                     Verb::Hail { flag, note } => {
                         if !self.flags.remove(flag) {
@@ -736,6 +740,12 @@ impl Sim {
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
         let still = Input::default();
         let inp = if self.asleep.is_some() || self.led.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
+        let about = Input { look: inp.look, ..still };
+        let inp = match self.lounge(inp) {
+            Some(true) => &about,
+            Some(false) => &still,
+            None => inp,
+        };
         // Whoever has just been put back is not marched straight off again by the key
         // they are still holding. They can look about them meanwhile.
         self.halted = if inp.mv == glam::Vec2::ZERO { 0.0 } else { (self.halted - DT).max(0.0) };
@@ -1058,7 +1068,7 @@ impl Sim {
         }
 
         // Nothing is offered to somebody who is asleep, or away in their thoughts.
-        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none();
+        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none() && self.seat.is_none();
         self.focus = if up { self.find_focus() } else { None };
         if inp.use_ && !self.last.use_ && up {
             self.act();

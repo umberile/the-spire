@@ -32,6 +32,7 @@ pub struct World {
     pub circles: Vec<Circle>,
     pub roses: Vec<Rose>,
     pub beds: Vec<Bed>,
+    pub seats: Vec<Seat>,
     pub rounds: Vec<Round>,
     pub tunes: Vec<Tune>,
     pub auditors: Vec<Auditor>,
@@ -197,6 +198,7 @@ impl World {
         o.circles.iter_mut().for_each(|x| x.area += a0);
         o.roses.iter_mut().for_each(|x| (x.area, x.part) = (x.area + a0, x.part.map(|p| p + p0)));
         o.beds.iter_mut().for_each(|x| x.area += a0);
+        o.seats.iter_mut().for_each(|x| x.area += a0);
         o.rounds.iter_mut().for_each(|x| x.area += a0);
         o.tunes.iter_mut().for_each(|x| x.area += a0);
         o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head, x.dark) = (x.area + a0, x.body + m0, x.head + m0, x.dark + m0));
@@ -249,6 +251,7 @@ impl World {
         self.circles.append(&mut o.circles);
         self.roses.append(&mut o.roses);
         self.beds.append(&mut o.beds);
+        self.seats.append(&mut o.seats);
         self.rounds.append(&mut o.rounds);
         self.tunes.append(&mut o.tunes);
     }

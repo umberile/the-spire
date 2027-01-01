@@ -632,6 +632,21 @@ pub struct Bed {
     pub text: &'static str,
 }
 
+/// A chair worth sitting in, for what there is to see from it.
+#[derive(Clone, Debug)]
+pub struct Seat {
+    /// Setting this by hand is how one sits down.
+    pub flag: &'static str,
+    /// Set once they have been in it long enough to be looking at the view.
+    pub then: &'static str,
+    pub area: usize,
+    /// Your eyes, once you are in it.
+    pub eye: Vec3,
+    /// Your feet, before it, and the way it faces.
+    pub stand: Vec3,
+    pub yaw: f32,
+}
+
 /// Two ends of a place, neither in sight of the other. Coming to one having
 /// last been at the other is one more time round: the `n`th sets `id:n`, which
 /// may change whatever is at the end you have just left.

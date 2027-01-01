@@ -88,6 +88,14 @@ pub fn seat(b: &mut Bot) -> Res {
     b.wait(7.0);
     b.need("seated")?;
     b.need("tree")?;
+    if b.sim.seat.is_none() || (b.sim.player.yaw - folly::FACING).cos() < 0.99 {
+        return Err(format!("not in the chair, looking at the view: {:?}, {}", b.sim.seat, b.sim.player.yaw));
+    }
+    // And up again.
+    b.walk(v3(5.3, folly::DECK, -21.4), 0.4, 6.0, |_| false).ok();
+    if b.sim.seat.is_some() {
+        return Err("stuck in the chair".into());
+    }
     b.use_thing("card")
 }
 
