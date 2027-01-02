@@ -465,9 +465,16 @@ pub struct Way {
     at: Vec<Vec3>,
     /// How far along each of them is.
     far: Vec<f32>,
+    /// Whether what goes along it turns to face the way it is going.
+    turns: bool,
 }
 
 impl Way {
+    /// The same, for what keeps facing the way it did.
+    pub fn carried(pts: &[Vec3]) -> &'static Way {
+        let w = Way::through(pts);
+        Box::leak(Box::new(Way { at: w.at.clone(), far: w.far.clone(), turns: false }))
+    }
     /// Through these points, and round the corners.
     pub fn through(pts: &[Vec3]) -> &'static Way {
         let n = pts.len();
@@ -485,7 +492,7 @@ impl Way {
         for q in at.windows(2) {
             far.push(far.last().unwrap() + q[0].distance(q[1]));
         }
-        Box::leak(Box::new(Way { at, far }))
+        Box::leak(Box::new(Way { at, far, turns: true }))
     }
     pub fn long(&self) -> f32 {
         *self.far.last().unwrap()
@@ -501,6 +508,9 @@ impl Way {
     }
     /// And which way it is going there: -z turned to face along it.
     pub fn turn(&self, s: f32) -> Quat {
+        if !self.turns {
+            return Quat::IDENTITY;
+        }
         let d = self.point((s + 0.7).min(self.long())) - self.point((s - 0.7).max(0.0));
         let flat = d.with_y(0.0).length().max(1e-5);
         Quat::from_rotation_y((-d.x).atan2(-d.z)) * Quat::from_rotation_x(d.y.atan2(flat))

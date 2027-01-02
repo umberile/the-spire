@@ -8,6 +8,7 @@ pub mod felling;
 pub mod crown;
 pub mod haul;
 pub mod mill;
+pub mod house;
 pub mod slip;
 pub mod town;
 pub mod greenwood;

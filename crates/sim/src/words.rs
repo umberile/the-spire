@@ -330,6 +330,71 @@ I am going home now, sir, to see. I would have liked to see it go.
 
 Pasco"),
 
+    // Mrs Aske's.
+    d("house-sums", "His sums", Kind::Ledger,
+"If a man has 9 apples and gives away 4 how many has he. *5*
+
+If a tree is 60 feet high and falls over how far does it reach. *It depends who is in the way*
+
+If it is 4 o'clock and you have to be home at 5 how long have you got.
+
+~One hour. SEE ME.
+
+Inside the cover:
+
+THINGS TO TAKE UP THE HILL. Kite. String (mill). Bun. Not my coat. Do not say about the window."),
+    d("house-tea", "Under the milk jug", Kind::Letter,
+"Your tea is on the table. I have put jam.
+
+I am only at the top of the green, where you can see all the way up. I shall see you before you see me.
+
+You are not in trouble. You are in a little trouble.
+
+It is not five yet."),
+    d("house-book", "Merel Aske, her book", Kind::Ledger,
+"THURSDAY. I heard it go, and I looked up, and it was coming down on the house, and him up in his room with his sums.
+
+There was a gentleman at my elbow. I had not heard him knock. He said, 'Would you like it not to?'
+
+I did not read it. You would not have either.
+
+THURSDAY. It has stopped over the roof. I called up that it was all right. He did not answer. He is cross about the sums.
+
+THURSDAY. I have let him be.
+
+THURSDAY. I have let him be a good while. I took up some toast.
+
+THURSDAY. There is a turnip in the bed.
+
+THURSDAY. He has been out since three. He was never under it.
+
+THURSDAY. I do not think the gentleman told me a lie. I have been through it, and I can not find one. I am taking my tea up the green."),
+    d("house-deed", "An agreement", Kind::Stone,
+"BETWEEN Merel Aske, householder, and C. Vael
+
+MEREL ASKE GIVES
+The rest of the day, and what would have been in it
+
+C. VAEL GIVES
+The tree shall not come down upon the house this afternoon
+
+THE AFTERNOON
+to last until Mrs Aske has finished her tea
+
+Signed on the kitchen table, at four, in some haste.
+
+~Delivered. C.V.
+
+~The boy was not in. I had met him on the hill at ten past three, and he had asked me to hold the string. She did not ask. I do think people should ask. C.V."),
+    d("house-gate", "A card on the gate", Kind::Letter,
+"TO THE FAIR
+
+On the green, Thursday, from four o'clock.
+Wheel. Slide. Gallopers.
+Children half price. Gentlemen with worlds, full price, and they can queue.
+
+~She went up this way with a cup in her hand, sir or madam, and never looked round. If you see it, it is the blue one. D. O."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

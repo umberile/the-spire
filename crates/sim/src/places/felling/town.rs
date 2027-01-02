@@ -108,7 +108,7 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
     b.solid("ground", Support::Shell, |g| LAY.land(g, &[(-60.0, -24.0, 1.6), (-24.0, -9.0, 1.0), (-9.0, 9.0, 0.6), (9.0, 24.0, 1.0), (24.0, 60.0, 1.6)], &[(-46.0, 20.0, 2.0), (20.0, 46.0, 0.6)], v2(-120.0, -150.0), v2(120.0, 120.0)));
     b.ghost("roots", Support::Fixed, |g| LAY.roots(g, &all));
     b.rough("trunks", Support::Rests, |g| LAY.trunks(g, &all, &|_| 3.6));
-    way(&mut b, "back", Iso::yaw(v3(0.0, lie(0.0, IN), IN), PI), false, 7.5, 7.5, 2010);
+    way(&mut b, "back", Iso::yaw(v3(0.0, lie(0.0, IN), IN), PI), true, 7.5, 7.5, 2010);
 
     square(&mut b);
     streets(w, &mut b, area);
@@ -205,7 +205,18 @@ fn streets(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let mut lit = Geo::default();
     let mut r = Rng::new(2081);
     for (i, (at, h)) in all.iter().enumerate() {
-        b.solid(["house 0", "house 1", "house 2", "house 3", "house 4", "house 5", "house 6", "Mrs Aske's"][i], Support::Rests, |g| g.place(at.p, at.q, |g| h.build(g)));
+        b.solid(["house 0", "house 1", "house 2", "house 3", "house 4", "house 5", "house 6", "Mrs Aske's"][i], Support::Rests, |g| g.place(at.p, at.q, |g| {
+            h.build(g);
+            if h.gabled {
+                // Boards up the edge of the roof, to keep the weather and the curious out.
+                let (half, up) = (h.w * 0.5, h.ridge());
+                for s in [-1.0f32, 1.0] {
+                    let (a, c) = (v3(s * (half + 0.40), houses::HIGH - 0.40 * up / half, houses::JETTY + 0.37), v3(0.0, houses::HIGH + up, houses::JETTY + 0.37));
+                    g.mat(Mat::Wood, BEAM);
+                    g.place(a, Quat::from_rotation_arc(Vec3::Y, (c - a).normalize()), |g| g.bevel(v3((s * -0.14).min(s * 0.035), 0.0, -0.012), v3((s * -0.14).max(s * 0.035), a.distance(c) + 0.03, 0.035), 0.006));
+                }
+            }
+        }));
         lit.place(at.p, at.q, |g| h.lights(g, &mut r));
     }
     seen(w, area, "windows lit", Iso::ID, lit.mesh, Motion::Here, Drive::Flag("evening"), 1.0, Noise::None);
@@ -695,6 +706,9 @@ fn tree(w: &mut World, b: &mut AreaBuilder, area: usize) {
             s = e;
         }
     }
+    // Where it was cut, on the stump it still leans on.
+    f.mat(Mat::Wood, [0.94, 0.74, 0.48]);
+    f.lathe(&[v2(0.0, -0.04), v2(0.52, -0.04), v2(0.52, 0.02), v2(0.0, 0.02)], 18);
     // And the bark of it taken down to the same.
     let grove = b.a.groves.last().unwrap().wood.unwrap();
     for m in grove {
