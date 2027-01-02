@@ -5,6 +5,7 @@ pub mod ascent;
 pub mod chamber;
 pub mod cliff;
 pub mod exchange;
+pub mod felling;
 pub mod figures;
 pub mod angel;
 pub mod emblem;
@@ -83,6 +84,7 @@ pub fn by_name(name: &str) -> Option<World> {
         "chapel" => Some(lodging::chapel::build()),
         "auditors" => Some(exchange::showing()),
         "porch" => Some(lodging::porch::build()),
+        "felling" => Some(felling::build()),
         "greenwood" => Some(greenwood::build()),
         "crossing" => Some(crossing()),
         "approach" => Some(tower()),

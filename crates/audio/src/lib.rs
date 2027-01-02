@@ -17,8 +17,9 @@ pub enum Surface {
     Wood,
     Metal,
     Cloth,
+    Leaves,
 }
-pub const SURFACES: [Surface; 6] = [Surface::Stone, Surface::Earth, Surface::Grass, Surface::Wood, Surface::Metal, Surface::Cloth];
+pub const SURFACES: [Surface; 7] = [Surface::Stone, Surface::Earth, Surface::Grass, Surface::Wood, Surface::Metal, Surface::Cloth, Surface::Leaves];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cue {
@@ -65,6 +66,10 @@ pub enum Cue {
     Talk(Throat),
     /// A ship's timbers taking the strain.
     Timber,
+    /// A great tree coming down, and the ground finding out.
+    Crash,
+    /// A great many dry leaves, all at once.
+    Rustle,
     /// A line slapping at a mast.
     Rigging,
     /// A blackbird: the one phrase, or one of several.
@@ -506,7 +511,7 @@ impl Mixer {
             z: 0.0,
             send: match c {
                 Cue::Tick | Cue::Cricket => 0.0,
-                Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank | Cue::Talk(_) | Cue::Timber | Cue::Rigging => 1.0,
+                Cue::Bell(_) | Cue::Ring | Cue::Settle | Cue::Sing | Cue::Chime(_) | Cue::Learn | Cue::Murmur | Cue::Clank | Cue::Talk(_) | Cue::Timber | Cue::Crash | Cue::Rigging => 1.0,
                 _ => 0.55 + 0.45 * at.dull,
             },
             menu,

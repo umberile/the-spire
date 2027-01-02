@@ -121,6 +121,14 @@ fn step(rate: f32, s: Surface, seed: u32, hard: f32) -> Vec<f32> {
                 m.noise(at, 0.12, 0.7, 0, move |t| (0.7 * g * (1.0 - t).powi(2), 260.0));
                 m.note(at, 60.0, 0.30 * g, 0.10);
             }
+            Surface::Leaves => {
+                // Dry ones, several deep: a crush, and then each of them.
+                let hz = m.rng.range(2900.0, 4200.0);
+                m.noise(at, 0.15, 0.5, 1, move |t| (0.34 * g * (t * 9.0).min(1.0) * (1.0 - t).powi(2), hz * (1.0 - 0.25 * t)));
+                m.noise(at, 0.10, 0.7, 0, move |t| (0.50 * g * (1.0 - t).powi(2), 300.0));
+                m.grit(at, 0.19, 34, 0.50 * g, 2200.0, 7200.0);
+                m.note(at, 62.0, 0.26 * g, 0.09);
+            }
             Surface::Wood => {
                 let b = m.rng.range(0.92, 1.1);
                 for (hz, k, d) in [(118.0, 0.65, 0.12), (232.0, 0.36, 0.09), (415.0, 0.20, 0.06), (760.0, 0.10, 0.04)] {
@@ -150,7 +158,7 @@ fn step(rate: f32, s: Surface, seed: u32, hard: f32) -> Vec<f32> {
         Surface::Wood => 0.33,
         Surface::Metal => 0.24,
         Surface::Earth => 0.30,
-        Surface::Grass => 0.24,
+        Surface::Grass | Surface::Leaves => 0.24,
         Surface::Cloth => 0.22,
     };
     m.done(peak * (1.0 + 0.6 * hard))
@@ -525,6 +533,34 @@ impl Bank {
             m.note(long + 0.12, 88.0, 0.9, 0.22);
             m.noise(long + 0.12, 0.05, 0.8, 0, |t| (0.5 * (1.0 - t).powi(2), 420.0));
             m.done(0.30)
+        }));
+        b.add(Cue::Crash, (0..2).map(|i| {
+            let mut m = Make::new(rate, 410 + i, 3.4);
+            // The trunk, twice, for it bounces; what is under it; and every bough.
+            for (at, g) in [(0.01, 1.0f32), (0.27, 0.42)] {
+                for (hz, k, d) in [(37.0, 1.0, 0.55), (58.0, 0.7, 0.35), (96.0, 0.5, 0.20), (171.0, 0.3, 0.10)] {
+                    m.note(at, hz, k * g, d);
+                }
+                m.noise(at, 0.30, 0.6, 0, move |t| (1.1 * g * (1.0 - t).powi(3), 240.0));
+                m.noise(at, 0.06, 0.8, 1, move |t| (0.5 * g * (1.0 - t).powi(2), 1300.0));
+            }
+            for _ in 0..26 {
+                let at = 0.01 + m.rng.f().powi(2) * 1.1;
+                let hz = m.rng.range(500.0, 2400.0);
+                let g = 0.42 * m.rng.f() * (1.0 - at * 0.7);
+                m.noise(at, 0.022, 1.6, 1, move |t| (g * (1.0 - t).powi(3), hz));
+            }
+            m.noise(0.05, 2.9, 0.5, 1, |t| (0.20 * (t * 16.0).min(1.0) * (1.0 - t).powi(3), 3600.0 - 1500.0 * t));
+            m.grit(0.2, 2.2, 260, 0.10, 2400.0, 7000.0);
+            m.done(0.62)
+        }));
+        b.add(Cue::Rustle, (0..3).map(|i| {
+            let mut m = Make::new(rate, 430 + i, 2.3);
+            let swell = m.rng.range(0.20, 0.34);
+            m.noise(0.0, 2.1, 0.5, 1, move |t| (0.42 * (t / swell).min(1.0).powi(2) * (1.0 - t).powf(1.6), 3300.0 + 900.0 * (t * 7.0).sin()));
+            m.noise(0.05, 1.5, 0.6, 1, |t| (0.20 * (t * 4.0).min(1.0) * (1.0 - t).powi(2), 1300.0));
+            m.grit(0.1, 1.7, 220, 0.22, 2600.0, 7600.0);
+            m.done(0.26)
         }));
         b.add(Cue::Rigging, (0..3).map(|i| {
             // A gust, a wet rope, a long hollow pole: never two slaps alike.

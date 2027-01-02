@@ -50,17 +50,23 @@ pub enum Mat {
     Brick = 30,
     /// The face of a clipped yew.
     Hedge = 31,
+    /// Fallen beech leaves, a great many deep.
+    Litter = 32,
+    /// Grey and smooth, with lichen on it.
+    Beech = 33,
+    /// Sandstone in beds, upright.
+    Cliff = 34,
     /// Unlit glow: colour is emitted as it stands.
-    Glow = 32,
+    Glow = 35,
     /// Open ground. Tint is a recipe: red grass, green bare rock, blue paving;
     /// what is left over is earth.
-    Ground = 33,
+    Ground = 36,
 }
 
 impl Mat {
-    pub const COUNT: usize = 34;
+    pub const COUNT: usize = 37;
     /// How many have a texture of their own.
-    pub const LAYERS: usize = 32;
+    pub const LAYERS: usize = 35;
     pub fn from_u32(v: u32) -> Mat {
         assert!((v as usize) < Self::COUNT);
         // Safe: repr(u32), contiguous, range checked above.
@@ -791,7 +797,7 @@ impl Geo {
                 let w = p.distance(q);
                 if faces[i * m + k] != Vec3::ZERO {
                     // Bark has its grain up its picture and not across.
-                    let bark = self.mat == Mat::Bark;
+                    let bark = matches!(self.mat, Mat::Bark | Mat::Beech);
                     let uv = |a: f32, b: f32| if bark { v2(b, a) } else { v2(a, b) };
                     let i0 = self.vert(p, soft(i, k, -1, -1), uv(len, around));
                     let i1 = self.vert(q, soft(i, k, -1, 1), uv(len, around + w));

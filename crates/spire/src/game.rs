@@ -32,8 +32,11 @@ pub enum Act {
     /// Begin, but ask first if that would replace a save.
     Begin,
     BeginAnyway,
-    TestRoom,
-    TestRoomFresh,
+    /// Somewhere that is not in the tower, with a save of its own ...
+    Aside(&'static str),
+    /// ... from its beginning, or from there.
+    AsideFresh(&'static str),
+    AsideOn(&'static str),
     Settings,
     Controls,
     Journal,
@@ -216,6 +219,11 @@ pub const HOME: &str = "approach";
 /// How quickly knees give and straighten, per second.
 const KNEES: f32 = 14.0;
 const LAB: &str = "lab";
+/// One clearing of the floor that is to take the Greenwood's place.
+pub const CLEARING: &str = "felling";
+fn aside(w: &str) -> &'static str {
+    if w == CLEARING { "The clearing" } else { "The test room" }
+}
 /// 50 degrees up and down.
 const TITLE_VIEW: f32 = 0.872_664_6;
 const LEAVE: &str = "Leave";
@@ -573,7 +581,7 @@ impl Game {
                 if self.store.has_save(HOME) {
                     v.push(("Continue".to_string(), Act::Continue));
                 }
-                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), ("The test room", Act::TestRoom), ("Leave", Act::Quit)]));
+                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), (aside(CLEARING), Act::Aside(CLEARING)), (aside(LAB), Act::Aside(LAB)), ("Leave", Act::Quit)]));
                 v
             }
             Some(Page::Pause) => r(&[
@@ -727,12 +735,12 @@ impl Game {
                 &[("Go back", Act::Back), ("Begin again", Act::BeginAnyway)],
             )),
             Act::Begin | Act::BeginAnyway => self.go(HOME, Start::New),
-            Act::TestRoom if self.store.has_save(LAB) => self.open(ask(
-                "The test room",
+            Act::Aside(w) if self.store.has_save(w) => self.open(ask(
+                aside(w),
                 "You have been here before.".into(),
-                &[("Carry on from there", Act::LoadLast), ("Start it afresh", Act::TestRoomFresh), ("Go back", Act::Back)],
+                &[("Carry on from there", Act::AsideOn(w)), ("Start it afresh", Act::AsideFresh(w)), ("Go back", Act::Back)],
             )),
-            Act::TestRoom | Act::TestRoomFresh => self.go(LAB, Start::New),
+            Act::Aside(w) | Act::AsideFresh(w) => self.go(w, Start::New),
             Act::Settings => self.open(Page::Settings),
             Act::Controls => self.open(Page::Controls),
             Act::Journal => self.open(Page::Journal),
@@ -757,8 +765,8 @@ impl Game {
                     &[("Stay here", Act::Back), ("Return to it", Act::LoadLastAnyway)],
                 ));
             }
-            Act::LoadLast | Act::LoadLastAnyway => {
-                let w = if self.playing { self.sim.as_ref().map_or(HOME, |s| s.world.name) } else { LAB };
+            Act::LoadLast | Act::LoadLastAnyway | Act::AsideOn(_) => {
+                let w = if let Act::AsideOn(w) = a { w } else { self.sim.as_ref().map_or(HOME, |s| s.world.name) };
                 if self.store.has_save(w) {
                     self.resume_save(w);
                 } else {
@@ -1258,7 +1266,7 @@ impl Game {
             let dip = (self.dip[0] + (self.dip[1] - self.dip[0]) * t) * (self.set.bob * 2.5).min(1.5);
             let bob = bob + s.player.look_rot().inverse() * s.player.up() * dip;
             // Whoever is asleep, or being led by the arm, is not looking about.
-            let look = if s.asleep.is_some() || s.led.is_some() { Vec2::ZERO } else { self.look };
+            let look = if s.asleep.is_some() || s.led.is_some() || s.seat.is_some_and(|s| !s.settled()) { Vec2::ZERO } else { self.look };
             f = Frame::of(s, t, self.fov(), bob, look);
         } else {
             // The title looks up the valley, breathing a little.
@@ -1598,7 +1606,7 @@ mod tests {
         g.playing = true;
         g.sim = None;
         let mut ui = Ui::new();
-        for name in ["lab", "approach"] {
+        for name in ["lab", "felling", "approach"] {
             let w = build(name).unwrap();
             let mut all: Vec<String> = w.rules.iter().map(|v| v.text.to_string()).collect();
             all.extend(w.tuned.iter().flat_map(|t| [t.deaf.to_string(), t.faint.to_string()]));
@@ -1618,7 +1626,7 @@ mod tests {
             all.retain(|s| !s.is_empty());
             all.sort();
             all.dedup();
-            assert!(name == "lab" || all.len() > 150, "only {} lines in {name}", all.len());
+            assert!(name != "approach" || all.len() > 150, "only {} lines in {name}", all.len());
             for s in all {
                 for size in [(1280, 720), (640, 400)] {
                     g.size = size;
@@ -1633,21 +1641,36 @@ mod tests {
 
     /// The scripted player's walk through the whole tower, gone through again in
     /// the game itself: words, saves, letters and the end page. With
-    /// SPIRE_TOUR=folder it also takes pictures of what the player sees.
+    /// SPIRE_TOUR=folder it also takes pictures of what the player sees, from step
+    /// SPIRE_TOUR_FROM on.
     #[test]
     fn the_whole_tower_is_played_through_the_game() {
-        let mut b = Bot::new(Sim::new(build(HOME).unwrap()));
-        scripts::whole(&mut b).unwrap();
+        let shown = played(HOME, scripts::whole, 360);
+        assert!(shown > 60, "only {shown} things were said");
+    }
+
+    /// And the clearing, which is a game of its own for now.
+    #[test]
+    fn the_clearing_is_played_through_the_game() {
+        played(CLEARING, scripts::felling::all, 100);
+    }
+
+    /// Play a script through the game, with a picture every so many steps, and
+    /// say how many different things were said.
+    fn played(home: &'static str, script: fn(&mut Bot) -> Result<(), String>, every: usize) -> usize {
+        let mut b = Bot::new(Sim::new(build(home).unwrap()));
+        script(&mut b).unwrap();
 
         let dir = std::env::var_os("SPIRE_TOUR").map(std::path::PathBuf::from);
+        let from = std::env::var("SPIRE_TOUR_FROM").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
         let mut r = dir.as_ref().map(|d| {
             std::fs::create_dir_all(d).unwrap();
             crate::shot::renderer(spire_render::Quality::level(2)).unwrap()
         });
-        let mut g = game("tour");
+        let mut g = game(&format!("tour-{home}"));
         g.worlds.push(b.sim.world.clone());
         g.size = (960, 540);
-        g.go(HOME, Start::New);
+        g.go(home, Start::New);
         settle(&mut g);
         // `settle` lets time go by; begin again from the very start.
         g.sim = Some(Sim::new(b.sim.world.clone()));
@@ -1672,7 +1695,7 @@ mod tests {
             if n % 30 == 0 || page {
                 tidy(&mut g, &mut ui, "on the way");
             }
-            if let (Some(r), true) = (&mut r, page && !open || n == due || n > last + 360) {
+            if let (Some(r), true) = (&mut r, n >= from && (page && !open || n == due || n > last + every)) {
                 (last, due) = (n, usize::MAX);
                 let (w, h) = g.size;
                 // Reflections come from the picture before.
@@ -1703,11 +1726,11 @@ mod tests {
         if let Some(d) = &dir {
             std::fs::write(d.join("where.txt"), places_seen).unwrap();
         }
-        assert!(matches!(g.pages.last(), Some(Page::End)), "the boat did not end it: {:?}", g.pages);
+        assert!(matches!(g.pages.last(), Some(Page::End)), "nothing ended it: {:?}", g.pages);
         tidy(&mut g, &mut ui, "the end");
-        assert!(shown.len() > 60, "only {} things were said", shown.len());
         assert_eq!(b.sim.digest(), g.sim.as_ref().unwrap().digest(), "the same keys gave a different game");
-        assert!(g.store.has_save(HOME));
+        assert!(g.store.has_save(home));
         std::fs::remove_dir_all(&g.store.dir).unwrap();
+        shown.len()
     }
 }

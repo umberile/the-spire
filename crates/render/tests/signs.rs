@@ -10,7 +10,7 @@ fn every_sign_fits_and_lies_on_its_stone() {
     let fonts = Fonts::new();
     let mut bad = vec![];
     let mut n = 0;
-    for name in ["lab", "approach"] {
+    for name in ["lab", "felling", "approach"] {
         let w = places::by_name(name).unwrap();
         for a in &w.areas {
             for s in &a.signs {

@@ -130,6 +130,8 @@ pub enum Focus {
     Heavy(usize),
     /// A part that turns when pushed.
     Turn(usize),
+    /// Something stopped half-way.
+    Stop(usize),
 }
 
 /// Said to whoever has fallen out of the world, or into the mud, or stuck fast.
@@ -188,7 +190,7 @@ pub struct Sim {
     pub time: f64,
     pub events: Vec<Event>,
     pub focus: Option<(Focus, Vec3, Iso)>,
-    last: Input,
+    pub(crate) last: Input,
     touched: f32,
     second: Second,
     /// Where the traveller last stood firmly.
@@ -214,6 +216,8 @@ pub struct Sim {
     pub watchers: Vec<Watcher>,
     /// How long since the traveller came in at a door.
     pub(crate) arrived: f32,
+    /// In a chair, and which.
+    pub seat: Option<works::Seated>,
     /// Being shown out, and for how long.
     pub led: Option<f32>,
     /// Where the sea last felt a bell, and how long ago.
@@ -354,6 +358,7 @@ impl Sim {
             reading: 0.0,
             watchers: world.auditors.iter().map(Watcher::new).collect(),
             arrived: 0.0,
+            seat: None,
             led: None,
             tolled: None,
             struck: vec![0.0; world.strikes.len()],
@@ -480,7 +485,7 @@ impl Sim {
                 return;
             }
             // Whatever is mounted on a thing that turns comes before turning it.
-            let score = if matches!(f, Focus::Turn(_)) { 0.35 } else { miss / size } + along * 0.15;
+            let score = if matches!(f, Focus::Turn(_) | Focus::Stop(_)) { 0.35 } else { miss / size } + along * 0.15;
             if best.is_none_or(|b| score < b.0) {
                 best = Some((score, f, at, via));
             }
@@ -512,6 +517,11 @@ impl Sim {
             let k = (h.body & !PART) as usize;
             if w.parts[k].by == Drive::Hand {
                 offer_by((from, d2, path.via), Focus::Turn(k), h.pos, 0.25, 2.6);
+            }
+        }
+        if let Some(h) = hit.filter(|h| h.body != u32::MAX && h.body & PART != 0 && h.dist < 3.0) {
+            if let Some(i) = self.stopped((h.body & !PART) as usize) {
+                offer_by((from, d2, path.via), Focus::Stop(i), h.pos, 0.25, 3.2);
             }
         }
         let flame = self.holding_flame();
@@ -580,7 +590,7 @@ impl Sim {
             return;
         }
         // You can read a wall with a candle in your hand.
-        if self.held.is_some() && !matches!(self.focus, Some((Focus::Thing(_), _, _))) {
+        if self.held.is_some() && !matches!(self.focus, Some((Focus::Thing(_) | Focus::Stop(_), _, _))) {
             self.drop_held(Vec3::ZERO);
             self.events.push(Event::PutDown);
             return;
@@ -601,6 +611,7 @@ impl Sim {
                 self.events.push(Event::Snuffed { area: self.world.wicks[i].area, pos: at });
             }
             Some((Focus::Heavy(_), _, _)) => self.say("You get your arms round it, and it stays exactly where it is."),
+            Some((Focus::Stop(i), _, _)) => self.touch(i),
             Some((Focus::Turn(k), at, via)) => {
                 let d = via.dir(self.player.look());
                 self.turn_part(k, at, d);
@@ -641,6 +652,7 @@ impl Sim {
                     }
                     Verb::Set(flag) => {
                         self.flags.insert(flag.to_string());
+                        self.sit_in(flag);
                     }
                     Verb::Hail { flag, note } => {
                         if !self.flags.remove(flag) {
@@ -728,6 +740,12 @@ impl Sim {
         let quiet = Input { look: inp.look, crouch: true, ..Default::default() };
         let still = Input::default();
         let inp = if self.asleep.is_some() || self.led.is_some() { &still } else if self.rapt.is_some() { &quiet } else { inp };
+        let about = Input { look: inp.look, ..still };
+        let inp = match self.lounge(inp) {
+            Some(true) => &about,
+            Some(false) => &still,
+            None => inp,
+        };
         // Whoever has just been put back is not marched straight off again by the key
         // they are still holding. They can look about them meanwhile.
         self.halted = if inp.mv == glam::Vec2::ZERO { 0.0 } else { (self.halted - DT).max(0.0) };
@@ -1050,7 +1068,7 @@ impl Sim {
         }
 
         // Nothing is offered to somebody who is asleep, or away in their thoughts.
-        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none();
+        let up = self.rapt.is_none() && self.asleep.is_none() && self.led.is_none() && self.seat.is_none();
         self.focus = if up { self.find_focus() } else { None };
         if inp.use_ && !self.last.use_ && up {
             self.act();
@@ -1370,6 +1388,10 @@ impl Sim {
             Focus::Snuff(_) => "Put it out".into(),
             Focus::Heavy(i) => format!("Try to lift the {}", self.world.bodies[i].name),
             Focus::Turn(_) => "Push it round".into(),
+            Focus::Stop(i) => {
+                let s = &self.world.stopped[i];
+                s.words[self.flags.contains(s.flag) as usize].into()
+            }
         };
         Some((words, via.inv().point(at)))
     }

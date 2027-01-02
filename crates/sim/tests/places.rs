@@ -15,8 +15,12 @@ use std::sync::{Arc, OnceLock};
 fn worlds() -> &'static [Arc<World>] {
     static W: OnceLock<Vec<Arc<World>>> = OnceLock::new();
     // SPIRE_PLACES=porch looks at one part alone, while it is being built.
-    let only = std::env::var("SPIRE_PLACES").unwrap_or("lab,approach".into());
+    let only = std::env::var("SPIRE_PLACES").unwrap_or("lab,felling,approach".into());
     W.get_or_init(|| only.split(',').map(|n| Arc::new(places::by_name(n).unwrap())).collect())
+}
+/// The whole tower. When only some places are looked at, the second of them.
+fn tower() -> &'static Arc<World> {
+    worlds().iter().find(|w| w.name == "approach").unwrap_or_else(|| &worlds()[1])
 }
 /// The Auditors would walk a tester back to the harbour. Once the city has its
 /// voice again they have nothing left to audit.
@@ -241,7 +245,7 @@ fn every_tree_in_reach_has_a_trunk() {
     let mut met = 0;
     for (w, a) in areas() {
         let ways: Vec<Vec3> = a.openings.iter().flat_map(|o| o.path.iter().copied()).chain([a.spawn.p]).collect();
-        for g in a.groves.iter().filter(|g| g.wood.is_some()) {
+        for g in a.groves.iter().filter(|g| g.wood.is_some() && g.on.is_none()) {
             for (at, _, _) in &g.inst {
                 let foot = at.p + Vec3::Y * 1.0;
                 let near = ways.iter().any(|p| {
@@ -673,7 +677,9 @@ fn wander(w: &Arc<World>, seed: u64, at: (usize, Vec3), secs: u32) -> Result<(),
         }
         if w.name == "approach" && p.area == 0 {
             let u = p.pos.x - approach::axis(p.pos.z);
-            if u.abs() > approach::width(u, p.pos.z) + 16.0 || p.pos.z > 590.0 || p.pos.z < -4.0 {
+            // The front door is set back in its porch: they may be in that, and on their way out.
+            let door = w.areas[0].portals.iter().any(|q| p.pos.z > q.pose.p.z - 0.4 && (p.pos - q.pose.p).with_z(0.0).length() < 1.6);
+            if u.abs() > approach::width(u, p.pos.z) + 16.0 || p.pos.z > 590.0 || p.pos.z < -4.0 && !door {
                 return Err(format!("climbed out of the valley at {:.2}", p.pos));
             }
         }
@@ -728,7 +734,7 @@ fn nobody_gets_out() {
 /// The valley walls hold against somebody who only wants to climb them.
 #[test]
 fn the_valley_walls_hold() {
-    let w = &worlds()[1];
+    let w = tower();
     let bad: Vec<String> = std::thread::scope(|s| {
         (0..4)
             .map(|n| {
@@ -1192,7 +1198,7 @@ fn tumble(w: &Arc<World>, area: usize, at: Vec3, seed: u64) -> Result<u32, Strin
 /// back of the wall, which is on the far side.
 #[test]
 fn a_door_answers_wherever_you_look_at_it() {
-    let w = &worlds()[1];
+    let w = tower();
     let mut bad = vec![];
     let mut doors = 0;
     for (ai, a) in w.areas.iter().enumerate() {

@@ -205,6 +205,30 @@ fn a_damaged_test_room_save_leaves_the_tower_alone() {
     done(g);
 }
 
+/// It is there to be tried, and the game one is in the middle of is not touched.
+#[test]
+fn the_clearing_has_a_save_of_its_own() {
+    let mut ui = Ui::new();
+    let mut g = game("clearing");
+    settle(&mut g);
+    let main = g.store.dir.join("save-approach.json");
+    std::fs::write(&main, "the tower").unwrap();
+    click(&mut g, &mut ui, "The clearing");
+    settle(&mut g);
+    assert_eq!(g.sim.as_ref().unwrap().world.name, "felling");
+    key(&mut g, K::F5);
+    key(&mut g, K::Escape);
+    click(&mut g, &mut ui, "Save and return to the title");
+    settle(&mut g);
+    click(&mut g, &mut ui, "The clearing");
+    click(&mut g, &mut ui, "Carry on from there");
+    settle(&mut g);
+    assert!(g.in_hand());
+    assert_eq!(g.sim.as_ref().unwrap().world.name, "felling");
+    assert_eq!(std::fs::read_to_string(main).unwrap(), "the tower");
+    done(g);
+}
+
 #[test]
 fn an_older_save_is_offered_until_it_is_used() {
     let mut ui = Ui::new();

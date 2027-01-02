@@ -6,7 +6,7 @@ use crate::body::Body;
 use crate::bvh::Tri;
 use crate::geo::Mat;
 use crate::level::*;
-use crate::player::Player;
+use crate::player::{Input, Player};
 use crate::sim::{Event, Sim, ABED, DT, RISING};
 use crate::world::{Hit, World};
 use glam::{Quat, Vec2, Vec3};
@@ -82,6 +82,26 @@ pub enum Aim {
     /// A plumb plate: which of `World::roses`, or none in particular.
     Rose(Option<usize>),
     Nothing,
+}
+
+/// Somebody in one of `World::seats`.
+#[derive(Clone, Copy, Debug)]
+pub struct Seated {
+    pub seat: usize,
+    pub age: f32,
+    /// How far into it, 0 to 1, now and a tick ago.
+    pub down: f32,
+    pub was: f32,
+    pub rising: bool,
+}
+/// Seconds that sitting down takes.
+const SETTLING: f32 = 1.3;
+
+impl Seated {
+    /// Down, and free to look about.
+    pub fn settled(&self) -> bool {
+        self.age > SETTLING
+    }
 }
 
 impl World {
@@ -580,8 +600,15 @@ impl Sim {
                 return (Aim::Body(h.body as usize), hit);
             }
             let k = (h.body & !PART) as usize;
-            if h.body & PART != 0 && self.world.parts[k].by == Drive::Hand {
+            if h.body & PART != 0 && (self.world.parts[k].by == Drive::Hand || self.stopped(k).is_some()) {
                 return (Aim::Part(k), hit);
+            }
+        }
+        // What has stopped is waiting to be touched, and answers from further off.
+        if let Some(h) = if hit.is_none() && !self.world.stopped.is_empty() { self.cast(p.area, o, d, 26.0, true) } else { None } {
+            let k = (h.body & !PART) as usize;
+            if h.body != u32::MAX && h.body & PART != 0 && self.stopped(k).is_some() {
+                return (Aim::Part(k), Some(h));
             }
         }
         // Near enough counts, for small things.
@@ -622,7 +649,38 @@ impl Sim {
         true
     }
 
+    /// Which stopped thing this part is, or is some of.
+    pub fn stopped(&self, k: usize) -> Option<usize> {
+        self.world.stopped.iter().position(|s| s.parts.contains(&k) && (s.until.is_empty() || !self.flags.contains(s.until)))
+    }
+
+    /// Have it finish, or send it back.
+    pub(crate) fn touch(&mut self, i: usize) {
+        let w = self.world.clone();
+        let s = &w.stopped[i];
+        if !s.held.0.is_empty() && !self.flags.contains(s.held.0) {
+            self.events.push(Event::Say(s.held.1));
+            return;
+        }
+        if self.flags.remove(s.flag) {
+            return;
+        }
+        let p = &self.player;
+        let aboard = p.grounded && s.parts.iter().any(|&k| p.on == PART | k as u32);
+        if p.area == w.parts[s.parts[0]].area && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
+            self.events.push(Event::Say(s.mind));
+            return;
+        }
+        self.flags.insert(s.flag.into());
+    }
+
     pub(crate) fn take_hold(&mut self) {
+        if let (Aim::Part(k), _) = self.aim() {
+            if let Some(i) = self.stopped(k) {
+                self.touch(i);
+                return;
+            }
+        }
         if let (Aim::Body(i), hit) = self.aim() {
             if self.refused(i) {
                 return;
@@ -663,7 +721,10 @@ impl Sim {
                 b.vel += (d + Vec3::Y * 0.12) * (520.0 / m).clamp(1.2, 9.0);
                 b.still = 0.0;
             }
-            Aim::Part(k) => self.turn_part(k, hit.unwrap().pos, d),
+            Aim::Part(k) => match self.stopped(k) {
+                Some(i) => self.touch(i),
+                None => self.turn_part(k, hit.unwrap().pos, d),
+            },
             Aim::Node(i) => self.strike(i, 3.2),
             Aim::Rose(_) | Aim::Nothing => {}
         }
@@ -809,6 +870,52 @@ impl Sim {
             self.asleep = Some((i, 0.0));
             self.events.push(Event::Lay);
         }
+    }
+
+    pub(crate) fn sit_in(&mut self, flag: &str) {
+        if let Some(i) = self.world.seats.iter().position(|s| s.flag == flag && s.area == self.player.area) {
+            if self.held.is_some() {
+                self.drop_held(Vec3::ZERO);
+            }
+            self.seat = Some(Seated { seat: i, age: 0.0, down: 0.0, was: 0.0, rising: false });
+        }
+    }
+
+    /// Sitting: nothing for it but to look about. Says whether one may yet,
+    /// or nothing at all if nobody is sitting.
+    pub(crate) fn lounge(&mut self, inp: &Input) -> Option<bool> {
+        let s = self.seat.as_mut()?;
+        let w = self.world.clone();
+        let to = &w.seats[s.seat];
+        s.age += DT;
+        // Long enough to have sat down, and then until they would sooner not.
+        s.rising |= s.age > 3.0 && (inp.mv != glam::Vec2::ZERO || inp.jump || inp.use_ && !self.last.use_);
+        s.was = s.down;
+        s.down = (s.down + if s.rising { -DT / 0.7 } else { DT / SETTLING }).clamp(0.0, 1.0);
+        let settled = s.settled();
+        if s.age > SETTLING + 0.8 && !to.then.is_empty() && !self.flags.contains(to.then) {
+            self.flags.insert(to.then.into());
+        }
+        if s.rising && s.down == 0.0 && s.was == 0.0 {
+            self.seat = None;
+            return None;
+        }
+        if !settled {
+            let p = &mut self.player;
+            let d = to.stand - p.pos;
+            p.pos += (d - p.up() * d.dot(p.up())) * 0.07;
+            let turn = (to.yaw - p.yaw + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI) - std::f32::consts::PI;
+            p.yaw += turn * 0.07;
+            p.pitch += (-0.04 - p.pitch) * 0.07;
+        }
+        Some(settled)
+    }
+
+    /// Where the eyes are for somebody in a chair, and how far into it they are.
+    pub fn lounging(&self, t: f32) -> Option<(Vec3, f32)> {
+        let s = self.seat?;
+        let k = s.was + (s.down - s.was) * t;
+        Some((self.world.seats[s.seat].eye, k * k * (3.0 - 2.0 * k)))
     }
 
     pub(crate) fn doze(&mut self) {

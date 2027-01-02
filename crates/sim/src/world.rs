@@ -22,6 +22,7 @@ pub struct World {
     pub shy: Vec<usize>,
     /// Meshes that throw no shadow, such as whatever the light is coming from.
     pub bright: Vec<usize>,
+    pub stopped: Vec<Stopped>,
     pub plates: Vec<Plate>,
     pub lenses: Vec<Lens>,
     pub mirrors: Vec<Mirror>,
@@ -31,6 +32,7 @@ pub struct World {
     pub circles: Vec<Circle>,
     pub roses: Vec<Rose>,
     pub beds: Vec<Bed>,
+    pub seats: Vec<Seat>,
     pub rounds: Vec<Round>,
     pub tunes: Vec<Tune>,
     pub auditors: Vec<Auditor>,
@@ -196,6 +198,7 @@ impl World {
         o.circles.iter_mut().for_each(|x| x.area += a0);
         o.roses.iter_mut().for_each(|x| (x.area, x.part) = (x.area + a0, x.part.map(|p| p + p0)));
         o.beds.iter_mut().for_each(|x| x.area += a0);
+        o.seats.iter_mut().for_each(|x| x.area += a0);
         o.rounds.iter_mut().for_each(|x| x.area += a0);
         o.tunes.iter_mut().for_each(|x| x.area += a0);
         o.auditors.iter_mut().for_each(|x| (x.area, x.body, x.head, x.dark) = (x.area + a0, x.body + m0, x.head + m0, x.dark + m0));
@@ -203,6 +206,7 @@ impl World {
         o.statues.iter_mut().for_each(|x| (x.area, x.mesh, x.cast) = (x.area + a0, x.mesh + m0, x.cast + m0));
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.penned.iter_mut().for_each(|x| x.body += b0);
+        o.stopped.iter_mut().flat_map(|x| &mut x.parts).for_each(|x| *x += p0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
         o.wild.iter_mut().for_each(|x| x.area += a0);
@@ -237,6 +241,7 @@ impl World {
         self.nodes.append(&mut o.nodes);
         self.rules.append(&mut o.rules);
         self.parts.append(&mut o.parts);
+        self.stopped.append(&mut o.stopped);
         self.plates.append(&mut o.plates);
         self.lenses.append(&mut o.lenses);
         self.mirrors.append(&mut o.mirrors);
@@ -246,6 +251,7 @@ impl World {
         self.circles.append(&mut o.circles);
         self.roses.append(&mut o.roses);
         self.beds.append(&mut o.beds);
+        self.seats.append(&mut o.seats);
         self.rounds.append(&mut o.rounds);
         self.tunes.append(&mut o.tunes);
     }
