@@ -1,8 +1,8 @@
-# The Greenwood: what is being built
+# The Greenwood: what there is
 
 The second Bargained City, for the second time. The first one (sundials, a garden for every hour) bored
 the user and is gone; what it taught is at the end. This is the Felling, which the user picked in January
-2027. Tick things off as they are done and tested.
+2027. All of it is built.
 
 ## To beat
 
@@ -41,23 +41,29 @@ touched. Nobody is met here. Nobody says what becomes of anybody.
 
 ## Places, in order
 
-| | Place | What it is for | Puzzles |
-|---|---|---|---|
-| | The landing | The boat goes over by itself. Shore, a lane, a lamp-post in the wood | |
-| 1 | The clearing | The lesson, and a chair | A bridge (1). Get the bridge out of the door (2). A lift (3) |
-| 2 | The Haul | A hillside in three steps, and how timber gets up and down it | A sledge that ran away (4). A crane, and a tree in its way: the voice (5). The plank (6). Logs (7) |
-| 3 | The Bald Crown | The top of the hill, with the storm still over it | The oak: struck, burnt out, put out (8). The kite, the rain and the key (9). Down the inside (10) |
-| 4 | The mill | A river that has stopped | Over the pond (11). The wheel (12). The saw (13). The hoist (14), and the flume |
-| 5 | The town | One street, one oak, one house | The fire balloon (15). The waggon, the weight and the oak, in that order, from above (16-18). The tiles (19). The cup (20) |
-| | The evening | It goes on | |
-| | The well | At the bottom, a street the wrong way up, with its lights on | |
+Thirty-five puzzles, counted as things that have to be worked out to get on. The scripted player takes
+a little over ten minutes, and knows every answer.
 
-## Engine
+| Place | What is stopped there | Puzzles |
+|---|---|---|
+| The landing | A wave, about to come over the sea wall; a cart on the road; a drift of snow that is not from here | Ride the wave up (1). The cart and the toll bar (2). The brazier and the snow (3) |
+| The clearing | The big beech, and every leaf in the lane | The bridge (4). Getting the bridge out of the door (5). The lift, and his chair (6) |
+| The Haul | A hillside of timber on its way up and down | The runaway carriage (7). Two loads on one rope, and the voice (8). The plank (9). The jib, and which way is down (10) |
+| The Slip | A quarry, in the middle of a bang | The shot (11). Steps up the fin (12). The pile, last in first out (13). Riding the last stone (14) |
+| The Bald Crown | The storm | The heath on fire and the cloud over it (15). The lightning and the oak, but not in the rain (16). The kite and the grate (17) |
+| The old level | A stone going down a shaft, and the roof coming in | The shaft (18). The roof (19) |
+| The mill | The river | Over it on foot (20). The hoist (21). The saw, which wants three things (22). The lock (23). The flume, with a piece missing (24) |
+| The town | Washing, a fire balloon, a clock weight, and the tree over Mrs Aske's | The sheets (25). The ascent (26). Turning the tree by the clock weight, then walking down it (27) |
+| Mrs Aske's | Nothing. She was let keep the time, and used it | The stairs (28). The key (29) |
+| The fair | All of it | The gallopers (30). The engine and the wheel (31). The slide (32). The swing-boats (33). The ghost train: the mouth (34) and the doors (35) |
+| The brow | A cup of tea, on its way to the ground | Not a puzzle. That was the afternoon |
+| Under the well | The Inverted Quarter, as far as its gate | |
 
-- [ ] `Stopped`: what must be so for it to move, either way; what hears a voice; what may not be stood on.
-- [ ] A part that throws whoever is on the end of it.
-- [ ] A part that goes along a line, for the flume.
-- [ ] `Lay`: one description of a piece of ground, so that one wood can grow on any of them.
+## Checked, and not
+
+- The scripted player goes through all of it from the boat with the real controls, and back out of the well.
+- A game saved anywhere in the old Greenwood opens at the landing, before the afternoon has gone on.
+- No person has played it yet. Nobody has heard it. No real graphics card has drawn it.
 
 ## What the first one taught
 

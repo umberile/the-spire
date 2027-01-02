@@ -108,12 +108,8 @@ little to be told in words. New ones are offered here, and nothing is built unti
 
 The user turned down the one that was built, with its sundials and its look. What the brief fixes:
 the city sold its time, and it is always the same afternoon. Three were offered in January 2027,
-and **the user picked the Felling**: "felling is fun, yeah". One clearing with two or three puzzles comes
-first, for the user to play. The other two are kept for another day.
-
-That clearing is built (`felling`, "The clearing" on the title menu): a bridge, a way to get the bridge out of
-the door it lands in, and a ride up it to a chair. A scripted player needs a minute. The rest waits for what
-the user says of it.
+and **the user picked the Felling**: "felling is fun, yeah". It is built, and is the Greenwood now:
+see `GREENWOOD.md`. The other two are kept for another day.
 
 ### The Felling
 
