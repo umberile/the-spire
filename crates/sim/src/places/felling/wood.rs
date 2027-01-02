@@ -174,7 +174,7 @@ pub fn banks(g: &mut Geo, c: &Ravine, lie: fn(f32, f32) -> f32) {
             let top = lie(x, lip + s * 0.75) - 0.5 * smooth(42.0, 54.0, x.abs());
             let v = j as f32 / ny as f32;
             if j == ny {
-                return v3(x, top - 0.30, lip + s * 0.5);
+                return v3(x, top - 0.42, lip + s * 0.95);
             }
             let y = mix(bed - 0.6, top + 0.04, v.min(1.0));
             // Half the size the valley's are: this is a small river.

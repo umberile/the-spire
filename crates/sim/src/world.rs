@@ -22,6 +22,8 @@ pub struct World {
     pub shy: Vec<usize>,
     /// Meshes that throw no shadow, such as whatever the light is coming from.
     pub bright: Vec<usize>,
+    /// Parts that can be aimed at, and walked through: rain, a cloud.
+    pub thin: Vec<usize>,
     pub stopped: Vec<Stopped>,
     pub throws: Vec<Throw>,
     pub plates: Vec<Plate>,
@@ -190,6 +192,7 @@ impl World {
             p.on = p.on.map(|k| k + p0);
         }
         self.shy.extend(o.shy.iter().map(|k| k + p0));
+        self.thin.extend(o.thin.iter().map(|k| k + p0));
         self.bright.extend(o.bright.iter().map(|m| m + m0));
         o.plates.iter_mut().for_each(|x| x.area += a0);
         o.lenses.iter_mut().for_each(|x| (x.area, x.on) = (x.area + a0, x.on.map(|p| p + p0)));

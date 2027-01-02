@@ -5,6 +5,7 @@ pub mod approach;
 pub mod ascent;
 pub mod exchange;
 pub mod felling;
+pub mod crown;
 pub mod haul;
 pub mod slip;
 pub mod greenwood;

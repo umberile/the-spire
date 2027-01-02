@@ -196,6 +196,46 @@ Later. He came and stood in front of it with his hands behind him, as close as I
 
 Later. I have had my ears stopped with wax for what I make to be eleven years. I am not taking it out. It would be just my luck."),
 
+    // The Bald Crown, and under it.
+    d("crown-orders", "A notice on the way up", Kind::Letter,
+"NOBODY IS WORKING UP HERE. He says leave it, he likes it bald.
+
+The heath is on fire. It is not burning, mind, it is only on fire. You still cannot walk through it. Old Tam has shown us.
+
+There is a cloud over it with about a pondful in it that has not come down. I have asked nicely.
+
+D. Orrick"),
+    d("crown-oak", "A notice near the oak", Kind::Letter,
+"This is the tree he was most particular about. NOT TO BE FELLED. It has been hollow since my grandfather's day. You can get in at the back and there is no way in at the front, and we are all on this side.
+
+There was some lightning on its way to it. The cloud was going that way too. I make it that if the one got over there the other would know what to do.
+
+If you are going to stand under it while you find out, leave your boots.
+
+D. O."),
+    d("crown-kite", "A notice, in large letters", Kind::Letter,
+"THIS KITE IS PRIVIT
+
+It is tied on in TWO plases so dont think you can.
+
+The iron thing was there alredy. It is only heavy, it is not for anything. The kite can lift it up if the wind is good and I let the peg go but I am not aloud because Mr Orrick says there is a hole.
+
+I have to be home at five. I am going to let it out just ONCE more."),
+    d("level-orders", "A paper on a board", Kind::Letter,
+"TO WHOEVER COMES DOWN HERE AFTER US
+
+There was a stone going down the shaft for a floor when the time stopped. There is also a plate on the far wall of the sort that he likes, so you can walk down. Then there is the stone in your way.
+
+Well, tell it to get on with it. But not from on top. I have seen what happens, and it happened to a sandwich.
+
+D. Orrick"),
+    d("level-roof", "Another paper", Kind::Letter,
+"The roof is coming in just past here. We have all been walking about on tiptoe since Thursday as if that would help.
+
+Pasco's view is that it cannot fall on you twice.
+
+D. O."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

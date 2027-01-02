@@ -122,17 +122,17 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
     b.rough("trunks", Support::Rests, |g| LAY.trunks(g, &all, &|_| 3.6));
     // The bar, either side of the way through it.
     b.solid("the bar", Support::Shell, |g| {
-        mass(g, &[v2(-10.5, BAR + 1.5), v2(-HALF - 0.3, BAR + 1.3), v2(-HALF, BAR - 1.4), v2(-10.5, BAR - 1.5)].map(|p| p), -0.6, 6.7, 0.55, 251);
-        mass(g, &[v2(HALF + 0.2, BAR + 1.4), v2(10.5, BAR + 1.6), v2(10.5, BAR - 1.5), v2(HALF, BAR - 1.3)], -0.6, 7.3, 0.55, 252);
+        crag(g, &[v2(-10.5, BAR + 1.5), v2(-HALF - 0.3, BAR + 1.3), v2(-HALF, BAR - 1.4), v2(-10.5, BAR - 1.5)], -0.6, 6.7, 0.55, 251);
+        crag(g, &[v2(HALF + 0.2, BAR + 1.4), v2(10.5, BAR + 1.6), v2(10.5, BAR - 1.5), v2(HALF, BAR - 1.3)], -0.6, 7.3, 0.55, 252);
     });
     b.solid("the face", Support::Shell, |g| mass(g, &[v2(-9.6, FACE), v2(9.6, FACE), v2(9.6, FACE - 1.5), v2(-9.6, FACE - 1.5)], -0.6, LEDGE + 0.02, 0.35, 253));
     b.solid("the fin", Support::Shell, |g| mass(g, &[v2(-9.6, FIN + 0.8), v2(9.6, FIN + 0.8), v2(9.6, FIN - 0.8), v2(-9.6, FIN - 0.8)], LEDGE - 0.6, FIN_TOP, 0.40, 254));
     b.solid("the last wall", Support::Shell, |g| {
         let (z0, z1, top) = (DOOR + 0.9, DOOR - 0.9, LEDGE + 7.4);
-        mass(g, &[v2(-9.6, z0), v2(-1.3, z0), v2(-1.3, z1), v2(-9.6, z1)], LEDGE - 0.6, top, 0.40, 255);
-        mass(g, &[v2(1.3, z0), v2(9.6, z0), v2(9.6, z1), v2(1.3, z1)], LEDGE - 0.6, top, 0.40, 256);
+        crag(g, &[v2(-9.6, z0), v2(-1.3, z0), v2(-1.3, z1), v2(-9.6, z1)], LEDGE - 0.6, top, 0.40, 255);
+        crag(g, &[v2(1.3, z0), v2(9.6, z0), v2(9.6, z1), v2(1.3, z1)], LEDGE - 0.6, top, 0.40, 256);
         // And what was left across the top of it.
-        mass(g, &[v2(-2.1, z0 + 0.12), v2(2.1, z0 + 0.12), v2(2.1, z1 - 0.12), v2(-2.1, z1 - 0.12)], LEDGE + 2.75, top + 0.15, 0.25, 257);
+        crag(g, &[v2(-2.1, z0 + 0.12), v2(2.1, z0 + 0.12), v2(2.1, z1 - 0.12), v2(-2.1, z1 - 0.12)], LEDGE + 2.75, top + 0.15, 0.25, 257);
         g.mat(Mat::Cliff, [0.55, 0.52, 0.48]);
         g.boxy(v3(-2.0, LEDGE + 2.72, z1), v3(2.0, LEDGE + 2.80, z0));
     });

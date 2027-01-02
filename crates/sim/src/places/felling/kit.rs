@@ -7,7 +7,7 @@ use crate::level::*;
 use crate::places::gothic::{shade, Tint};
 use crate::places::greenwood::dial;
 use crate::places::vestibule::part;
-use crate::rng::{mix, noise2, Rng};
+use crate::rng::{smooth, mix, noise2, Rng};
 use crate::world::World;
 use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -332,28 +332,42 @@ pub fn notice(b: &mut AreaBuilder, id: &'static str, prompt: &'static str, doc: 
 
 // ---- Stone ----
 
-/// A mass of rock in beds, standing on the outline `poly`: left to right along
-/// the side that faces +z, and on round. Its top is ground.
-pub fn mass(g: &mut Geo, poly: &[Vec2], foot: f32, top: f32, rough: f32, seed: i32) {
-    let n = poly.len();
+/// A mass of rock in beds, standing on the four corners `poly`: left to right
+/// along the side that faces +z, and on round. Its top is ground, and level.
+pub fn mass(g: &mut Geo, poly: &[Vec2; 4], foot: f32, top: f32, rough: f32, seed: i32) {
+    rock(g, poly, foot, top, rough, 0.0, seed)
+}
+/// The same, with a top that has been out in all weathers.
+pub fn crag(g: &mut Geo, poly: &[Vec2; 4], foot: f32, top: f32, rough: f32, seed: i32) {
+    rock(g, poly, foot, top, rough, 1.0, seed)
+}
+fn rock(g: &mut Geo, poly: &[Vec2; 4], foot: f32, top: f32, rough: f32, wild: f32, seed: i32) {
     let rows = ((top - foot) / 0.34).ceil() as usize;
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
+    let count = |i: usize| (poly[i].distance(poly[(i + 1) % 4]).max(poly[(i + 2) % 4].distance(poly[(i + 3) % 4])) / 0.36).ceil().max(1.0) as usize;
+    // It goes up and down in beds, as the sides of it do.
+    let high = |p: Vec2| {
+        let h = 1.5 * noise2(p * 0.21, seed + 50) + 0.7 * noise2(p * 0.7, seed + 51);
+        let s = h / 0.55;
+        top + wild * (0.55 * (s.floor() + smooth(0.35, 0.65, s - s.floor())) + 0.14 * noise2(p * 1.9, seed + 52)).max(-1.6)
+    };
+    for i in 0..4 {
+        let (a, b) = (poly[i], poly[(i + 1) % 4]);
         let long = a.distance(b);
         let d = (b - a) / long;
         let out = v2(-d.y, d.x);
-        let m = (long / 0.36).ceil().max(1.0) as usize;
+        let m = count(i);
         let at = |i: usize, j: usize| {
-            let (u, y) = (long * i as f32 / m as f32, mix(foot, top, j as f32 / rows as f32));
+            let u = long * i as f32 / m as f32;
             let p = a + d * u;
+            let y = mix(foot, high(p), j as f32 / rows as f32);
             // Nothing at the corners, so that the sides meet there.
             let ends = (u / 0.5).min((long - u) / 0.5).clamp(0.0, 1.0);
-            let lip = ((top - y) / 0.4).min(1.0);
+            let lip = (rows - j) as f32 / 1.5;
             let o = crate::places::cliff::stand_out(v3(p.x, y, p.y) * 1.8, (u + p.x + p.y) * 1.8, 0.0, seed) * 0.5;
             // And whole blocks that were never squared off, or that fell out.
             let (bx, by) = ((u / 1.3 + 0.5 * (y / 0.95).floor()).floor() as i32, (y / 0.95).floor() as i32);
             let o = o + 0.75 * (crate::rng::hash01(bx, by, seed + 40) - 0.35);
-            let q = p + out * (o * rough).max(-0.16) * ends * lip;
+            let q = p + out * (o * rough).max(-0.16) * ends * lip.min(1.0);
             v3(q.x, y, q.y)
         };
         for i in 0..m {
@@ -371,11 +385,21 @@ pub fn mass(g: &mut Geo, poly: &[Vec2], foot: f32, top: f32, rough: f32, seed: i
             }
         }
     }
-    g.mat(Mat::Litter, [1.25, 1.22, 1.14]);
-    let flat: Vec<Vec2> = poly.iter().map(|p| v2(p.x, -p.y)).collect();
-    for t in ears(&flat) {
-        let p = t.map(|i| v3(flat[i].x, top, -flat[i].y));
-        g.tri(p[0], p[1], p[2]);
+    let (m, n) = (count(0), count(1));
+    let at = |i: usize, j: usize| {
+        let (s, t) = (i as f32 / m as f32, j as f32 / n as f32);
+        let p = poly[0].lerp(poly[1], s).lerp(poly[3].lerp(poly[2], s), t);
+        v3(p.x, high(p), p.y)
+    };
+    for i in 0..m {
+        for j in 0..n {
+            let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            let steep = (q[1] - q[0]).cross(q[3] - q[0]).normalize_or(Vec3::Y).y < 0.72;
+            let first = g.mesh.verts.len();
+            if steep { g.mat(Mat::Cliff, [0.95; 3]) } else { g.mat(Mat::Litter, [1.25, 1.22, 1.14]) };
+            g.quad(q[0], q[1], q[2], q[3]);
+            if steep { g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= FROM_SIDES) }
+        }
     }
 }
 
@@ -461,4 +485,88 @@ pub fn billow(g: &mut Geo, at: Vec3, s: f32, dye: Tint, seed: u64) {
     m.verts.iter_mut().for_each(|v| (0..3).for_each(|i| v.color[i] = (v.color[i] as f32 * dye[i]).min(255.0) as u8));
     let turn = Quat::from_rotation_y(seed as f32 * 1.7 + at.x * 3.0 + at.y * 2.0);
     g.place(at, turn, |g| g.with(glam::Affine3A::from_scale(Vec3::splat(s)), |g| g.add(&m)));
+}
+
+/// A tongue of fire, `h` high, standing at `at` and leaning by `lean`. It has
+/// got as far as this as well.
+pub fn lick(g: &mut Geo, at: Vec3, h: f32, lean: Vec3, r: &mut Rng) {
+    let (a, b) = (r.f() * TAU, r.f() * TAU);
+    let wide = h * r.range(0.075, 0.14);
+    let n = 8;
+    let line = |t: f32| at + lean * h * t * t + Vec3::Y * (h * t - 0.10) + v3((t * 5.0 + a).sin(), 0.0, (t * 4.3 + b).cos()) * 0.13 * h * t;
+    for k in 0..n {
+        let (t0, t1) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
+        let fat = |t: f32| wide * (1.0 - t).powf(0.8) * (0.35 + 2.6 * t * (1.0 - t) * (1.2 - t));
+        // Yellow at the foot, and red where it goes out.
+        let hot = (1.0 - t0).powf(1.3);
+        g.mat(Mat::Glow, [0.24 + 0.62 * hot, 0.035 + 0.27 * hot * hot, 0.004 + 0.045 * hot.powi(3)]);
+        let ring = |t: f32, j: usize| { let c = TAU * j as f32 / 6.0 + t * 1.3; line(t) + v3(c.cos(), 0.0, c.sin() * 0.7) * fat(t) };
+        for j in 0..6 {
+            g.quad(ring(t0, j + 1), ring(t0, j), ring(t1, j), ring(t1, j + 1));
+        }
+    }
+}
+
+/// A working driven through rock along -z, from `z0` back to `z1`, its floor at
+/// `y`: square at the ends, and anyhow in between.
+pub fn drive(g: &mut Geo, x: f32, y: f32, z0: f32, z1: f32, w: f32, h: f32, seed: i32) {
+    let n = ((z0 - z1) / 0.42).ceil() as usize;
+    let half = w * 0.5;
+    // Up the left, over, and down the right.
+    let mut rim = vec![];
+    for i in 0..=6 { rim.push((v2(-half, h * i as f32 / 6.0), v2(-1.0, 0.0))) }
+    for i in 1..6 { rim.push((v2(-half + w * i as f32 / 6.0, h), v2(0.0, 1.0))) }
+    for i in 0..=6 { rim.push((v2(half, h * (1.0 - i as f32 / 6.0)), v2(1.0, 0.0))) }
+    let at = |i: usize, k: usize| {
+        let z = mix(z0, z1, i as f32 / n as f32);
+        let (p, o) = rim[k];
+        let ends = ((i.min(n - i)) as f32 / 1.5).min(1.0);
+        let foot = if p.y < 0.01 { 0.4 } else { 1.0 };
+        let d = (0.16 + 0.24 * noise2(v2(z * 0.9, k as f32 * 0.55), seed) + 0.12 * noise2(v2(z * 2.3, k as f32 * 1.4), seed + 1)).max(0.0) * ends * foot;
+        let o = if k == 6 || k == 11 { (o + v2(0.0, 1.0)).normalize_or(o) } else { o };
+        v3(x + p.x + o.x * d, y + p.y + o.y.max(0.0) * d, z)
+    };
+    for i in 0..n {
+        for k in 0..rim.len() - 1 {
+            let c = 1.0 + 0.3 * noise2(v2(i as f32 * 0.5, k as f32 * 0.7), seed + 2);
+            g.mat(Mat::Cliff, [0.62 * c, 0.60 * c, 0.58 * c]);
+            let first = g.mesh.verts.len();
+            g.quad(at(i, k + 1), at(i, k), at(i + 1, k), at(i + 1, k + 1));
+            g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= FROM_SIDES);
+        }
+        g.mat(Mat::Ground, [0.0, 0.75, 0.0]);
+        let last = rim.len() - 1;
+        g.quad(at(i, 0), at(i, last), at(i + 1, last), at(i + 1, 0));
+    }
+}
+
+/// Two posts and a cap, for holding up a hill.
+pub fn prop(g: &mut Geo, x: f32, y: f32, z: f32, w: f32, h: f32, seed: u64) {
+    let mut r = Rng::new(seed);
+    for s in [-1.0f32, 1.0] {
+        pole(g, v3(x + s * (w * 0.5 - 0.11), y - 0.15, z + r.s() * 0.04), v3(x + s * (w * 0.5 - 0.15), y + h - 0.20, z), 0.085, 0.080);
+    }
+    pole(g, v3(x - w * 0.5 - 0.1, y + h - 0.12, z), v3(x + w * 0.5 + 0.1, y + h - 0.12, z + r.s() * 0.03), 0.095, 0.090);
+}
+
+/// A lamp on a nail, and the light of it.
+pub fn lamp(b: &mut AreaBuilder, at: Vec3, out: Vec3, bright: f32) {
+    let p = at + out * 0.15;
+    b.solid("lamps", Support::Fixed, |g| {
+        g.mat(Mat::Iron, BLACK);
+        g.bar(at - out * 0.62 + Vec3::Y * 0.17, p + Vec3::Y * 0.17, 0.010, 0.008, 6);
+        g.at(p, |g| {
+            g.lathe(&[v2(0.0, -0.12), v2(0.055, -0.12), v2(0.060, -0.09), v2(0.050, -0.085), v2(0.0, -0.085)], 12);
+            g.lathe(&[v2(0.0, 0.06), v2(0.062, 0.06), v2(0.040, 0.11), v2(0.015, 0.125), v2(0.0, 0.125)], 12);
+            for k in 0..4 {
+                let a = TAU * (k as f32 + 0.5) / 4.0;
+                g.bar(v3(a.cos(), 0.0, a.sin()) * 0.050 - Vec3::Y * 0.09, v3(a.cos(), 0.0, a.sin()) * 0.050 + Vec3::Y * 0.065, 0.004, 0.004, 5);
+            }
+            let ring: Vec<Vec3> = (0..10).map(|i| { let a = TAU * i as f32 / 10.0; v3(0.0, 0.145 + 0.025 * a.sin(), 0.025 * a.cos()) }).collect();
+            g.sweep(&ngon(5, 0.004, 0.0), &ring, Vec3::X, true, false);
+            g.mat(Mat::Glow, [2.4, 1.25, 0.36]);
+            g.lathe(&[v2(0.0, -0.075), v2(0.014, -0.055), v2(0.010, -0.02), v2(0.0, 0.015)], 8);
+        });
+    });
+    b.a.lights.push(Light { pos: p, color: v3(1.0, 0.56, 0.22) * bright, radius: 9.0, shadow: false, flicker: 0.0 });
 }

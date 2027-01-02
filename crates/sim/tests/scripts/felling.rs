@@ -25,7 +25,7 @@ pub fn force(b: &mut Bot, at: Vec3, flag: &str) -> Res {
     b.press_cast();
     b.wait(0.1);
     if b.flag(flag) == was {
-        return Err(format!("force did nothing to the {flag} at {at:.1} from {}; aimed at {:?}", b.place(), b.sim.aim().0));
+        return Err(format!("force did nothing to the {flag} at {at:.1} from {}; aimed at {:?} {}", b.place(), b.sim.aim().0, match b.sim.aim().0 { spire_sim::works::Aim::Part(k) => b.sim.world.parts[k].id, _ => "" }));
     }
     Ok(())
 }

@@ -139,6 +139,7 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
         ("yard", vec![v2(3.5, 26.0), v2(4.5, 20.0), v2(-4.0, 20.0)]),
         ("first step", vec![v2(4.0, 12.0), v2(3.0, 2.0), v2(3.4, -9.5)]),
         ("second step", vec![v2(-3.0, -15.5), v2(-3.0, -22.0)]),
+        ("third step", vec![v2(0.3, -30.0), v2(-3.2, -29.6)]),
         ("far side", vec![v2(0.0, -49.0), v2(0.0, -54.0)]),
     ] {
         b.opening(name, &path.into_iter().map(|p| on(p.x, p.y)).collect::<Vec<_>>());

@@ -7,7 +7,9 @@
 
 pub mod folly;
 pub mod haul;
+pub mod crown;
 pub mod kit;
+pub mod level;
 pub mod slip;
 pub mod tree;
 pub mod wood;
@@ -75,6 +77,10 @@ pub fn build() -> World {
     let slip = slip::build(&mut w, &woods);
     w.link((0, "on"), (haul, "back"));
     w.link((haul, "on"), (slip, "back"));
+    let crown = crown::build(&mut w, &woods);
+    let level = level::build(&mut w);
+    w.link((slip, "on"), (crown, "back"));
+    w.link((crown, "down"), (level, "up"));
     w
 }
 

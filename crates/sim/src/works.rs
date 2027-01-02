@@ -358,7 +358,7 @@ impl Sim {
             }
             let (lo, hi) = (self.shapes[k].lo, self.shapes[k].hi);
             self.reshape(k);
-            if !p.solid {
+            if !p.solid || w.thin.contains(&k) {
                 continue;
             }
             // Whoever and whatever stands on it goes with it.
@@ -1238,8 +1238,8 @@ pub const SHOWN: f32 = 24.0;
 
 pub(crate) fn parts_near(w: &World, shapes: &[Shape], area: usize, lo: Vec3, hi: Vec3, out: &mut Vec<Tri>) {
     let mut take = |ar: usize, lo: Vec3, hi: Vec3, back: Option<&Iso>| {
-        for (p, s) in w.parts.iter().zip(shapes) {
-            if p.area != ar || s.lo.cmpgt(hi).any() || s.hi.cmplt(lo).any() {
+        for (k, (p, s)) in w.parts.iter().zip(shapes).enumerate() {
+            if p.area != ar || w.thin.contains(&k) || s.lo.cmpgt(hi).any() || s.hi.cmplt(lo).any() {
                 continue;
             }
             for t in &s.now {
