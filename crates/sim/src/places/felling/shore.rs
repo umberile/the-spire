@@ -491,7 +491,7 @@ fn toll(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.boxy(v3(-0.18, 2.1, 0.37), v3(0.18, 2.34, 0.41));
         g.boxy(v3(-0.55, 2.08, 0.36), v3(0.55, 2.16, 0.42));
     }));
-    board(b, "tolls", Iso::yaw(v3(-3.68, TOP + 1.60, -8.9), 0.55), (0.92, 0.94), 0.062, "TOLLS\n\nOn foot . . . 1\nOn a horse . . 2\nUnder a horse . 1\nA cart . . . . 4\nA cart, unattended, no charge has been agreed", [0.86, 0.82, 0.70], [0.13, 0.10, 0.08]);
+    board(b, "tolls", Iso::yaw(v3(-3.68, TOP + 1.60, -8.9), 0.55), (0.92, 0.94), 0.062, "TOLLS\n\nOn foot . . . 1\nOn a horse . . 2\nUnder a horse . 1\nA cart . . . . 4\nA cart, unattended,\nno charge has been agreed", [0.86, 0.82, 0.70], [0.13, 0.10, 0.08]);
     b.solid("toll board post", Support::Rests, |g| {
         g.mat(Mat::Wood, TIMBER);
         let p = v3(-3.68, TOP, -8.9) + Quat::from_rotation_y(0.55) * v3(0.0, 0.0, -0.05);

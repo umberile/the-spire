@@ -1172,6 +1172,9 @@ pub struct Area {
     /// Boxes, from one corner to the other, where nobody is meant to stand:
     /// roofs, and the backs of things. Whoever stands up there is put back.
     pub beyond: Vec<(Vec3, Vec3)>,
+    /// So is whoever only falls through there on their side. Where down can be
+    /// sideways by design, that is how one gets about, and this is left alone.
+    pub edged: bool,
     /// And what is said about it.
     pub turned: &'static str,
     /// Roofless places let rays escape upwards.

@@ -1068,7 +1068,7 @@ impl Sim {
         let upright = p.up().y > 0.999;
         let sunk = p.grounded && upright && p.pos.y < w.areas[p.area].deep;
         // Falling sideways out of doors, and already past where anybody walks.
-        let lost = !upright && !p.grounded && w.areas[p.area].beyond.iter().any(|b| p.pos.cmpge(b.0).all() && p.pos.cmple(b.1).all());
+        let lost = w.areas[p.area].edged && !upright && !p.grounded && w.areas[p.area].beyond.iter().any(|b| p.pos.cmpge(b.0).all() && p.pos.cmple(b.1).all());
         if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || lost || self.caught.1 > 2.0 || !p.pos.is_finite() {
             let a = p.area;
             // Put back there once already, and nothing to stand on: not again.
