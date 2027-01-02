@@ -283,6 +283,53 @@ THURS. Mrs Aske's boy has been in for string. I gave him the end of the ball. He
 
 THURS. I have put Thursday all the way down the page to save time."),
 
+    // The town.
+    d("town-washing", "A card on a stick", Kind::Letter,
+"PLEASE TAKE YOUR WASHING IN.
+
+Third notice. The gate stuck shut at four with half of us outside of it, and I am seventy-one, and I have gone home over your sheets twice a day since. They bear very well while they are blown out. The pink one came down on Thursday and wants sending back up.
+
+The white one is nothing to do with him. That is just how she does her sheets.
+
+Mrs Tull, at the pump"),
+    d("town-balloon", "A playbill", Kind::Letter,
+"A S C E N T !
+
+at Four o'Clock precisely
+PROFESSOR AMBROSE PELL
+will rise from this square to the height of the CLOCK
+by means of common FIRE
+
+Ladies may watch.
+
+Under it, in pencil:
+
+~He had not lit it yet. He had gone for a bun. It wants the pan lit, and then the cord burnt through, and you want to be IN it for the second part."),
+    d("town-tree", "A large notice", Kind::Letter,
+"STAND CLEAR. I mean it about this one.
+
+This is the town beech. It was the last on the list. It was to go down along the square, and the gale got behind it, and it went for Mrs Aske's.
+
+Then it stopped. I do not know what she gave him for it.
+
+It will not stay stopped. He said 'this afternoon', I saw the paper. It is this afternoon until somebody lets go of it, and then it is her roof.
+
+It wants turning. There is half a ton of clock on the end of a cord up there, and I threw a rope.
+
+D. Orrick"),
+    d("town-weight", "Under a dinner tin", Kind::Letter,
+"Mr Orrick. I was up here to catch the rope and you threw it very well, but it stopped.
+
+It is just there. It is about two feet away. I have been looking at it since Thursday. I did not like to touch it, because of the orders.
+
+If it was on the weight and the weight was to go down the yard it would fetch the tree round like a door. I am sure of it. I have done it with a spoon and a bootlace.
+
+Also there is a waggon in the road down there, of his things.
+
+I am going home now, sir, to see. I would have liked to see it go.
+
+Pasco"),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

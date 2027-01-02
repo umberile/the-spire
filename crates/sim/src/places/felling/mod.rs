@@ -12,6 +12,7 @@ pub mod kit;
 pub mod level;
 pub mod mill;
 pub mod slip;
+pub mod town;
 pub mod tree;
 pub mod wood;
 
@@ -84,6 +85,8 @@ pub fn build() -> World {
     w.link((crown, "down"), (level, "up"));
     let mill = mill::build(&mut w, &woods);
     w.link((level, "on"), (mill, "back"));
+    let town = town::build(&mut w, &woods);
+    w.link((mill, "on"), (town, "back"));
     w
 }
 

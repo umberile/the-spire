@@ -9,6 +9,7 @@ pub mod crown;
 pub mod haul;
 pub mod mill;
 pub mod slip;
+pub mod town;
 pub mod greenwood;
 pub mod lodging;
 pub mod vestibule;
