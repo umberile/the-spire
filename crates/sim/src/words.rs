@@ -236,6 +236,53 @@ Pasco's view is that it cannot fall on you twice.
 
 D. O."),
 
+    // The mill.
+    d("mill-river", "A notice by the river", Kind::Letter,
+"The bridge was going to be made out of the stone, and the stone is all in the air, so you will have to walk.
+
+It is quite safe. It has stopped. Wipe your feet. Do NOT shout at it while you are on it.
+
+It goes again if you ask it to, and then the mill goes, and so does the hoist, and there is a saw up at the back. But it is a river then and you cannot walk on it. You would think that did not need saying. Pasco.
+
+D. Orrick"),
+    d("mill-saw", "A notice by the saw", Kind::Letter,
+"That log is ours. It was going to be the lintel over his new front door. It is across OUR gate because the saw stopped.
+
+WANTED BEFORE SHE WILL CUT
+1. the river
+2. the belt, which Pasco had just thrown at the drum. It has not got there
+3. the log not to be tied down. I tied it. That was before I knew.
+
+D. O."),
+    d("mill-lock", "A notice by the lock", Kind::Letter,
+"Shut the gate when you are IN it and not before.
+
+It fills from the top. It has to have something to fill with.
+
+There were three of us in the punt the first time and nobody at the gate. I have thought about that day a good deal.
+
+D. O."),
+    d("mill-flume", "A notice by the flume", Kind::Letter,
+"ALL TIMBER FOR THE TOWN GOES DOWN HERE. Not persons.
+
+A piece fell out of the middle at about a quarter past three. That was before, so it has been and gone and fallen. It will go back up if it is asked. I do not pretend to follow it.
+
+This is as far as I go. We are all going home now to see whether it is Thursday there. Keep your arms in.
+
+D. Orrick, foreman
+Pasco
+Old Tam, his mark"),
+    d("mill-book", "The miller's book", Kind::Ledger,
+"MON. 14 sacks. TUES. 14 sacks. WEDS. 11, a mouse.
+
+THURS. Nine before dinner. He came in himself at two, with his gloves on, and asked what I would want for the river. I said it was not mine. He said no, but what would I want for it. I said you might as well ask me for the wind. He wrote that down.
+
+THURS. Later. No wheel. Water is there. You could stand a cup on it.
+
+THURS. Mrs Aske's boy has been in for string. I gave him the end of the ball. He says he is going up for an hour, and that he told his mother, and that she was talking.
+
+THURS. I have put Thursday all the way down the page to save time."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

@@ -10,6 +10,7 @@ pub mod haul;
 pub mod crown;
 pub mod kit;
 pub mod level;
+pub mod mill;
 pub mod slip;
 pub mod tree;
 pub mod wood;
@@ -81,6 +82,8 @@ pub fn build() -> World {
     let level = level::build(&mut w);
     w.link((slip, "on"), (crown, "back"));
     w.link((crown, "down"), (level, "up"));
+    let mill = mill::build(&mut w, &woods);
+    w.link((level, "on"), (mill, "back"));
     w
 }
 

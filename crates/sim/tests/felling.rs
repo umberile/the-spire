@@ -12,7 +12,7 @@ use spire_sim::sim::{Event, Sim};
 use std::sync::Arc;
 
 mod scripts;
-use scripts::{crown, felling, haul, slip};
+use scripts::{crown, felling, haul, mill, slip};
 
 fn start() -> Bot {
     Bot::new(Sim::new(Arc::new(places::by_name("felling").unwrap())))
@@ -52,6 +52,12 @@ fn the_felling_can_be_finished() {
         ("the kite", crown::kite),
         ("the shaft", crown::shaft),
         ("the roof", crown::roof),
+        ("out of the level", |b| b.go_through("on")),
+        ("over the river", mill::over),
+        ("the hoist", mill::hoist),
+        ("the saw", mill::saw),
+        ("the lock", mill::lock),
+        ("the flume", mill::ride),
     ] {
         let r = f(&mut b);
         ok(&b, what, r);

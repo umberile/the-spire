@@ -386,6 +386,9 @@ pub enum Motion {
     Step { axis: Vec3, step: f32 },
     /// Turns for as long as it is driven, this many radians a second.
     Spin { axis: Vec3, rate: f32 },
+    /// Runs on for as long as it is driven, like water: this far, and then the
+    /// same again. What is made of it must look alike at both ends of that.
+    Run { by: Vec3 },
     /// A long smooth journey; `soft` is the share spent gathering speed.
     Climb { by: Vec3, soft: f32 },
     /// A hanging cloth of this half-width and half-height, facing +z. It burns
@@ -554,6 +557,7 @@ impl Part {
             }
             Motion::Step { axis, step } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, step * x)),
             Motion::Spin { axis, rate } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, rate * x)),
+            Motion::Run { by } => Iso::new(self.pose.p + by * (x - x.floor()), q),
             Motion::Climb { by, soft } => Iso::new(self.pose.p + by * eased(x, soft), q),
             Motion::Along { way, soft } => {
                 let s = eased(x, soft) * way.long();

@@ -150,7 +150,7 @@ impl Sim {
         let w = self.world.clone();
         for (k, p) in w.parts.iter().enumerate() {
             match (p.motion, p.by) {
-                (Motion::Spin { .. } | Motion::Climb { .. } | Motion::Along { .. }, _) | (_, Drive::Hand) => continue,
+                (Motion::Spin { .. } | Motion::Run { .. } | Motion::Climb { .. } | Motion::Along { .. }, _) | (_, Drive::Hand) => continue,
                 (Motion::Burn { .. }, _) => {
                     self.parts[k].lit = false;
                     self.flags.insert(format!("burnt:{}", p.id));
@@ -308,7 +308,7 @@ impl Sim {
             }
             let m = &mut self.parts[k];
             match p.motion {
-                Motion::Spin { .. } => {
+                Motion::Spin { .. } | Motion::Run { .. } => {
                     m.v += (m.to - m.v).clamp(-p.speed * DT, p.speed * DT);
                     m.x += m.v * DT;
                 }
@@ -334,7 +334,7 @@ impl Sim {
             // It has come to rest once it has all but stopped. What follows a slow
             // thing catches up with it on every tick, and must not say so each time.
             let slow = 0.1 * p.speed;
-            if was.v.abs() > slow && m.v.abs() <= slow && !matches!(p.motion, Motion::Spin { .. } | Motion::Burn { .. }) && !self.about_to_catch(p) {
+            if was.v.abs() > slow && m.v.abs() <= slow && !matches!(p.motion, Motion::Spin { .. } | Motion::Run { .. } | Motion::Burn { .. }) && !self.about_to_catch(p) {
                 self.events.push(Event::Stops { area: p.area, pos: self.poses[k].p, noise: p.noise });
             }
             let towed = p.on.is_some_and(|j| self.poses[j].p != self.prev_poses[j].p || self.poses[j].q != self.prev_poses[j].q);
@@ -344,6 +344,10 @@ impl Sim {
             let old = self.poses[k];
             let new = self.part_pose(k);
             self.poses[k] = new;
+            if let Motion::Run { by } = p.motion {
+                // Begun again: it was never seen to go back.
+                self.prev_poses[k].p -= by * (m.x.floor() - was.x.floor());
+            }
             if was.v == 0.0 && m.x != was.x {
                 self.events.push(Event::Starts { area: p.area, pos: new.p, noise: p.noise });
             }

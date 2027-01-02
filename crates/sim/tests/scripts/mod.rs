@@ -7,6 +7,7 @@ pub mod exchange;
 pub mod felling;
 pub mod crown;
 pub mod haul;
+pub mod mill;
 pub mod slip;
 pub mod greenwood;
 pub mod lodging;

@@ -1043,7 +1043,9 @@ impl Sim {
         self.caught = if p.grounded || p.area != self.prev.area || p.pos.distance(self.caught.0) > 0.3 { (p.pos, 0.0) } else { (self.caught.0, self.caught.1 + DT) };
         let upright = p.up().y > 0.999;
         let sunk = p.grounded && upright && p.pos.y < w.areas[p.area].deep;
-        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || self.caught.1 > 2.0 || !p.pos.is_finite() {
+        // Falling sideways out of doors, and already past where anybody walks.
+        let lost = !upright && !p.grounded && w.areas[p.area].beyond.iter().any(|b| p.pos.cmpge(b.0).all() && p.pos.cmple(b.1).all());
+        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || lost || self.caught.1 > 2.0 || !p.pos.is_finite() {
             let a = p.area;
             // Put back there once already, and nothing to stand on: not again.
             let back = self.firm.area == a && !self.returned && Sim::can_go_on(&w, &self.firm);
@@ -1354,7 +1356,9 @@ impl Sim {
             self.inside = self.firm;
         }
         let p = &self.player;
-        if !p.grounded || p.up().y < 0.999 || !beyond(p) {
+        // Carried over it is not the same as walking in it.
+        let carried = p.on & PART != 0 && p.on != u32::MAX && w.parts.get((p.on & !PART) as usize).is_some_and(|k| k.motion.rides());
+        if !p.grounded || carried || p.up().y < 0.999 || !beyond(p) {
             return;
         }
         let a = &w.areas[p.area];
