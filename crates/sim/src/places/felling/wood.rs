@@ -124,7 +124,10 @@ impl Lay {
                         let steep = smooth(0.80, 0.45, up(x, z).y);
                         let k = (1.42 + 0.50 * fbm2(v2(x, z) * 0.16, 46, 3)) * mix(1.0, 0.62, steep);
                         let gold = smooth(-0.35, 0.45, noise2(v2(x, z) * 0.13, 47)) * (1.0 - steep);
-                        g.tint = [k, k * mix(1.02, 1.62, gold), k * mix(0.94, 1.22, gold)];
+                        // Leaves do not lie on a bank that steep: it is earth, in streaks.
+                        let y = lie(x, z);
+                        let k = k * mix(1.0, 0.78 + 0.34 * noise2(v2((x + z) * 0.35, y * 2.3), 48), steep);
+                        g.tint = [k * mix(1.0, 0.66, steep), k * mix(mix(1.02, 1.62, gold), 0.96, steep), k * mix(mix(0.94, 1.22, gold), 1.05, steep)];
                     }
                     g.vert(v3(x, lie(x, z), z), up(x, z), v2(x, z))
                 });

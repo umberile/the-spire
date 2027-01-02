@@ -51,7 +51,7 @@ pub const LAY: Lay = Lay {
     lie,
     outside,
     bare: |p| outside(p) < 0.4 && p.y > 7.5 && p.y < 12.5 || (p.y - CLEFT).abs() < 2.0,
-    rock: |p, n| n.y < 0.72 && outside(p) < 9.0 && (p.y > 5.0 || p.y < -14.0),
+    rock: |p, n| n.y < 0.72 && outside(p) < 70.0 && (p.y > 5.0 || p.y < -14.0 || outside(p) > 6.0),
 };
 pub fn on(x: f32, z: f32) -> Vec3 {
     LAY.on(x, z)

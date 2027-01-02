@@ -98,7 +98,7 @@ pub const LAY: Lay = Lay {
     lie,
     outside,
     bare: |p| water(p) < 0.5 || p.y < 7.0 && p.y > -3.4 && p.x > -3.2 && p.x < 6.6 || p.y < -14.9 && p.y > -24.0 && p.x.abs() < 3.4,
-    rock: |p, n| n.y < 0.62 && p.y < 4.0 && p.y > -48.0 && !(p.y < -28.5 && p.x.abs() < 2.2),
+    rock: |p, n| n.y < 0.66 && p.y < 40.0 && p.y > -48.0 && !(p.y < -28.5 && p.x.abs() < 2.2),
 };
 pub fn on(x: f32, z: f32) -> Vec3 {
     LAY.on(x, z)
