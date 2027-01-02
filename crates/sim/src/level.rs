@@ -1310,7 +1310,10 @@ impl AreaBuilder {
                 tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb).map(|t| Tri { tint: [c[0], c[1], c[2]], ..t }));
             }
         }
+        tris.shrink_to_fit();
         self.a.bvh = Bvh::build(tris);
+        self.a.mesh.verts.shrink_to_fit();
+        self.a.mesh.idx.shrink_to_fit();
         self.a
     }
 }

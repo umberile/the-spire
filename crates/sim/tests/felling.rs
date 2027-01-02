@@ -21,8 +21,12 @@ fn tower() -> Arc<World> {
     static T: OnceLock<Arc<World>> = OnceLock::new();
     T.get_or_init(|| Arc::new(places::by_name("approach").unwrap())).clone()
 }
+fn wood() -> Arc<World> {
+    static W: OnceLock<Arc<World>> = OnceLock::new();
+    W.get_or_init(|| Arc::new(places::by_name("felling").unwrap())).clone()
+}
 fn start() -> Bot {
-    Bot::new(Sim::new(Arc::new(places::by_name("felling").unwrap())))
+    Bot::new(Sim::new(wood()))
 }
 fn ok(b: &Bot, what: &str, r: Result<(), String>) {
     if let Err(e) = r {
@@ -43,7 +47,7 @@ fn the_felling_can_be_finished() {
 
 /// At a spot in it, with some of it done.
 fn at(p: Vec3, done: &[&str]) -> Bot {
-    let mut sim = Sim::new(Arc::new(places::by_name("felling").unwrap()));
+    let mut sim = Sim::new(wood());
     sim.flags.extend(done.iter().map(|f| f.to_string()));
     sim.player = Player::new(0, Iso::yaw(p, 0.0));
     sim.prev = sim.player;
@@ -265,7 +269,7 @@ fn a_game_left_in_the_old_wood_starts_at_the_landing() {
 fn nothing_below_sets_anything_off_up_here() {
     let all = tower();
     let n = all.area_named("the-felling").unwrap();
-    let wood = places::by_name("felling").unwrap();
+    let wood = wood();
     let ours: BTreeSet<&str> = wood.stopped.iter().map(|s| s.flag).chain(wood.rules.iter().map(|r| r.flag)).chain(wood.areas.iter().flat_map(|a| a.triggers.iter().map(|t| t.id))).chain(wood.strikes.iter().map(|s| s.flag)).collect();
     let below: BTreeSet<&str> = all.areas[..n].iter().flat_map(|a| a.triggers.iter().map(|t| t.id)).chain(all.rules[..all.rules.len() - wood.rules.len()].iter().map(|r| r.flag)).chain(all.stopped[..all.stopped.len() - wood.stopped.len()].iter().map(|s| s.flag)).collect();
     let both: Vec<_> = ours.intersection(&below).collect();
