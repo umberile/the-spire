@@ -40,18 +40,21 @@ const GUN: f32 = 0.95;
 /// The brow.
 pub const BANK: f32 = -33.6;
 pub const BROW: f32 = 3.5;
-pub const WELL: Vec3 = Vec3::new(5.6, BROW, -42.5);
-pub const BENCH: Vec3 = Vec3::new(-2.4, BROW, -38.6);
-pub const CUP: Vec3 = Vec3::new(-1.15, BROW + 0.78, -38.15);
+pub const WELL: Vec3 = Vec3::new(5.6, BROW, -50.0);
+pub const BENCH: Vec3 = Vec3::new(-2.4, BROW, -46.1);
+pub const CUP: Vec3 = Vec3::new(-1.15, BROW + 0.78, -45.65);
+/// The shed the ghost train is in, front and back, and its two doors.
+pub const SHED: (f32, f32) = (-38.4, -41.4);
+pub const DOORS: (f32, f32) = (-2.5, 2.5);
 /// The engine, its fire, and where the belt runs.
 const ENGINE: Vec3 = Vec3::new(-9.6, 0.0, -11.95);
 pub const FIRE: Vec3 = Vec3::new(-11.16, 1.02, -11.95);
 pub const BELT: Vec3 = Vec3::new(-5.9, 1.55, -11.0);
 /// A hill a good way off, with somebody on it.
-const FAR: Vec3 = Vec3::new(-7.0, 0.0, -86.0);
+const FAR: Vec3 = Vec3::new(-7.0, 0.0, -93.5);
 
 pub fn outside(p: Vec2) -> f32 {
-    let green = (p.x.abs() - 20.0).max(p.y - 29.0).max(-47.0 - p.y);
+    let green = (p.x.abs() - 20.0).max(p.y - 29.0).max(-54.5 - p.y);
     let lane = (p.x.abs() - 2.6).max(p.y - IN - 1.0).max(20.0 - p.y);
     green.min(lane)
 }
@@ -62,10 +65,10 @@ pub fn lie(x: f32, z: f32) -> f32 {
     let brow = BROW * smooth(BANK + 0.1 + easy, BANK - 0.5 - easy, z);
     let pit = 5.9 * smooth(1.75, 1.35, p.distance(v2(WELL.x, WELL.z)));
     // The far side falls away, and there is a hill beyond with nothing on it.
-    let gap = smooth(46.0, 9.0, (x - FAR.x * smooth(-47.0, -80.0, z)).abs()) * smooth(-46.0, -56.0, z);
+    let gap = smooth(46.0, 9.0, (x - FAR.x * smooth(-54.5, -87.5, z)).abs()) * smooth(-53.5, -63.5, z);
     let hill = 2.6 * smooth(0.0, 3.0, d + 0.3 * noise2(p * 0.7, 604)) + (d - 2.0).clamp(0.0, 40.0) * 0.11 + 1.3 * fbm2(p * 0.06, 601, 3) * smooth(1.8, 8.0, d) + 20.0 * smooth(38.0, 95.0, d);
     let q = (p - v2(FAR.x, FAR.z)) / v2(26.0, 15.0);
-    let view = -5.5 * smooth(-48.0, -60.0, z) + 11.0 * (-q.length_squared()).exp();
+    let view = -5.5 * smooth(-55.5, -67.5, z) + 11.0 * (-q.length_squared()).exp();
     brow - pit + mix(hill, view, gap) + 0.05 * noise2(p * 0.5, 602) + 0.03
 }
 pub const LAY: Lay = Lay { lie, outside, bare: |_| false, rock: |_, _| false };
@@ -84,26 +87,26 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
     b.a.turned = "There is nothing behind the hoardings but the backs of them.";
     for (lo, hi) in [
         (v3(-170.0, -20.0, -190.0), v3(-22.0, 90.0, 140.0)), (v3(22.0, -20.0, -190.0), v3(170.0, 90.0, 140.0)),
-        (v3(-22.0, -20.0, 42.5), v3(22.0, 90.0, 140.0)), (v3(-22.0, -20.0, -190.0), v3(22.0, 90.0, -49.5)),
+        (v3(-22.0, -20.0, 42.5), v3(22.0, 90.0, 140.0)), (v3(-22.0, -20.0, -190.0), v3(22.0, 90.0, -57.0)),
         (v3(-22.0, -20.0, 31.0), v3(-4.2, 90.0, 42.5)), (v3(4.2, -20.0, 31.0), v3(22.0, 90.0, 42.5)),
     ] {
         b.a.beyond.push((lo, hi));
     }
-    let clear = |p: Vec2| outside(p) < 2.0 || p.y < -47.0 && (p.x - FAR.x * smooth(-47.0, -80.0, p.y)).abs() < 15.0;
+    let clear = |p: Vec2| outside(p) < 2.0 || p.y < -54.5 && (p.x - FAR.x * smooth(-54.5, -87.5, p.y)).abs() < 15.0;
     let all = LAY.stand(vec![
         Stood { at: v2(-6.6, 33.5), sort: 1, turn: 2.0, size: 1.0, tone: 0.98 },
         Stood { at: v2(6.9, 32.5), sort: 2, turn: 4.0, size: 1.0, tone: 1.04 },
-        Stood { at: v2(-13.5, -42.5), sort: 0, turn: 1.0, size: 1.0, tone: 1.02 },
-        Stood { at: v2(14.5, -38.5), sort: 2, turn: 3.0, size: 1.0, tone: 0.96 },
+        Stood { at: v2(-13.5, -48.5), sort: 0, turn: 1.0, size: 1.0, tone: 1.02 },
+        Stood { at: v2(14.5, -45.5), sort: 2, turn: 3.0, size: 1.0, tone: 0.96 },
         // Round the shoulders of the hill across the way.
-        Stood { at: v2(-27.0, -78.0), sort: 1, turn: 1.4, size: 1.0, tone: 1.02 },
-        Stood { at: v2(-23.5, -88.0), sort: 0, turn: 5.0, size: 1.0, tone: 0.94 },
-        Stood { at: v2(-32.0, -86.0), sort: 2, turn: 0.4, size: 1.0, tone: 1.05 },
-        Stood { at: v2(13.0, -76.0), sort: 2, turn: 2.6, size: 1.0, tone: 0.98 },
-        Stood { at: v2(9.5, -90.0), sort: 1, turn: 3.9, size: 1.0, tone: 1.05 },
-        Stood { at: v2(18.0, -86.0), sort: 0, turn: 0.9, size: 1.0, tone: 0.96 },
-    ], (210, 90), v2(0.0, -12.0), 105.0, 5490, &clear);
-    b.solid("ground", Support::Shell, |g| LAY.land(g, &[(-60.0, -24.0, 1.6), (-24.0, 2.0, 0.9), (2.0, 9.2, 0.4), (9.2, 24.0, 0.9), (24.0, 60.0, 1.6)], &[(-95.0, -46.8, 1.6), (-46.8, -40.0, 0.4), (-40.0, -34.4, 0.8), (-34.4, -32.8, 0.2), (-32.8, 42.0, 0.9)], v2(-130.0, -170.0), v2(130.0, 130.0)));
+        Stood { at: v2(-27.0, -85.5), sort: 1, turn: 1.4, size: 1.0, tone: 1.02 },
+        Stood { at: v2(-23.5, -95.5), sort: 0, turn: 5.0, size: 1.0, tone: 0.94 },
+        Stood { at: v2(-32.0, -93.5), sort: 2, turn: 0.4, size: 1.0, tone: 1.05 },
+        Stood { at: v2(13.0, -83.5), sort: 2, turn: 2.6, size: 1.0, tone: 0.98 },
+        Stood { at: v2(9.5, -97.5), sort: 1, turn: 3.9, size: 1.0, tone: 1.05 },
+        Stood { at: v2(18.0, -93.5), sort: 0, turn: 0.9, size: 1.0, tone: 0.96 },
+    ], (210, 90), v2(0.0, -17.0), 108.0, 5490, &clear);
+    b.solid("ground", Support::Shell, |g| LAY.land(g, &[(-60.0, -24.0, 1.6), (-24.0, 2.0, 0.9), (2.0, 9.2, 0.4), (9.2, 24.0, 0.9), (24.0, 60.0, 1.6)], &[(-103.0, -54.3, 1.6), (-54.3, -46.3, 0.4), (-46.3, -34.4, 0.8), (-34.4, -32.8, 0.2), (-32.8, 42.0, 0.9)], v2(-130.0, -170.0), v2(130.0, 130.0)));
     b.ghost("roots", Support::Fixed, |g| LAY.roots(g, &all));
     b.rough("trunks", Support::Rests, |g| LAY.trunks(g, &all, &|_| 3.6));
     way(&mut b, "back", Iso::yaw(v3(0.0, lie(0.0, IN), IN), PI), true, 7.5, 7.5, 2413);
@@ -115,18 +118,20 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
     slide(w, &mut b, area);
     boat(w, &mut b, area);
     about(w, &mut b, area);
+    shed(w, &mut b, area);
     brow(w, &mut b, area);
 
     b.a.triggers.push(Trigger { id: "fair-in", center: on(0.0, 31.0) + Vec3::Y, half: v3(4.0, 2.0, 1.4), text: "A whole fair, with the music stopped in the middle of a bar.", checkpoint: true });
     b.a.triggers.push(Trigger { id: "fair-1", center: on(0.0, 7.5) + Vec3::Y, half: v3(5.0, 1.6, 1.6), text: "", checkpoint: true });
     b.a.triggers.push(Trigger { id: "fair-2", center: v3(0.0, TOP + 1.0, -20.0), half: v3(1.5, 1.2, 1.5), text: "You can see everything from here that has been waiting for you, all the way down to the river.", checkpoint: true });
     b.a.triggers.push(Trigger { id: "fair-3", center: on(0.0, -24.0) + Vec3::Y, half: v3(6.0, 1.6, 1.0), text: "", checkpoint: true });
-    b.a.triggers.push(Trigger { id: "fair-4", center: v3(0.0, BROW + 1.0, -36.0), half: v3(6.0, 1.6, 1.8), text: "A bench, where you can see all the way up.", checkpoint: true });
+    b.a.triggers.push(Trigger { id: "fair-4", center: v3(0.0, BROW + 1.0, -36.4), half: v3(6.0, 1.6, 1.8), text: "", checkpoint: true });
+    b.a.triggers.push(Trigger { id: "fair-5", center: v3(0.0, BROW + 1.0, -43.4), half: v3(6.0, 1.6, 1.6), text: "A bench, where you can see all the way up.", checkpoint: true });
     for (name, path) in [
         ("up the lane", vec![on(0.0, 34.0), on(0.0, 26.0), on(0.0, 21.2)]),
         ("across", vec![on(0.0, 8.8), on(3.6, 4.0), on(0.0, -2.0), on(0.0, -8.6)]),
         ("to the engine", vec![on(0.0, -4.0), on(-7.0, -7.0), on(-13.0, -9.4), on(-12.4, -11.9)]),
-        ("up top", vec![on(0.0, -35.0), on(-1.0, -37.4), on(3.0, -38.0), on(5.6, -38.6)]),
+        ("up top", vec![on(DOORS.1, -42.4), on(-1.0, -44.9), on(3.0, -45.5), on(5.6, -46.1)]),
     ] {
         b.opening(name, &path);
     }
@@ -136,9 +141,9 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
     }
     w.areas[area] = b.finish();
     w.areas[area].name = "the-fair";
-    let bald = |p: Vec2| p.distance(v2(WELL.x, WELL.z)) < 2.7 || p.distance(v2(RIDE.x, RIDE.z)) < 5.2 || (p.x + 0.1).abs() < 1.1 && p.y < -9.0 && p.y > -12.0;
-    LAY.loose(w, area, (v2(-20.0, -47.0), v2(20.0, 40.0)), 7600, &bald);
-    LAY.bracken(w, area, (v2(-30.0, -60.0), v2(30.0, 46.0)), 2600, &|p| outside(p) > 1.0 && !(p.y < -45.0 && p.x.abs() < 9.0));
+    let bald = |p: Vec2| p.y < SHED.0 + 0.3 && p.y > SHED.1 - 0.3 && p.x.abs() < 5.8 || p.distance(v2(WELL.x, WELL.z)) < 2.7 || p.distance(v2(RIDE.x, RIDE.z)) < 5.2 || (p.x + 0.1).abs() < 1.1 && p.y < -9.0 && p.y > -12.0;
+    LAY.loose(w, area, (v2(-20.0, -54.5), v2(20.0, 40.0)), 7600, &bald);
+    LAY.bracken(w, area, (v2(-30.0, -67.0), v2(30.0, 46.0)), 2600, &|p| outside(p) > 1.0 && !(p.y < -52.5 && p.x.abs() < 9.0));
     air(w, area);
     area
 }
@@ -241,7 +246,7 @@ fn hoardings(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }
     }
     seen(w, area, "every lamp", Iso::ID, g.mesh, Motion::Here, Drive::Flag("evening"), 1.0, Noise::None);
-    for (p, r) in [(RIDE + v3(0.0, 3.0, 5.4), 9.0f32), (RIDE + v3(0.0, 3.0, -5.4), 9.0), (HUB, 14.0), (SLIDE + v3(0.0, 3.0, -3.0), 9.0), (v3(0.0, 3.4, -4.5), 13.0), (v3(0.0, 3.6, 3.0), 12.0), (v3(0.0, BROW + 2.6, -35.5), 8.0)] {
+    for (p, r) in [(RIDE + v3(0.0, 3.0, 5.4), 9.0f32), (RIDE + v3(0.0, 3.0, -5.4), 9.0), (HUB, 14.0), (SLIDE + v3(0.0, 3.0, -3.0), 9.0), (v3(0.0, 3.4, -4.5), 13.0), (v3(0.0, 3.6, 3.0), 12.0), (v3(0.0, BROW + 2.8, -36.6), 9.0), (v3(0.0, BROW + 2.8, -43.4), 9.0)] {
         b.a.beacons.push(Beacon { flag: "evening", pos: p, size: 0.0, color: v3(1.0, 0.66, 0.30) * 1.2, reach: r });
     }
 }
@@ -419,7 +424,10 @@ fn gallopers(w: &mut World, b: &mut AreaBuilder, area: usize) {
     }
     g.mat(Mat::Wax, GOLD);
     g.at(Vec3::Y * 6.0, |g| g.lathe(&[v2(0.0, -0.05), v2(0.14, 0.05), v2(0.16, 0.16), v2(0.05, 0.32), v2(0.02, 0.9), v2(0.0, 0.92)], 14));
+    g.mat(Mat::Wax, [0.84, 0.78, 0.62]);
+    g.bevel(v3(-1.42, 3.33, 5.20), v3(1.42, 3.61, 5.76), 0.012);
     let k = both(w, area, "gallopers", Iso::new(RIDE, Quat::IDENTITY), own(g.mesh), h.mesh, Motion::Turn { axis: Vec3::Y, angle: PI }, Drive::Flag("gallop"), 0.26, Noise::Engine);
+    b.a.signs.push(Sign { text: "DO NOT RIDE IT BACKWARDS", pose: Iso::new(v3(0.0, 3.47, 5.7605), Quat::IDENTITY), w: 2.6, h: 0.2, size: 0.15, ink: [0.20, 0.07, 0.05], on: Some(k), ..Default::default() });
     w.stopped.push(Stopped { parts: vec![k], flag: "gallop", words: ["Let it go round", "Let it go back"], ..Default::default() });
     b.solid("under the gallopers", Support::Rests, |g| {
         g.mat(Mat::Wood, shade(OLD, 0.7));
@@ -894,7 +902,6 @@ fn about(w: &mut World, b: &mut AreaBuilder, area: usize) {
     }));
     b.a.signs.push(Sign { text: "PAY HERE", pose: Iso::new(p + Quat::from_rotation_y(0.25) * v3(0.0, 2.185, 0.6425), Quat::from_rotation_y(0.25)), w: 1.4, h: 0.24, size: 0.16, ink: [0.20, 0.07, 0.05], ..Default::default() });
     b.interact(Interact::new("pay-box", "Look in the pay-box", Verb::Listen(&["A cash tin, a cushion, and half a pasty. In the tin is one coin, with a likeness on it that you have begun to recognise, and a note: \"For the wheel. Keep the change. C. V.\" There would not have been any."]), p + v3(0.1, 1.15, 0.45), 0.5, 2.6));
-    b.a.signs.push(Sign { text: "DO NOT RIDE IT BACKWARDS", pose: Iso::new(v3(0.0, 3.47, RIDE.z + 5.72), Quat::IDENTITY), w: 2.6, h: 0.2, size: 0.15, ink: [0.96, 0.84, 0.50], ..Default::default() });
     b.interact(Interact::new("backwards", "Look at the little shoes", Verb::Listen(&["A man's boots, size ten, side by side on the grass where he got on. Next to them, where he got off, a pair of very small ones. There is a grey hair on the step."]), on(3.4, 20.9) + Vec3::Y * 0.15, 0.40, 2.6));
     let shoe = props::boot();
     b.solid("boots on the grass", Support::Rests, |g| {
@@ -948,6 +955,79 @@ fn about(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.interact(Interact::new("tall-hat", "Look at the prizes", Verb::Listen(&["A tall black hat, put down on its crown among the jugs. A leaf or two has blown into it. What is coming out of it, one after another, is small clouds. It has been nobody's turn to wonder about it since Thursday."]), c + v3(0.0, 1.05, 0.0), 0.62, 2.9));
     // Toffee apples, in the grass, where somebody put them down to point.
     notice(b, "fair-tally", "Read the slate", "fair-tally", Iso::yaw(on(-8.2, 11.6), 0.7));
+}
+
+/// The ghost train, from outside: a shed with a great deal of paint on it.
+fn shed(w: &mut World, b: &mut AreaBuilder, area: usize) {
+    let (z0, z1) = SHED;
+    let (half, high) = (5.3f32, 3.5f32);
+    let y = BROW;
+    const NIGHT: Tint = [0.10, 0.11, 0.20];
+    b.solid("ghost train", Support::Shell, |g| {
+        for (z, x, turn) in [(z0 - 0.1, DOORS.0, 0.0f32), (z1 + 0.1, DOORS.1, PI)] {
+            g.place(v3(0.0, y, z), Quat::from_rotation_y(turn), |g| {
+                g.mat(Mat::Wax, NIGHT);
+                g.wall(-half, half, -0.5, high, 0.20, &[Hole { x: if turn > 0.0 { -x } else { x }, ..super::train::DOOR }]);
+            });
+        }
+        g.mat(Mat::Wood, shade(NIGHT, 1.2));
+        for s in [-1.0f32, 1.0] {
+            g.boxy(v3((s * half).min(s * (half - 0.2)), y - 0.5, z1 + 0.2), v3((s * half).max(s * (half - 0.2)), y + high, z0 - 0.2));
+        }
+        g.mat(Mat::Slate, [0.20, 0.20, 0.24]);
+        g.boxy(v3(-half - 0.1, y + high - 0.01, z1 - 0.1), v3(half + 0.1, y + high + 0.08, z0 + 0.1));
+    });
+    b.solid("ghost train front", Support::Fixed, |g| g.at(v3(0.0, y, z0), |g| {
+        let trim: Tint = [0.52, 0.42, 0.16];
+        // Hills, along the foot of it, and ghosts going over them.
+        for (x, k, sad) in [(0.1f32, 1.15f32, false), (1.75, 0.92, true), (3.4, 1.05, false)] {
+            g.place(v3(x, 0.62 + 0.12 * (x * 2.0).sin(), 0.030), Quat::from_rotation_z(-0.10), |g| super::train::board_ghost(g, k, sad));
+        }
+        g.mat(Mat::Wax, [0.05, 0.12, 0.09]);
+        for k in 0..9 {
+            let (a, c) = (-1.45 + 0.75 * k as f32, (-1.45 + 0.75 * (k + 1) as f32).min(half - 0.02));
+            let h = |x: f32| 0.58 + 0.20 * (x * 1.3).sin() + 0.08 * (x * 3.1).sin();
+            if c > a {
+                g.quad(v3(a, -0.3, 0.055), v3(c, -0.3, 0.055), v3(c, h(c), 0.055), v3(a, h(a), 0.055));
+                g.quad(v3(a, h(a), 0.055), v3(c, h(c), 0.055), v3(c, h(c), 0.0), v3(a, h(a), 0.0));
+            }
+        }
+        g.mat(Mat::Wax, trim);
+        for (a, c) in [(v3(-half - 0.05, high - 0.12, 0.0), v3(half + 0.05, high + 0.10, 0.10)), (v3(-half - 0.05, -0.3, 0.0), v3(-half + 0.14, high, 0.08)), (v3(half - 0.14, -0.3, 0.0), v3(half + 0.05, high, 0.08))] {
+            g.bevel(a, c, 0.015);
+        }
+        for s in [-1.0f32, 1.0] {
+            g.bevel(v3(DOORS.0 + s * 1.03 - 0.08, -0.3, 0.0), v3(DOORS.0 + s * 1.03 + 0.08, 2.45, 0.09), 0.012);
+        }
+        g.bevel(v3(DOORS.0 - 1.11, 2.36, 0.0), v3(DOORS.0 + 1.11, 2.52, 0.10), 0.012);
+        // A board along the top, for the name of it.
+        g.mat(Mat::Wax, [0.46, 0.10, 0.08]);
+        g.bevel(v3(-3.6, high + 0.05, -0.16), v3(3.6, high + 1.05, -0.04), 0.02);
+        g.mat(Mat::Wood, [0.50, 0.40, 0.28]);
+        for x in [-2.8f32, 2.8] {
+            g.bar(v3(x, high + 0.9, -0.16), v3(x, high + 0.06, -0.95), 0.03, 0.03, 7);
+        }
+    }));
+    b.a.signs.push(Sign { text: "THE GHOST TRAIN", pose: Iso::new(v3(0.0, y + high + 0.55, z0 - 0.0385), Quat::IDENTITY), w: 7.0, h: 0.8, size: 0.62, ink: [2.0, 6.4, 3.4], ..Default::default() });
+    b.solid("ghost train back", Support::Fixed, |g| g.place(v3(0.0, y, z1), Quat::from_rotation_y(PI), |g| {
+        g.mat(Mat::Wood, [0.40, 0.34, 0.27]);
+        for s in [-1.0f32, 1.0] {
+            g.bevel(v3(-DOORS.1 + s * 1.03 - 0.07, -0.3, 0.0), v3(-DOORS.1 + s * 1.03 + 0.07, 2.45, 0.07), 0.010);
+        }
+        g.bevel(v3(-DOORS.1 - 1.10, 2.36, 0.0), v3(-DOORS.1 + 1.10, 2.50, 0.08), 0.010);
+        for x in [-half + 0.1, 0.2, 1.9, 3.6, half - 0.1] {
+            g.bevel(v3(x - 0.05, -0.3, 0.0), v3(x + 0.05, high, 0.06), 0.010);
+        }
+    }));
+    b.a.signs.push(Sign { text: "WAY OUT\nMind your head.\nNot that anybody does.", pose: Iso::new(v3(-1.05, y + 1.6, z1 - 0.0105), Quat::from_rotation_y(PI)), w: 1.4, h: 0.7, size: 0.135, ink: [5.0, 4.4, 2.0], ..Default::default() });
+    b.solid("third hoarding", Support::Rests, |g| {
+        for (x0, x1, s) in [(-22.0f32, -half - 0.02, 5u64), (half + 0.02, 22.0, 6)] {
+            g.at(Vec3::Y * y, |g| hoarding(g, x0, x1, (z0 + z1) * 0.5, 3.2, s));
+        }
+    });
+    b.portal("train", Iso::yaw(v3(DOORS.0, y, z0 - 0.1), 0.0), super::train::DOOR);
+    b.portal("train, out", Iso::yaw(v3(DOORS.1, y, z1 + 0.1), PI), super::train::DOOR);
+    let _ = (w, area);
 }
 
 fn brow(w: &mut World, b: &mut AreaBuilder, area: usize) {
@@ -1041,7 +1121,7 @@ fn brow(w: &mut World, b: &mut AreaBuilder, area: usize) {
     seen(w, area, "two people", Iso::new(top - Vec3::Y * 0.06, Quat::IDENTITY), g.mesh, Motion::Here, Drive::Flag("evening"), 1.0, Noise::None);
     b.a.beacons.push(Beacon { flag: "evening", pos: top + v3(0.02, 0.16, 0.55), size: 0.30, color: v3(1.0, 0.62, 0.26) * 1.6, reach: 4.5 });
     // Something to look at them through.
-    let eye = on(-3.9, -45.4);
+    let eye = on(-3.9, -52.9);
     let aim = Quat::from_rotation_y((-(FAR.x - eye.x)).atan2(-(FAR.z - eye.z)));
     b.solid("telescope", Support::Rests, |g| g.place(eye, aim, |g| {
         g.mat(Mat::Iron, BLACK);
@@ -1086,13 +1166,13 @@ fn brow(w: &mut World, b: &mut AreaBuilder, area: usize) {
 
 fn air(w: &mut World, area: usize) {
     let clear = |p: Vec3| {
-        (p - RIDE).with_y(0.0).length() > 6.0 && !(p.x.abs() < 2.4 && (p - HUB).with_x(0.0).length() < ARM + 2.6) && (p - SLIDE).with_y(0.0).length() > 3.2 && !(p.x.abs() < 1.8 && p.z < -24.0 && p.z > -35.0)
+        (p - RIDE).with_y(0.0).length() > 6.0 && !(p.x.abs() < 2.4 && (p - HUB).with_x(0.0).length() < ARM + 2.6) && (p - SLIDE).with_y(0.0).length() > 3.2 && !(p.x.abs() < 1.8 && p.z < -24.0 && p.z > -35.0) && !(p.x.abs() < 6.2 && p.z < -37.6 && p.z > -42.2 && p.y < BROW + 5.5)
     };
     for (i, (id, lo, hi, n)) in [
         ("fair-air-0", v3(-9.0, 0.2, 20.5), v3(9.0, 10.0, 37.0), 420usize),
         ("fair-air-1", v3(-18.0, 0.4, -4.0), v3(18.0, 13.0, 10.0), 620),
         ("fair-air-2", v3(-18.0, 0.4, -18.5), v3(18.0, 15.0, -4.0), 620),
-        ("fair-air-3", v3(-14.0, 3.9, -46.0), v3(14.0, 15.0, -34.0), 520),
+        ("fair-air-3", v3(-14.0, 3.9, -53.5), v3(14.0, 15.0, -34.0), 520),
     ].into_iter().enumerate() {
         let m = wood::aloft(lie, lo, hi, n, 2520 + i as u64, &clear);
         seen(w, area, id, Iso::ID, m, Motion::Slide(v3(-3.0, lo.y - hi.y - 2.0, -3.0)), Drive::Flag("evening"), 0.18, Noise::None);

@@ -14,8 +14,10 @@ pub mod kit;
 pub mod level;
 pub mod mill;
 pub mod rooms;
+pub mod shore;
 pub mod slip;
 pub mod town;
+pub mod train;
 pub mod well;
 pub mod tree;
 pub mod wood;
@@ -95,8 +97,13 @@ pub fn build() -> World {
     w.link((town, "window"), (house, "window"));
     let fair = fair::build(&mut w, &woods);
     w.link((house, "on"), (fair, "back"));
+    let train = train::build(&mut w);
+    w.link((fair, "train"), (train, "in"));
+    w.link((train, "out"), (fair, "train, out"));
     let street = well::street(&mut w);
     w.link((fair, "well"), (street, "green"));
+    let shore = shore::build(&mut w, &woods);
+    w.link((shore, "on"), (0, "back"));
     w
 }
 
@@ -144,7 +151,8 @@ fn clearing(w: &mut World) -> wood::Wood {
         }
     });
     kit::way(&mut b, "on", Iso::yaw(ON, 0.0), false, 8.5, 9.0, 1800);
-    gate(&mut b);
+    let back = lane(44.2);
+    kit::way(&mut b, "back", Iso::yaw(v3(back, lie(back, 44.2), 44.2), PI), true, 8.5, 9.0, 1801);
     bits(&mut b);
     camp(&mut b);
 
@@ -191,26 +199,6 @@ fn wait_for_him(w: &mut World, b: &mut AreaBuilder) {
     let k = kit::both(w, 0, "slewed log", Iso::new(pin, Quat::IDENTITY), g.mesh, h.mesh, Motion::Turn { axis: Vec3::Y, angle: -1.42 }, Drive::Flag("seated"), 0.7, Noise::Tree);
     w.stopped.push(Stopped { parts: vec![k], flag: "slewed", words: ["Let it roll", "Let it roll"], held: ("seated", "It rocks, and stays. There is a notice beside it that seems to be meant for it."), until: "seated", ..Default::default() });
     kit::notice(b, "wait", "Read the notice", "felling-wait", Iso::yaw(v3(-0.3, lie(-0.3, -36.6), -36.6), 0.15));
-}
-
-/// The way one came in by, shut.
-fn gate(b: &mut AreaBuilder) {
-    let at = Iso::yaw(v3(lane(44.2), lie(lane(44.2), 44.2), 44.2), 0.0);
-    b.solid("field gate", Support::Rests, |g| g.place(at.p, at.q, |g| {
-        g.mat(Mat::Wood, [0.66, 0.62, 0.54]);
-        for x in [-2.3f32, 2.3] {
-            g.bevel(v3(x - 0.10, -0.6, -0.10), v3(x + 0.10, 1.52, 0.10), 0.014);
-        }
-        for (i, y) in [0.22f32, 0.50, 0.78, 1.08].into_iter().enumerate() {
-            g.bevel(v3(-2.22, y, -0.022), v3(2.22, y + 0.10 + 0.02 * (i == 3) as u8 as f32, 0.022), 0.006);
-        }
-        g.bar(v3(-2.1, 0.26, 0.045), v3(2.1, 1.14, 0.045), 0.034, 0.034, 6);
-        g.mat(Mat::Iron, [0.25, 0.23, 0.22]);
-        for y in [0.55f32, 1.14] {
-            g.bevel(v3(-2.30, y - 0.022, 0.024), v3(-1.66, y + 0.022, 0.034), 0.004);
-        }
-    }));
-    b.solid("gate stop", Support::Fixed, |g| g.boxy(at.p + v3(-3.6, 0.0, 0.35), at.p + v3(3.6, 4.0, 0.5))).unseen = true;
 }
 
 /// Things put down, and things that never got there.

@@ -10,6 +10,7 @@ pub mod haul;
 pub mod mill;
 pub mod fair;
 pub mod house;
+pub mod shore;
 pub mod slip;
 pub mod town;
 pub mod greenwood;

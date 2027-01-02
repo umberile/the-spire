@@ -1,6 +1,5 @@
 //! The Haul, from the lane to the far side of the split.
 use super::felling::{force, touch};
-use glam::Vec3;
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 use spire_sim::places::felling::haul::*;

@@ -1,6 +1,5 @@
 //! Mrs Aske's: the wardrobe on the stairs, a key that was not caught, and out.
 use super::felling::{force, touch};
-use glam::Vec3;
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 use spire_sim::places::felling::house::*;

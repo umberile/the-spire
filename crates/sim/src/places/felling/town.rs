@@ -998,8 +998,14 @@ fn about(w: &mut World, b: &mut AreaBuilder, area: usize) {
         }));
         b.a.beacons.push(Beacon { flag: "evening", pos: v3(x, 2.95, z), size: 0.16, color: v3(1.0, 0.66, 0.30) * 1.5, reach: 8.0 });
     }
-    // Something on the wall of the market hall, in chalk.
-    b.a.signs.push(Sign { text: "LOST, one afternoon.\nFinder please say when.", pose: Iso::new(v3(-7.3, 1.55, -28.585), Quat::IDENTITY), w: 2.6, h: 0.7, size: 0.17, ink: [0.88, 0.86, 0.80], ..Default::default() });
+    // Something on the wall of the market hall.
+    b.solid("lost board", Support::Fixed, |g| {
+        g.mat(Mat::Wood, shade(OLD, 1.1));
+        g.bevel(v3(-8.35, 1.24, -28.62), v3(-6.25, 1.86, -28.575), 0.008);
+        g.mat(Mat::Paper, [0.84, 0.80, 0.68]);
+        g.boxy(v3(-8.27, 1.30, -28.58), v3(-6.33, 1.80, -28.571));
+    });
+    b.a.signs.push(Sign { text: "LOST, one afternoon.\nFinder please say when.", pose: Iso::new(v3(-7.3, 1.55, -28.5705), Quat::IDENTITY), w: 1.8, h: 0.44, size: 0.15, ink: [0.14, 0.11, 0.10], ..Default::default() });
 }
 
 fn air(w: &mut World, area: usize) {

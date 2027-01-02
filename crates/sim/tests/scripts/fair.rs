@@ -56,11 +56,43 @@ pub fn boats(b: &mut Bot) -> Res {
     touch(b, BOAT + v3(0.62, 0.7, -0.5))?;
     b.need("swing")?;
     b.wait(2.8);
-    b.path(&[v3(0.0, BROW, BANK - 1.0), on(0.0, -37.0)])
+    b.path(&[v3(0.0, BROW, BANK - 1.0), on(0.0, -36.6)])
+}
+
+/// In at the front of the ghost train and out at the back.
+pub fn train(b: &mut Bot) -> Res {
+    use spire_sim::places::felling::train::{by, CANDLE, ONE, SPIDER, TWO};
+    b.path(&[on(DOORS.0, -36.8)])?;
+    b.go_through("train")?;
+    b.path(&[v3(0.2, 0.0, -1.2)])?;
+    b.use_thing("train-rules")?;
+    b.path(&[by(1.9, 0.0, 0.0), by(ONE.0, 0.0, 0.22)])?;
+    touch(b, by(ONE.0, 0.60, 0.7))?;
+    b.need("train:one")?;
+    b.wait(9.2);
+    // Out at the back of it, and round.
+    b.path(&[by(ONE.1 - 1.5, 0.0, 0.0), by(ONE.1 - 1.3, -1.3, 0.0), by(ONE.1 + 0.6, -1.3, 0.0)])?;
+    b.use_thing("jaws")?;
+    touch(b, SPIDER)?;
+    b.need("train:spider")?;
+    b.wait(1.6);
+    b.path(&[by(ONE.1 + 1.5, -0.5, 0.0), by(ONE.1 + 4.6, -0.3, 0.0), v3(19.4, 0.0, -15.6)])?;
+    b.use_thing("train-fire")?;
+    b.burn(CANDLE)?;
+    b.need("train:doors")?;
+    b.wait(1.3);
+    b.path(&[by(TWO.0 - 1.6, 0.0, 0.0), by(TWO.0, 0.0, 0.22)])?;
+    touch(b, by(TWO.0, 0.60, 0.7))?;
+    b.need("train:two")?;
+    b.wait(10.4);
+    b.path(&[by(TWO.1 - 1.5, 0.0, 0.0), by(TWO.1 - 1.4, -0.9, 0.0)])?;
+    b.use_thing("gentleman")?;
+    b.path(&[by(TWO.1 - 1.3, 1.3, 0.0), by(TWO.1 + 1.0, 1.3, 0.0), by(TWO.1 + 1.6, 0.0, 0.0)])?;
+    b.go_through("out")
 }
 
 pub fn tea(b: &mut Bot) -> Res {
-    b.path(&[on(-1.6, -37.2)])?;
+    b.path(&[on(DOORS.1, -42.8), on(-1.6, -44.7)])?;
     b.use_thing("fair-bench")?;
     touch(b, CUP)?;
     b.need("tea-down")?;
@@ -72,7 +104,7 @@ pub fn tea(b: &mut Bot) -> Res {
 
 pub fn well(b: &mut Bot) -> Res {
     use spire_sim::places::felling::well::{GATE, PLUMB};
-    b.path(&[on(3.0, -37.6), WELL + v3(0.0, 0.06, 2.9), WELL + v3(0.0, 0.86, 1.15)])?;
+    b.path(&[on(3.0, -45.1), WELL + v3(0.0, 0.06, 2.9), WELL + v3(0.0, 0.86, 1.15)])?;
     b.wait(1.5);
     b.walk(WELL + v3(0.0, 0.86, 0.0), 0.05, 4.0, |s| s.world.areas[s.player.area].name == "under-the-well")?;
     b.wait(2.0);

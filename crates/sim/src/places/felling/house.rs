@@ -613,7 +613,7 @@ fn kitchen(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.mat(Mat::Slate, [0.16, 0.17, 0.18]);
         g.boxy(v3(-0.22, -0.30, 0.0), v3(0.22, 0.30, 0.0125));
     }));
-    b.a.signs.push(Sign { text: "flour\nbuttons\nstring\n\nHome by FIVE.\nI mean it.", pose: Iso::new(p + Vec3::X * 0.0135, Quat::from_rotation_y(FRAC_PI_2)), w: 0.42, h: 0.56, size: 0.062, ink: [0.90, 0.90, 0.86], ..Default::default() });
+    b.a.signs.push(Sign { text: "flour\nbuttons\nstring\n\nHome by FIVE.\nI mean it.", pose: Iso::new(p + Vec3::X * 0.0135, Quat::from_rotation_y(FRAC_PI_2)), w: 0.42, h: 0.56, size: 0.062, ink: [4.4, 4.3, 4.0], ..Default::default() });
     // How tall he has been, on the door-post.
     b.ghost("marks on the door-post", Support::Fixed, |g| {
         g.mat(Mat::Paper, [0.88, 0.80, 0.62]);

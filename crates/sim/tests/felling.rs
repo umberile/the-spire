@@ -12,7 +12,7 @@ use spire_sim::sim::{Event, Sim};
 use std::sync::Arc;
 
 mod scripts;
-use scripts::{crown, fair, felling, haul, house, mill, slip, town};
+use scripts::{crown, fair, felling, haul, house, mill, shore, slip, town};
 
 fn start() -> Bot {
     Bot::new(Sim::new(Arc::new(places::by_name("felling").unwrap())))
@@ -28,8 +28,13 @@ fn ok(b: &Bot, what: &str, r: Result<(), String>) {
 #[test]
 fn the_felling_can_be_finished() {
     let mut b = start();
+    let n = b.sim.world.areas.iter().position(|a| a.name == "the-ride").unwrap();
+    b.sim.player = Player::new(n, b.sim.world.areas[n].spawn);
     for (what, f) in [
-        ("lane", felling::lane as fn(&mut Bot) -> _),
+        ("the wave", shore::wave as fn(&mut Bot) -> _),
+        ("the road", shore::road),
+        ("the snow", shore::snow),
+        ("lane", felling::lane),
         ("bridge", felling::bridge),
         ("gap", felling::gap),
         ("ride", felling::ride),
@@ -73,6 +78,7 @@ fn the_felling_can_be_finished() {
         ("the wheel", fair::wheel),
         ("the slide", fair::slide),
         ("the boats", fair::boats),
+        ("the ghost train", fair::train),
         ("the tea", fair::tea),
         ("down the well", fair::well),
     ] {

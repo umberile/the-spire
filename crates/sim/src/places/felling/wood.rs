@@ -87,7 +87,7 @@ impl Lay {
     pub fn on(&self, x: f32, z: f32) -> Vec3 {
         v3(x, (self.lie)(x, z), z)
     }
-    fn up(&self, x: f32, z: f32) -> Vec3 {
+    pub fn up(&self, x: f32, z: f32) -> Vec3 {
         let lie = self.lie;
         v3(lie(x - 0.25, z) - lie(x + 0.25, z), 0.5, lie(x, z - 0.25) - lie(x, z + 0.25)).normalize()
     }

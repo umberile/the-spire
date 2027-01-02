@@ -395,6 +395,30 @@ Children half price. Gentlemen with worlds, full price, and they can queue.
 
 ~She went up this way with a cup in her hand, sir or madam, and never looked round. If you see it, it is the blue one. D. O."),
 
+    // The shore.
+    d("shore-toll", "The toll keeper's notice", Kind::Letter,
+"The bar was going UP when it stopped, which is a mercy, because I had been going to put it DOWN.
+
+There is a cart on the road behind it with nobody on it. I do not know whose. It had been left at the top with a stone under the wheel and somebody wanted the stone.
+
+I have worked it out and there is time for me to get out of the way. I have therefore got out of the way.
+
+Would whoever moves the one please think about the other."),
+    d("shore-snow", "The watchman's notice", Kind::Letter,
+"ROAD CLOSED. SNOW.
+
+It is not from here. There is a wardrobe up in the town with a door that does not shut, and it gets out.
+
+I have laid a fire. I have not lit it, since it is September, and I will not be made a fool of."),
+    d("shore-card", "A postcard, not sent", Kind::Letter,
+"Dear Aunt,
+
+Weather bracing. There is a wave here which has been about to come over the wall since we sat down, and Gerald will not move the chairs.
+
+They say that if you touch a thing it goes, and that if you touch it again it comes back, and that it does not mind which. Gerald says it is not a toy.
+
+A gentleman in a good coat has been up and down the front all afternoon choosing things. He asked if we were using the sunset."),
+
     // The fair.
     d("fair-bill", "The bill", Kind::Letter,
 "THE FAIR
@@ -436,6 +460,22 @@ THURS. The gentleman wished to know what it would cost to keep it. I said keep w
 He said he would see about that.
 
 THURS. Quiet."),
+    d("train-rules", "The rules of the ghost train", Kind::Letter,
+"Arms IN. Legs IN. Heads are at your own discretion.
+
+The ghosts are boards. The bats are leather. The gentleman on the piano is real but he is past minding.
+
+Do not feed the spider. It is what opens the MOUTH, by its own weight, on the way down, and it will not do it if it has had its dinner.
+
+If the car stops, the car has stopped."),
+    d("train-fire", "In case of fire", Kind::Letter,
+"IN CASE OF FIRE the doors will open by themselves. There is a cord, and a candle under the cord.
+
+We have not had a fire.
+
+It has been pointed out to me, by a gentleman going round for the second time, that the candle is not lit, and that in case of fire we should therefore all be burned. I said that if there were a fire the candle would be the least of it.
+
+He laughed for some time. I did not care for it."),
     d("fair-bench", "A card, left on the bench", Kind::Letter,
 "I sat with her for a little. She makes a good cup of tea and had forgotten she was holding it.
 

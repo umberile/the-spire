@@ -176,7 +176,7 @@ fn skiff_hull() -> Mesh {
 }
 
 /// A small bell on an iron arm, out along +z from the post it is on.
-fn landing_bell(g: &mut Geo) {
+pub fn landing_bell(g: &mut Geo) {
     g.mat(Mat::Iron, IRON);
     g.bar(v3(0.0, 0.0, -0.05), v3(0.0, 0.03, 0.20), 0.011, 0.009, 7);
     g.bar(v3(0.0, -0.16, -0.05), v3(0.0, 0.02, 0.13), 0.008, 0.007, 6);
