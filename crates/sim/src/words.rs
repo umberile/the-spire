@@ -85,6 +85,73 @@ So you are in my chair, and you have had my tree.
 
 I am told that it takes a second and a half. Nine hundred years, and then a second and a half. I should like to know whether it was a good view. I was going to look at it once, and then have the hill moved."),
 
+    d("felling-wait", "A notice, facing a log", Kind::Letter,
+"NOBODY GOES ON UP UNTIL I HAVE HAD MY VIEW.
+
+This includes you.
+
+~He is talking to the log, sir or madam. It was rolling, and he told it to stop, and then he told everything to stop. D. O."),
+
+    // The Haul.
+    d("haul-orders", "A second notice from the foreman", Kind::Letter,
+"THE CARRIAGE
+
+Rope parted at four o'clock on Thursday, which is to say now. The log that was on it went out by the hurdle. Nobody was hurt, because nobody was ever anywhere near it, and that is how it will be put in the book.
+
+If you are in the lane and want to be in the yard: stand well back, and let it finish.
+
+If you are in the yard and want to be on the bank: you have seen what it does when you touch it twice.
+
+D. Orrick"),
+    d("haul-loads", "Nailed up by the hoist", Kind::Letter,
+"One rope, two loads. I have had both of them by the corner and heaved, and it is no use. Each one is waiting for the other.
+
+Old Tam says that in his father's time they used to stop a runaway by SHOUTING at it. Everybody laughed. He shouted. They both went.
+
+So did everything else between here and the top that was not tied down, and it is why the birch is where it is. Tam says to mind what you have left standing before you open your mouth.
+
+D. O.
+
+~It is not a birch."),
+    d("haul-plank", "Beside the plank", Kind::Letter,
+"This is NOT how we get up the last bank.
+
+We get up the last bank by the ladder. The ladder is in two halves, and they are both at the top.
+
+Pasco, I know those are your feet.
+
+D. Orrick"),
+    d("haul-jib", "On the crane", Kind::Letter,
+"The jib stopped on its way down, straight up on end. It will go over if it is let. It reaches the other side and a yard to spare.
+
+What it will not do is wait for anybody. Once it is down, the heel of it is as high up as a house, and there is no getting on.
+
+There is a round slate let into the foot of it, with a brass flower. That is one of his. He had it put there so that he could stroll up and look at the sheave. He did it in his slippers. I have not been right since.
+
+D. O."),
+    d("haul-book", "The tally book", Kind::Ledger,
+"THURSDAY. Sent down: 212 butts, 90 poles, 1 piano. I did not ask.
+
+THURSDAY. He came by. He wished to know why there were still trees between him and the river. I said because it is a wood. He said it was a very good answer, and that he would think about it, and I was to have the rest down by tea.
+
+THURSDAY. He says he has looked at a great many worlds from the top of them and that there is always something in the way. I said was he going to put them back after. He said put what back.
+
+THURSDAY. We do not know how high this wood is. It is inside, so there must be a ceiling. Pasco threw an axe up, to hear it knock. We have moved dinner to the other side of the yard.
+
+THURSDAY. Sword came up with the kindling. It is no use to anybody, but it splits."),
+    d("haul-letter", "A letter, half written", Kind::Letter,
+"Dear Hanne,
+
+I am still at work. It is still four o'clock. I know how that sounds.
+
+I have tried to reckon how long it has been by my beard, but it does not grow. By the boots, I should say six years. I have worn out two pair, and I had them mended in the town, and the cobbler said come back Thursday, and we both laughed until we had to sit down.
+
+The men are off home, to see. I said I would stop and mind the tools. That is not why. If it is not Thursday at home then you have had all those years without me, and if it is then you have not missed me yet. I find that as long as I do not go and look it can be the second one.
+
+There is stew in the blue pot. I had put it on low. I think about it a good deal.
+
+~D."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

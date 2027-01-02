@@ -586,6 +586,10 @@ pub struct Stopped {
     /// What has to be so, or not so, for it to move at all, either way; and
     /// what is said about it if it is not.
     pub needs: Vec<(&'static str, bool, &'static str)>,
+    /// The same, but only for it to finish. It can always go back.
+    pub lets: Vec<(&'static str, bool, &'static str)>,
+    /// It only goes when the thing with this flag goes too, at the same moment.
+    pub with: (&'static str, &'static str),
     /// Said to whoever is standing on it, if it will not go with them there.
     pub bears: &'static str,
     /// It hears a raised voice, and turns over with everything else that does.

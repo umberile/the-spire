@@ -12,7 +12,7 @@ use spire_sim::sim::{Event, Sim};
 use std::sync::Arc;
 
 mod scripts;
-use scripts::felling;
+use scripts::{felling, haul};
 
 fn start() -> Bot {
     Bot::new(Sim::new(Arc::new(places::by_name("felling").unwrap())))
@@ -26,13 +26,24 @@ fn ok(b: &Bot, what: &str, r: Result<(), String>) {
 }
 
 #[test]
-fn the_clearing_can_be_finished() {
+fn the_felling_can_be_finished() {
     let mut b = start();
-    for (what, f) in [("lane", felling::lane as fn(&mut Bot) -> _), ("bridge", felling::bridge), ("gap", felling::gap), ("ride", felling::ride), ("seat", felling::seat)] {
+    for (what, f) in [
+        ("lane", felling::lane as fn(&mut Bot) -> _),
+        ("bridge", felling::bridge),
+        ("gap", felling::gap),
+        ("ride", felling::ride),
+        ("seat", felling::seat),
+        ("out of the court", felling::out),
+        ("the carriage", haul::carriage),
+        ("the two loads", haul::loads),
+        ("the plank", haul::plank),
+        ("the jib", haul::jib_over),
+        ("out of the haul", haul::out),
+    ] {
         let r = f(&mut b);
         ok(&b, what, r);
     }
-    assert!(b.seen.iter().any(|e| matches!(e, Event::Finished)), "nothing said that it was over");
 }
 
 /// At a spot in it, with some of it done.

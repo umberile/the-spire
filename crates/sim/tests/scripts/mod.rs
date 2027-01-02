@@ -5,6 +5,7 @@ pub mod approach;
 pub mod ascent;
 pub mod exchange;
 pub mod felling;
+pub mod haul;
 pub mod greenwood;
 pub mod lodging;
 pub mod vestibule;

@@ -143,22 +143,41 @@ pub fn land(g: &mut Geo) {
     GLADE.land(g, &[(-82.0, -44.0, 1.35), (-44.0, -15.0, 0.97), (-15.0, 15.0, 0.62), (15.0, 44.0, 0.97), (44.0, 82.0, 1.35)], &[(-43.0, -18.0, 0.8), (-18.0, -13.1, 0.5), (-13.1, -11.5, 0.36), (-11.5, 2.9, 0.36), (2.9, 47.0, 0.72)], v2(-120.0, -150.0), v2(120.0, 120.0));
 }
 
-/// The two sides of the cut: beds of rock with leaves lying on their ledges,
-/// and a stream at the bottom that is not going anywhere either.
+/// Somewhere a stream has cut its way down through rock, across a wood.
+#[derive(Clone, Copy)]
+pub struct Ravine {
+    pub mid: fn(f32) -> f32,
+    /// How far its lip is from its middle.
+    pub edge: f32,
+    /// How high the bottom of it is.
+    pub bed: f32,
+    pub seed: i32,
+}
+
+/// The clearing's.
+pub const CUT: Ravine = Ravine { mid: cut, edge: EDGE, bed: -DEEP, seed: 70 };
+
 pub fn sides(g: &mut Geo) {
-    let (nx, ny) = (286usize, 34usize);
+    banks(g, &CUT, lie);
+}
+
+/// The two sides of it: beds of rock with leaves lying on their ledges, and a
+/// stream at the bottom that is not going anywhere either.
+pub fn banks(g: &mut Geo, c: &Ravine, lie: fn(f32, f32) -> f32) {
+    let (cut, edge, bed) = (c.mid, c.edge, c.bed);
+    let (nx, ny) = (286usize, if bed < -DEEP - 1.0 || lie(0.0, cut(0.0) + edge + 2.0) - bed > 15.0 { 54usize } else { 34 });
     for s in [-1.0f32, 1.0] {
         let at = |i: usize, j: usize| {
             let x = -80.0 + 160.0 * i as f32 / nx as f32;
-            let lip = cut(x) + s * (EDGE + 0.55);
+            let lip = cut(x) + s * (edge + 0.55);
             let top = lie(x, lip + s * 0.75);
             let v = j as f32 / ny as f32;
             if j == ny {
                 return v3(x, top - 0.30, lip + s * 0.5);
             }
-            let y = mix(-DEEP - 0.6, top + 0.04, v.min(1.0));
+            let y = mix(bed - 0.6, top + 0.04, v.min(1.0));
             // Half the size the valley's are: this is a small river.
-            let out = stand_out(v3(x, y, lip) * 1.7, x * 1.7 + 90.0 * s, 0.0, 70 + s as i32) * 0.62;
+            let out = stand_out(v3(x, y, lip) * 1.7, x * 1.7 + 90.0 * s, 0.0, c.seed + s as i32) * 0.62;
             // Nowhere so far in that the earth behind it shows.
             let out = out.max(-0.22);
             let foot = 1.9 * (1.0 - v).powf(1.6);
@@ -180,10 +199,10 @@ pub fn sides(g: &mut Geo) {
                 let c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
                 let v: [u32; 4] = std::array::from_fn(|k| {
                     let (p, n) = (q[k], norm(c[k].0, c[k].1));
-                    let damp = smooth(-5.0, -11.5, p.y);
+                    let damp = smooth(bed + 7.0, bed + 0.5, p.y);
                     let k = (1.05 + 0.30 * noise2(v2(p.x * 0.4, p.y * 1.5), 50)) * mix(1.0, 0.55, damp);
                     g.mat(Mat::Cliff, [k, k * mix(0.97, 1.06, damp), k * 0.95]);
-                    g.open = mix(1.0, 0.42, smooth(-1.0, -11.0, p.y));
+                    g.open = mix(1.0, 0.42, smooth(bed + 11.0, bed + 1.0, p.y));
                     g.vert(p, n, v2(p.x, p.z))
                 });
                 let o = if (q[1] - q[0]).cross(q[3] - q[0]).dot(n) > 0.0 { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
@@ -197,7 +216,7 @@ pub fn sides(g: &mut Geo) {
     let mut r = Rng::new(56);
     for i in 0..40 {
         let x = r.range(-26.0, 26.0);
-        let p = v3(x, -DEEP + 0.1, cut(x) + r.s() * 3.0);
+        let p = v3(x, bed + 0.1, cut(x) + r.s() * 3.0);
         let m = boulder(560 + i % 5);
         g.place(p, Quat::from_rotation_y(r.f() * TAU), |g| g.with(Affine3A::from_scale(Vec3::splat(r.range(0.7, 2.2))), |g| g.add(&m)));
     }
@@ -218,11 +237,15 @@ pub fn sides(g: &mut Geo) {
 }
 
 pub fn stream(g: &mut Geo) {
+    brook(g, &CUT);
+}
+pub fn brook(g: &mut Geo, c: &Ravine) {
+    let (cut, y) = (c.mid, c.bed + 0.28);
     g.mat(Mat::Glow, [1.0; 3]);
     let first = g.mesh.verts.len();
     for i in 0..76 {
         let (a, b) = (-76.0 + 2.0 * i as f32, -74.0 + 2.0 * i as f32);
-        g.quad(v3(a, -DEEP + 0.28, cut(a) + 4.6), v3(b, -DEEP + 0.28, cut(b) + 4.6), v3(b, -DEEP + 0.28, cut(b) - 4.6), v3(a, -DEEP + 0.28, cut(a) - 4.6));
+        g.quad(v3(a, y, cut(a) + 4.6), v3(b, y, cut(b) + 4.6), v3(b, y, cut(b) - 4.6), v3(a, y, cut(a) - 4.6));
     }
     g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= STILL);
 }
@@ -867,4 +890,27 @@ pub fn beyond(g: &mut Geo) {
 /// From a tree that grows up to one that lies along -z.
 pub fn laid() -> Affine3A {
     Affine3A::from_rotation_x(-FRAC_PI_2)
+}
+
+/// A tree that goes somewhere: its trunk, its crown, and something to bump
+/// into, standing up from the part's own middle.
+#[allow(clippy::too_many_arguments)]
+pub fn going(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, kind: &Beech, pin: Iso, motion: Motion, by: Drive, speed: f32, clear: &dyn Fn(Vec3) -> bool) -> usize {
+    let mut g = Geo::new(Mat::Beech);
+    let n = 9;
+    let top = kind.h * 0.80;
+    g.loft(n + 1, Vec3::X, false, true, 10, |i| kind.bole(top * i as f32 / n as f32).0, |i, k| Vec2::from_angle(TAU * k as f32 / 10.0) * kind.bole(top * i as f32 / n as f32).1 * 1.02);
+    w.meshes.extend([Mesh::default(), g.mesh]);
+    let m = w.meshes.len();
+    w.parts.push(Part { on: None, id, area, pose: pin, mesh: m - 2, hull: Some(m - 1), solid: true, motion, by, speed, noise: Noise::Tree, plumb: false, flies: false });
+    let k = w.parts.len() - 1;
+    let wood = [true, false].map(|fine| {
+        let mut g = Geo::default();
+        kind.wood(&mut g, fine, true, clear);
+        w.meshes.push(g.mesh);
+        w.meshes.len() - 1
+    });
+    let leaves = w.grow(kind.leaves(clear), kind.seed);
+    b.a.groves.push(Grove { name: id, wood: Some(wood), bare: 40.0, leaves, reach: 22.0, inst: vec![(Iso::ID, 1.0, 1.0)], on: Some(k) });
+    k
 }

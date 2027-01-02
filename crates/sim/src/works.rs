@@ -701,6 +701,12 @@ impl Sim {
         if let Some(n) = s.needs.iter().find(|n| flag(n.0) != n.1) {
             return Err(n.2);
         }
+        if let Some(n) = s.lets.iter().find(|n| to && flag(n.0) != n.1) {
+            return Err(n.2);
+        }
+        if !s.with.0.is_empty() && flag(s.with.0) != to {
+            return Err(s.with.1);
+        }
         let p = &self.player;
         let aboard = p.grounded && s.parts.iter().any(|&k| p.on == PART | k as u32);
         if aboard && !s.bears.is_empty() {
@@ -730,7 +736,7 @@ impl Sim {
         loop {
             let then = |f: &str| self.flags.contains(f) != go.iter().any(|s| s.flag == f);
             let Some((i, text)) = go.iter().enumerate().find_map(|(i, s)| Some((i, self.may(s, !self.flags.contains(s.flag), &then).err()?))) else { break };
-            why = Some(text);
+            why = why.or(Some(text));
             go.remove(i);
         }
         for s in &go {
@@ -738,7 +744,7 @@ impl Sim {
                 self.flags.insert(s.flag.into());
             }
         }
-        if let (true, Some(text)) = (go.is_empty(), why) {
+        if let Some(text) = why {
             self.events.push(Event::Say(text));
         }
     }

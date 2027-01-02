@@ -6,6 +6,8 @@
 //! -z is the way the sun is, and the way everybody is going.
 
 pub mod folly;
+pub mod haul;
+pub mod kit;
 pub mod tree;
 pub mod wood;
 
@@ -57,24 +59,25 @@ pub fn sky() -> Env {
 /// A part that is only looked at.
 #[allow(clippy::too_many_arguments)]
 fn seen(w: &mut World, id: &'static str, pose: Iso, mesh: Mesh, motion: Motion, by: Drive, speed: f32, noise: Noise) -> usize {
-    let k = part(w, id, 0, pose, mesh, motion, by, speed, noise);
-    w.parts[k].solid = false;
-    k
+    kit::seen(w, 0, id, pose, mesh, motion, by, speed, noise)
 }
 
 /// And one that is only walked into.
 fn felt(w: &mut World, id: &'static str, pose: Iso, hull: Mesh, motion: Motion, by: Drive, speed: f32) -> usize {
-    let k = part(w, id, 0, pose, Mesh::default(), motion, by, speed, Noise::None);
-    w.meshes.push(hull);
-    w.parts[k].hull = Some(w.meshes.len() - 1);
-    k
+    kit::felt(w, 0, id, pose, hull, motion, by, speed)
 }
-
+/// The whole floor, without the tower it is in.
 pub fn build() -> World {
     let mut w = World { name: "felling", known: Art::ALL.to_vec(), ..Default::default() };
+    let woods = clearing(&mut w);
+    let haul = haul::build(&mut w, &woods);
+    w.link((0, "on"), (haul, "back"));
+    w
+}
+
+fn clearing(w: &mut World) -> wood::Wood {
     let mut b = AreaBuilder::new("the-felling", "The Felling");
-    b.a.env = sky();
-    b.a.open_sky = true;
+    kit::under_it(w, &mut b, 0, "glade", kit::hour);
     b.a.spawn = Iso::yaw(v3(lane(41.0), lie(lane(41.0), 41.0) + 0.02, 41.0), 0.0);
     b.a.floor = -24.0;
     b.a.deep = -8.0;
@@ -92,7 +95,7 @@ pub fn build() -> World {
     b.rough("trunks", Support::Rests, |g| wood::GLADE.trunks(g, &all, &|i| if i == 0 { 8.4 } else { 3.4 }));
     b.solid("stumps", Support::Rests, |g| {
         let mut r = Rng::new(61);
-        for (i, p) in [v2(-3.6, 9.2), v2(-9.4, 10.6), v2(3.9, 18.6), v2(-6.6, -21.4), v2(-8.8, -30.0), v2(8.6, -33.4), v2(-4.4, -37.4)].into_iter().enumerate() {
+        for (i, p) in [v2(-3.6, 9.2), v2(-9.4, 10.6), v2(3.9, 18.6), v2(-6.6, -21.4), v2(-8.8, -30.0), v2(8.6, -33.4), v2(-9.6, -36.4)].into_iter().enumerate() {
             wood::stump(g, v3(p.x, lie(p.x, p.y), p.y), [0.52, 0.46, 0.58, 0.55, 0.62, 0.50, 0.60][i], [0.52, 0.42, 0.50, 0.72, 0.46, 0.50, 0.44][i], 600 + i as u64);
         }
         // What stood in the view.
@@ -115,23 +118,25 @@ pub fn build() -> World {
             }
         }
     });
+    kit::way(&mut b, "on", Iso::yaw(ON, 0.0), false, 8.5, 9.0, 1800);
     gate(&mut b);
     bits(&mut b);
     camp(&mut b);
 
     w.areas.push(b.a);
-    let woods = wood::wood(&mut w);
-    woods.plant(&wood::GLADE, &mut w, 0, &all);
-    wood::GLADE.loose(&mut w, 0, (v2(-17.0, -44.0), v2(17.0, 45.0)), 13000, &|p| (p.y - wood::cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7);
-    wood::bracken(&mut w, 0, &|p| !wood::view(p) || p.y > -52.0);
+    let woods = wood::wood(w);
+    woods.plant(&wood::GLADE, w, 0, &all);
+    wood::GLADE.loose(w, 0, (v2(-17.0, -44.0), v2(17.0, 45.0)), 13000, &|p| (p.y - wood::cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7);
+    wood::bracken(w, 0, &|p| !wood::view(p) || p.y > -52.0);
 
     let mut b = AreaBuilder { a: std::mem::take(&mut w.areas[0]) };
     w.areas[0].name = "the-felling";
-    bough(&mut w, &mut b);
-    hat(&mut w);
-    tree::build(&mut w, &mut b);
-    folly::build(&mut w, &mut b);
-    air(&mut w);
+    bough(w, &mut b);
+    hat(w);
+    tree::build(w, &mut b);
+    folly::build(w, &mut b);
+    wait_for_him(w, &mut b);
+    air(w);
     let me = v3(0.0, 0.0, 12.0);
     b.a.triggers.push(Trigger { id: "stopped", center: v3(0.0, 1.0, 36.0), half: v3(6.0, 3.0, 1.0), text: "Not a breath of wind, and every leaf in the lane is in the air.", checkpoint: false });
     b.a.triggers.push(Trigger { id: "glade", center: me + Vec3::Y, half: v3(12.0, 3.0, 9.0), text: "There was a gale. Nobody has told it that it may go on.", checkpoint: true });
@@ -144,7 +149,23 @@ pub fn build() -> World {
         b.opening(name, &path.into_iter().map(|p| v3(p.x, lie(p.x, p.z), p.z)).collect::<Vec<_>>());
     }
     w.areas[0] = b.finish();
-    w
+    woods
+}
+
+/// The way on, at the far end of the court.
+pub const ON: Vec3 = Vec3::new(-4.0, wood::COURT, -40.3);
+
+/// A log in front of it, which has been told to lie still until he is ready.
+fn wait_for_him(w: &mut World, b: &mut AreaBuilder) {
+    let (r, long) = (0.80f32, 5.6f32);
+    let pin = v3(ON.x - 3.0, lie(ON.x, -37.4) + r - 0.05, -37.3);
+    let mut g = Geo::default();
+    g.turn(PI * 0.5, |g| wood::billet(g, r, 0.0, long, 1805));
+    let mut h = Geo::new(Mat::Beech);
+    h.turn(PI * 0.5, |h| h.loft(2, Vec3::Y, false, true, 8, |i| Vec3::Z * long * i as f32, |_, k| Vec2::from_angle(TAU * (k as f32 + 0.5) / 8.0) * r));
+    let k = kit::both(w, 0, "slewed log", Iso::new(pin, Quat::IDENTITY), g.mesh, h.mesh, Motion::Turn { axis: Vec3::Y, angle: -1.42 }, Drive::Flag("seated"), 0.7, Noise::Tree);
+    w.stopped.push(Stopped { parts: vec![k], flag: "slewed", words: ["Let it roll", "Let it roll"], held: ("seated", "It rocks, and stays. There is a notice beside it that seems to be meant for it."), until: "seated", ..Default::default() });
+    kit::notice(b, "wait", "Read the notice", "felling-wait", Iso::yaw(v3(-0.3, lie(-0.3, -36.6), -36.6), 0.15));
 }
 
 /// The way one came in by, shut.

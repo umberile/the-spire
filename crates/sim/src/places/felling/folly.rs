@@ -135,7 +135,7 @@ fn furnish(w: &mut World, b: &mut AreaBuilder) {
             g.with(glam::Affine3A::from_rotation_translation(Quat::from_rotation_x(s * 0.32), v3(0.0, 0.0, -s * 0.026)), |g| g.boxy(v3(-0.065, 0.0, -0.0012), v3(0.065, 0.085, 0.0012)));
         }
     }));
-    b.interact(Interact::new("card", "Read the card", Verb::Finish("felling-card"), card + Vec3::Y * 0.05, 0.28, 2.6).after("seated"));
+    b.interact(Interact::new("card", "Read the card", Verb::Read("felling-card"), card + Vec3::Y * 0.05, 0.28, 2.6).after("seated"));
     for flag in ["tree", "gust", "hat", "bough", "rope-gone"] {
         w.rules.push(Rule { flag, when: vec![When::Flag("seated")], text: "", keeps: true });
     }

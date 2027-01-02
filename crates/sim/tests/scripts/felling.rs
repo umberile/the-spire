@@ -99,10 +99,20 @@ pub fn seat(b: &mut Bot) -> Res {
     b.use_thing("card")
 }
 
+/// Off the top of the folly, and out at the end of the court.
+pub fn out(b: &mut Bot) -> Res {
+    b.path(&[v3(4.8, folly::DECK, folly::IN)])?;
+    b.walk(v3(2.2, 0.0, folly::IN), 0.8, 9.0, |s| s.player.pos.y < 2.0).ok();
+    b.wait(1.5);
+    b.path(&[on(-2.4, -22.0), on(-2.8, -30.0), on(-4.0, -35.2), on(-4.0, -38.6)])?;
+    b.go_through("on")
+}
+
 pub fn all(b: &mut Bot) -> Res {
     lane(b)?;
     bridge(b)?;
     gap(b)?;
     ride(b)?;
-    seat(b)
+    seat(b)?;
+    out(b)
 }
