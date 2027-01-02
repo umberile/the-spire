@@ -98,7 +98,7 @@ jobs:
       - name: Newer software driver
         if: matrix.crates == '-p spire'
         run: |
-          curl -sSfL --retry 4 -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
+          curl -sSfL --retry 4 --retry-all-errors -o driver.zip "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$SPIRE_DRIVER/microsoft.direct3d.warp.$SPIRE_DRIVER.nupkg"
           echo "$DRIVER_SHA256 *driver.zip" | sha256sum -c
           python -m zipfile -e driver.zip driver
           for d in target/release/build/spire/*/out; do cp driver/build/native/bin/x64/d3d10warp.dll "$d/"; done

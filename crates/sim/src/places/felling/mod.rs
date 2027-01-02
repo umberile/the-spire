@@ -347,6 +347,23 @@ fn bough(w: &mut World, b: &mut AreaBuilder) {
     w.parts[k].solid = false;
 }
 
+/// A cloud so wide: flat underneath, and heaped up on top.
+fn cloud(s: f32, seed: u64) -> Mesh {
+    use crate::sdf::*;
+    let mut r = Rng::new(seed);
+    let lobes: Vec<(Vec3, Vec3)> = (0..11).map(|i| {
+        let a = TAU * i as f32 / 7.0 + r.s() * 0.3;
+        let (out, up, k) = if i < 7 { (r.range(0.62, 1.0), r.range(0.0, 0.16), r.range(0.34, 0.50)) } else { (r.range(0.10, 0.42), r.range(0.34, 0.56), r.range(0.36, 0.48)) };
+        (v3(a.cos() * out * 1.15, up, a.sin() * out * 0.62) * s, v3(1.0, 0.88, 0.95) * k * s)
+    }).collect();
+    let f = move |p: Vec3| {
+        let body = ellipsoid(p, v3(0.0, 0.10, 0.0) * s, v3(0.95, 0.42, 0.55) * s);
+        let d = lobes.iter().fold(body, |d, (c, k)| smin(d, ellipsoid(p, *c, *k), 0.10 * s));
+        smax(d, -(p.y + 0.16 * s), 0.16 * s)
+    };
+    sculpt(v3(-1.8, -0.4, -1.3) * s, v3(1.8, 1.3, 1.3) * s, 0.095 * s, Mat::Plaster, [0.93, 0.92, 0.94], &f)
+}
+
 /// On its way off somebody's head, with a little weather still in it.
 fn hat(w: &mut World) {
     let mut g = Geo::new(Mat::Cloth);
@@ -356,17 +373,6 @@ fn hat(w: &mut World) {
     g.lathe(&[v2(0.0, 0.325), v2(0.126, 0.322), v2(0.110, 0.19), v2(0.106, 0.05), v2(0.115, 0.0)], 30);
     g.mat(Mat::Brocade, [0.30, 0.10, 0.12]);
     g.lathe(&[v2(0.1215, 0.024), v2(0.1235, 0.03), v2(0.1235, 0.074), v2(0.1215, 0.08)], 30);
-    // Small clouds, of the sort one could sit on.
-    let mut r = Rng::new(70);
-    for (c, s) in [(v3(0.02, -0.03, 0.01), 0.072), (v3(-0.16, -0.17, 0.10), 0.095), (v3(0.05, -0.33, 0.30), 0.12)] {
-        for i in 0..9 {
-            let p = c + v3(r.s() * 1.3, r.s() * 0.35 + 0.1, r.s()) * s * 0.75;
-            g.mat(Mat::Wax, shade([0.96, 0.95, 0.97], r.range(0.94, 1.0)));
-            let s = s * if i == 0 { 0.8 } else { r.range(0.42, 0.66) };
-            let m = 7;
-            g.at(p - Vec3::Y * s, |g| g.lathe(&(0..=m).map(|k| { let a = PI * k as f32 / m as f32; v2(a.sin() * s, s - a.cos() * s) }).collect::<Vec<_>>(), 14));
-        }
-    }
     // Round an unseen pin beside the stump, so that it comes down brim first.
     let top = v3(-3.6, lie(-3.6, 9.2) + 0.535, 9.2);
     let arm = 1.55;
@@ -376,7 +382,16 @@ fn hat(w: &mut World) {
     let pin = Iso::new(top + Vec3::X * arm, Quat::from_rotation_z(over));
     let k = part(w, "hat", 0, pin, m, Motion::Turn { axis: Vec3::Z, angle: -over }, Drive::Flag("hat"), 1.7, Noise::None);
     w.parts[k].flies = true;
-    w.stopped.push(Stopped { parts: vec![k], flag: "hat", words: ["Let it land", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated" });
+    // Small clouds, of the sort one could sit on, falling out of it.
+    let mouth = pin.point(v3(-arm, 0.0, 0.0));
+    let mut g = Geo::new(Mat::Plaster);
+    for (i, (at, s)) in [(v3(-0.10, -0.08, 0.01), 0.085), (v3(-0.36, -0.26, 0.10), 0.115), (v3(-0.70, -0.60, 0.26), 0.16)].into_iter().enumerate() {
+        g.mat(Mat::Plaster, [1.0; 3]);
+        let m = cloud(s, 71 + i as u64);
+        g.at(mouth + at, |g| g.add(&m));
+    }
+    let c = seen(w, "hat-clouds", Iso::ID, g.mesh, Motion::Slide(v3(-0.25, -0.62, 0.62)), Drive::Flag("hat"), 0.9, Noise::None);
+    w.stopped.push(Stopped { parts: vec![k, c], flag: "hat", words: ["Let it land", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated" });
 }
 
 /// Everything in the air, until he has sat down.
