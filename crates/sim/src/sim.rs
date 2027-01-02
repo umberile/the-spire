@@ -53,6 +53,8 @@ pub enum Event {
     Shove,
     Fizzle,
     Sang,
+    /// Sent up into the air by something that came up underfoot.
+    Thrown,
     Sensed,
     Wisp,
     Chose(Art),

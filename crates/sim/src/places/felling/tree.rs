@@ -166,6 +166,7 @@ pub fn build(w: &mut World, b: &mut AreaBuilder) {
         under: vec![(v3(-2.3, -2.0, -40.0), v3(2.3, 3.0, -9.0))],
         mind: "Not while you are standing where it would land.",
         until: "seated",
+        ..Default::default()
     });
 
     // Its crown, made as if it stood and then laid along it.

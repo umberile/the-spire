@@ -1,86 +1,65 @@
 # The Greenwood: what is being built
 
-**To be replaced.** The user found this floor dull and wants a different Greenwood. See
-`docs/FLOOR_IDEAS.md`. What follows describes what is in the game until then.
-
-Milestone 7, the second Bargained City. It sold its time, and it is always about four in the
-afternoon. This is the working plan. Tick things off as they are done and tested.
+The second Bargained City, for the second time. The first one (sundials, a garden for every hour) bored
+the user and is gone; what it taught is at the end. This is the Felling, which the user picked in January
+2027. Tick things off as they are done and tested.
 
 ## To beat
 
-The Exchange takes the scripted player 5.7 minutes and has nine puzzles. This floor was to have at
-least eight minutes and thirteen puzzles. It has 10.1 minutes and seventeen. The next one starts
-from there.
+The Exchange takes the scripted player 5.7 minutes and has nine puzzles. The old Greenwood had 10.1 and
+seventeen. This one is to be longer than that and have more.
 
 ## The one rule
 
-**A garden believes its sundial, and a sundial believes the nearest light.** The sun has not
-moved for nine hundred years, so every dial says four. Hold a flame near one and its shadow
-swings away from the flame, the garden goes to whatever hour the shadow lies on, and the sky
-over that garden goes with it. Take the flame away and it goes back to four.
+**Everything was stopped in the middle of something. Touch it and it finishes, at once; touch it again
+and it goes back.** There is never anything to wait for. What follows from it, one at a time:
 
-What follows from it, each met once by itself before it is needed with something else:
-
-1. A light that follows you turns the hour as you walk round the dial.
-2. A light that was sent, or a lamp on a bracket, holds the hour while you are elsewhere.
-3. The nearest flame wins.
-4. A beam will do, from any distance.
-5. A dial without its blade has no hour. Nothing in that garden moves at all.
-6. The sun is only the largest light. Move that, and every dial in the city moves.
-
-The end of the floor is the first lesson again, at full size.
+1. It carries whoever is on it, both ways.
+2. Force reaches it from a long way off.
+3. Something else may be holding it: a rope, a tree in the way, a fire that has gone out.
+4. Everything that can hear a voice turns over at once. What was down goes up, and what was up comes down.
+5. Something that stops may bear (leaves, water, tiles). Something that goes may work (a river, a fire).
+6. What it does on the way stays done. Burnt is burnt, sawn is sawn.
 
 ## What happened here
 
-Merel Aske, head of the city, had a son of nine who was not expected to live out the evening.
-She sold the evening. The clause is his: *The boy shall not die this afternoon. Delivered.* He
-had the sun stopped at four, and every evening the city has been owed since has gone to his own
-account. The ledger of how he spent them is in the loft. Mostly he read. Some he slept through.
+There was a gale, on a Thursday, at about four. His men were felling the wood for a view. The oak in the
+town began to come down on the end house, and Merel Aske, who was in the parlour with him, selling him
+something else, had a son of nine upstairs. She sold the afternoon. The clause is his: *The tree shall not
+come down upon the house this afternoon. Delivered.* She got up so fast that she knocked her cup off the
+table. It is still on its way to the floor.
 
-The town has voted on it since: 214 for having an evening, 1 against. The boy would like to see
-the stars. Nobody says what follows from giving it back, and the game does not either: at the end
-the bed is empty, the window is open, and two people a long way off are looking up.
+The boy was not in the house. He had gone out by the back window, down a sheet, to fly his kite on the
+hill. Vael knew: he had seen him go past. "She did not ask."
 
-Rules for the writing: always "Merel Aske" in full, never an initial (who M. is stays open). None of
-the brief's open questions is touched. Nobody is met here; the tide clerk was one floor ago. The
-townspeople sat down to tea so long ago that the hedge has grown over them, and someone still
-clips it. They turn their heads when nobody is looking. When the evening comes the hedges are hollow.
+The men have gone home, to see whether it is Thursday there. So has everybody, in the end. On the kitchen
+door-post there are nine marks for the boy's height, and then a few hundred more all on one line. When the
+afternoon has been let go there is one a finger higher.
+
+Rules for the writing: always "Merel Aske" in full, never an initial. None of the brief's open questions is
+touched. Nobody is met here. Nobody says what becomes of anybody.
 
 ## Places, in order
 
 | | Place | What it is for | Puzzles |
 |---|---|---|---|
-| | High Water, and the crossing | The boat goes over by itself. Shore, ride, a lamp-post in the wood | |
-| 1 | Porter's garden | The lesson. The town gate shuts at three. | Tell the dial it is earlier (1). Leave the light behind and get through (2). Lamp on an arm, pushed to five (3) |
-| 2 | The Green | Hub. Timber houses, the Long Oak, a tea table, a clock with four small faces. Every shop says BACK AT FIVE. A dark square in the sky, with a ladder | |
-| 3 | Water garden | A pond that is full at dawn and empty by five. Lilies open by day | Cross at nine, when the water is still high and the lilies are already open (4) |
-| 4 | The mill, in the water garden | | Ride the wheel up by its plumb plate, stopping it by the hour (5). The miller's lamp, whose beam tells the dial five (6) |
-| 5 | Orchard | No blade in its dial: peaches hang in the air half-way down | Find the blade, which is cutting cake on the Green (7). The bean that grows by night lifts whoever stands on it (8). Hang the lantern past the bees (9) |
-| 6 | Night garden | He kept one corner at midnight for himself | A maze whose ways are open at different hours (10). Get a light nearer the blade than his is (11) |
-| | Five o'clock | The four dials agree, the clock strikes, the shops open | |
-| 7 | Lampman's, and the end house | Who looked after the sun. The boy's room | The crank, and what it fits (12) |
-| 8 | The Long Oak | Walk up the trunk | Plates and limbs, up to the hatch (13) |
-| 9 | The loft over the afternoon | The back of the sky: ropes, a moon under a dust sheet, night rolled up on a batten | Let down the night (14). Light the stars (15). Free the sun (16) |
-| | The ride down | In a basket, with the evening coming on below | |
-| 10 | The Green by night | Lamps, hollow hedges, the empty bed | |
+| | The landing | The boat goes over by itself. Shore, a lane, a lamp-post in the wood | |
+| 1 | The clearing | The lesson, and a chair | A bridge (1). Get the bridge out of the door (2). A lift (3) |
+| 2 | The Haul | A hillside in three steps, and how timber gets up and down it | A sledge that ran away (4). A crane, and a tree in its way: the voice (5). The plank (6). Logs (7) |
+| 3 | The Bald Crown | The top of the hill, with the storm still over it | The oak: struck, burnt out, put out (8). The kite, the rain and the key (9). Down the inside (10) |
+| 4 | The mill | A river that has stopped | Over the pond (11). The wheel (12). The saw (13). The hoist (14), and the flume |
+| 5 | The town | One street, one oak, one house | The fire balloon (15). The waggon, the weight and the oak, in that order, from above (16-18). The tiles (19). The cup (20) |
+| | The evening | It goes on | |
 | | The well | At the bottom, a street the wrong way up, with its lights on | |
 
-## Easter eggs (recognisable, never named)
+## Engine
 
-A street lamp alight among the trees, with snow round its foot and nowhere else. A lacquer box
-on the shore, tied with cord. A hat with its price still on, and something asleep in a teapot. A
-peach tree fenced off, due to fruit once in three thousand years, this afternoon; someone has
-been at it. A tortoise with letters on its shell. A square of flattened grass the size of a
-cottage, and the tracks of a very large hen.
+- [ ] `Stopped`: what must be so for it to move, either way; what hears a voice; what may not be stood on.
+- [ ] A part that throws whoever is on the end of it.
+- [ ] A part that goes along a line, for the flume.
+- [ ] `Lay`: one description of a piece of ground, so that one wood can grow on any of them.
 
-## What the engine gained
+## What the first one taught
 
-`DEVELOPMENT.md` says how each of these works.
-
-- [x] `Dial`: which light it believes, and the hour it says. Saved.
-- [x] A place whose sky follows an hour: sun, moon, stars, colours, shadows.
-- [x] `Drive::Hours`: a part that goes where the hour puts it.
-- [x] Doorways not drawn from one side, for looking down out of the sky.
-- [x] Leaves with holes in them, in groves and hedges, that move in the wind.
-- [x] A boat that carries somebody from one place into another.
-- [x] Birds, bees, crickets and an owl, each by a clock of its own.
+No waiting for a puzzle to answer. No doing the same step over and over. No whole floor built on a rule
+nobody has played. It was the first floor the user walked away from.

@@ -189,5 +189,6 @@ fn leaves(w: &mut World) {
         under: vec![(v3(0.3, -2.0, -25.5), v3(4.1, 0.6, -17.2))],
         mind: "Not while you are standing where they would land.",
         until: "seated",
+        ..Default::default()
     });
 }

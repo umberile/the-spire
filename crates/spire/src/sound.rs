@@ -125,6 +125,7 @@ pub fn cue(sim: &Sim, e: &Event) -> Option<(Cue, At)> {
         Event::Shove => (Cue::Shove, here(0.9)),
         Event::Fizzle => (Cue::Fizzle, here(0.8)),
         Event::Sang => (Cue::Sing, here(0.9)),
+        Event::Thrown => (Cue::Shove, here(1.0)),
         Event::Sensed => (Cue::Sense, here(0.9)),
         Event::Wisp => (Cue::Wisp, here(0.9)),
         Event::Chose(_) => (Cue::Tick, here(0.8)),

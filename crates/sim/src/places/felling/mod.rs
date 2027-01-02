@@ -88,8 +88,8 @@ pub fn build() -> World {
     b.solid("valley", Support::Shell, wood::beyond).far = true;
     b.solid("the cut", Support::Shell, wood::sides);
     b.ghost("stream", Support::Rests, wood::stream);
-    b.ghost("roots", Support::Fixed, |g| wood::roots(g, &all));
-    b.rough("trunks", Support::Rests, |g| wood::trunks(g, &all));
+    b.ghost("roots", Support::Fixed, |g| wood::GLADE.roots(g, &all));
+    b.rough("trunks", Support::Rests, |g| wood::GLADE.trunks(g, &all, &|i| if i == 0 { 8.4 } else { 3.4 }));
     b.solid("stumps", Support::Rests, |g| {
         let mut r = Rng::new(61);
         for (i, p) in [v2(-3.6, 9.2), v2(-9.4, 10.6), v2(3.9, 18.6), v2(-6.6, -21.4), v2(-8.8, -30.0), v2(8.6, -33.4), v2(-4.4, -37.4)].into_iter().enumerate() {
@@ -121,8 +121,8 @@ pub fn build() -> World {
 
     w.areas.push(b.a);
     let woods = wood::wood(&mut w);
-    woods.plant(&mut w, 0, &all);
-    wood::loose(&mut w, 0);
+    woods.plant(&wood::GLADE, &mut w, 0, &all);
+    wood::GLADE.loose(&mut w, 0, (v2(-17.0, -44.0), v2(17.0, 45.0)), 13000, &|p| (p.y - wood::cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7);
     wood::bracken(&mut w, 0, &|p| !wood::view(p) || p.y > -52.0);
 
     let mut b = AreaBuilder { a: std::mem::take(&mut w.areas[0]) };
@@ -343,7 +343,7 @@ fn bough(w: &mut World, b: &mut AreaBuilder) {
     let mut g = Geo::new(Mat::Beech);
     g.boxy(v3(-3.2, -0.9, -0.42), v3(3.2, 1.9, 0.42));
     let hull = felt(w, "bough-stop", hung, g.mesh, Motion::Slide(Vec3::NEG_Y * 5.0), Drive::Flag("bough"), 3.0);
-    w.stopped.push(Stopped { parts: vec![hull], flag: "bough", words: ["Let it fall", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated" });
+    w.stopped.push(Stopped { parts: vec![hull], flag: "bough", words: ["Let it fall", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated", ..Default::default() });
     w.parts[k].solid = false;
 }
 
@@ -391,7 +391,7 @@ fn hat(w: &mut World) {
         g.at(mouth + at, |g| g.add(&m));
     }
     let c = seen(w, "hat-clouds", Iso::ID, g.mesh, Motion::Slide(v3(-0.25, -0.62, 0.62)), Drive::Flag("hat"), 0.9, Noise::None);
-    w.stopped.push(Stopped { parts: vec![k, c], flag: "hat", words: ["Let it land", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated" });
+    w.stopped.push(Stopped { parts: vec![k, c], flag: "hat", words: ["Let it land", "Send it back up"], held: ("", ""), under: vec![], mind: "", until: "seated", ..Default::default() });
 }
 
 /// Everything in the air, until he has sat down.
@@ -409,7 +409,7 @@ fn air(w: &mut World) {
         ("air-far", v3(-14.0, -2.0, -42.0), v3(12.0, 18.0, -28.0), 800),
     ];
     for (i, (id, lo, hi, n)) in boxes.into_iter().enumerate() {
-        let m = wood::aloft(lo, hi, n, 80 + i as u64, &clear);
+        let m = wood::aloft(lie, lo, hi, n, 80 + i as u64, &clear);
         let fall = v3(-4.0, -(hi.y - lo.y) - 1.5, -5.0);
         seen(w, id, Iso::ID, m, Motion::Slide(fall), Drive::Flag("seated"), 0.19 - 0.012 * (i % 4) as f32, if i == 6 { Noise::Leaves } else { Noise::None });
     }

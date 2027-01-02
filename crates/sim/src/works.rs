@@ -150,7 +150,7 @@ impl Sim {
         let w = self.world.clone();
         for (k, p) in w.parts.iter().enumerate() {
             match (p.motion, p.by) {
-                (Motion::Spin { .. } | Motion::Climb { .. }, _) | (_, Drive::Hand) => continue,
+                (Motion::Spin { .. } | Motion::Climb { .. } | Motion::Along { .. }, _) | (_, Drive::Hand) => continue,
                 (Motion::Burn { .. }, _) => {
                     self.parts[k].lit = false;
                     self.flags.insert(format!("burnt:{}", p.id));
@@ -362,7 +362,7 @@ impl Sim {
                 continue;
             }
             // Whoever and whatever stands on it goes with it.
-            let rides = matches!(p.motion, Motion::Climb { .. });
+            let rides = p.motion.rides();
             let aboard = |area: usize, q: Vec3| rides && area == p.area && q.cmpge(lo).all() && q.x <= hi.x && q.z <= hi.z && q.y <= hi.y + 2.5;
             let step = |q: Vec3| new.point(old.inv().point(q)) - q;
             if rides && (hi - lo).x.min((hi - lo).z) > 3.0 {
@@ -397,10 +397,33 @@ impl Sim {
                 }
                 self.player.pos += d;
                 carried = true;
+                if let Motion::Along { .. } = p.motion {
+                    // They look where they are going.
+                    let f = (turn * Vec3::NEG_Z).with_y(0.0);
+                    self.player.yaw = (self.player.yaw + (-f.x).atan2(-f.z)).rem_euclid(std::f32::consts::TAU);
+                }
+                // Half-way up, and going as fast as it ever will.
+                if let Some(t) = w.throws.iter().find(|t| t.part == k && was.x <= 0.6 && m.x > 0.6) {
+                    let at = new.inv().point(self.player.pos);
+                    if at.cmpge(t.lo).all() && at.cmple(t.hi).all() {
+                        self.player.vel = t.vel;
+                        self.player.grounded = false;
+                        self.player.on = u32::MAX;
+                        self.events.push(Event::Thrown);
+                    }
+                }
                 if let Some((_, i)) = w.first_crossing(p.area, from, from + d) {
                     let q = &w.areas[p.area].portals[i];
                     self.player.transform(&q.xf, q.to_area);
                     self.came_through(q.xf);
+                }
+            }
+            for t in w.throws.iter().filter(|t| t.part == k && was.x <= 0.6 && m.x > 0.6) {
+                for b in self.bodies.iter_mut().filter(|b| b.area == p.area) {
+                    let at = new.inv().point(b.pos);
+                    if at.cmpge(t.lo).all() && at.cmple(t.hi).all() {
+                        (b.vel, b.still) = (t.vel, 0.0);
+                    }
                 }
             }
             for i in 0..self.bodies.len() {
@@ -662,16 +685,62 @@ impl Sim {
             self.events.push(Event::Say(s.held.1));
             return;
         }
-        if self.flags.remove(s.flag) {
-            return;
+        let to = !self.flags.contains(s.flag);
+        if let Err(text) = self.may(s, to, &|f| self.flags.contains(f)) {
+            self.events.push(Event::Say(text));
+        } else if to {
+            self.flags.insert(s.flag.into());
+        } else {
+            self.flags.remove(s.flag);
+        }
+    }
+
+    /// Whether anything is in its way, or anybody, going to or fro, if things
+    /// were as `flag` says.
+    fn may(&self, s: &Stopped, to: bool, flag: &dyn Fn(&str) -> bool) -> Result<(), &'static str> {
+        if let Some(n) = s.needs.iter().find(|n| flag(n.0) != n.1) {
+            return Err(n.2);
         }
         let p = &self.player;
         let aboard = p.grounded && s.parts.iter().any(|&k| p.on == PART | k as u32);
-        if p.area == w.parts[s.parts[0]].area && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
-            self.events.push(Event::Say(s.mind));
-            return;
+        if aboard && !s.bears.is_empty() {
+            return Err(s.bears);
         }
-        self.flags.insert(s.flag.into());
+        let here = p.area == self.world.parts[s.parts[0]].area;
+        if to && here && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
+            return Err(s.mind);
+        }
+        Ok(())
+    }
+
+    /// A raised voice: everything that hears it turns over, all at once. What
+    /// would be in the way of something else by then stays as it is.
+    fn all_turn(&mut self) {
+        let w = self.world.clone();
+        let (area, eye) = (self.player.area, self.player.eye());
+        let mut go: Vec<&Stopped> = w.stopped.iter().filter(|s| {
+            let k = s.parts[0];
+            s.hears
+                && w.parts[k].area == area
+                && (s.until.is_empty() || !self.flags.contains(s.until))
+                && (s.held.0.is_empty() || self.flags.contains(s.held.0))
+                && s.parts.iter().any(|&k| !self.shapes[k].now.is_empty() && eye.distance(eye.clamp(self.shapes[k].lo, self.shapes[k].hi)) < EARSHOT)
+        }).collect();
+        let mut why = None;
+        loop {
+            let then = |f: &str| self.flags.contains(f) != go.iter().any(|s| s.flag == f);
+            let Some((i, text)) = go.iter().enumerate().find_map(|(i, s)| Some((i, self.may(s, !self.flags.contains(s.flag), &then).err()?))) else { break };
+            why = Some(text);
+            go.remove(i);
+        }
+        for s in &go {
+            if !self.flags.remove(s.flag) {
+                self.flags.insert(s.flag.into());
+            }
+        }
+        if let (true, Some(text)) = (go.is_empty(), why) {
+            self.events.push(Event::Say(text));
+        }
     }
 
     pub(crate) fn take_hold(&mut self) {
@@ -982,6 +1051,7 @@ impl Sim {
             }
             self.pulses.push(Pulse { area, pos, r: 0.0, word });
             self.events.push(Event::Sang);
+            self.all_turn();
         }
     }
 

@@ -401,7 +401,7 @@ fn prompts_are_on_things_you_can_see() {
                     // Words for something that has moved are where it has moved to.
                     let out = !t.when.is_empty() && p.by == Drive::Flag(t.when);
                     // And something one rides in has two places to be.
-                    let ends: &[f32] = if out { &[1.0] } else if matches!(p.motion, Motion::Climb { .. }) { &[0.0, 1.0] } else { &[0.0] };
+                    let ends: &[f32] = if out { &[1.0] } else if p.motion.rides() { &[0.0, 1.0] } else { &[0.0] };
                     let m = &w.meshes[p.mesh];
                     let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
                     for x in ends {
