@@ -9,6 +9,8 @@ use glam::{Quat, Vec3};
 pub struct World {
     pub name: &'static str,
     pub areas: Vec<Area>,
+    /// Which of them a new game begins in.
+    pub start: usize,
     pub meshes: Vec<Mesh>,
     /// Every leaf of every tree and hedge. See `Grove`.
     pub leaves: Vec<Leaf>,

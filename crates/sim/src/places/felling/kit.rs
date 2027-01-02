@@ -2,10 +2,10 @@
 //! banks held up with logs, ropes, rough carpentry, and the sky.
 
 use super::wood;
+use crate::dials::Dial;
 use crate::geo::*;
 use crate::level::*;
 use crate::places::gothic::{shade, Tint};
-use crate::places::greenwood::dial;
 use crate::places::vestibule::part;
 use crate::rng::{smooth, mix, noise2, Rng};
 use crate::world::World;
@@ -18,7 +18,14 @@ pub const BLACK: Tint = [0.27, 0.25, 0.24];
 pub const HEMP: Tint = [0.40, 0.30, 0.19];
 
 /// What the clocks go by: four, until somebody lets it be later.
-pub const REST: &[(&str, f32)] = &[("", 16.0), ("evening", 18.4)];
+pub const REST: &[(&str, f32)] = &[("", FOUR), ("evening", 18.4)];
+/// The hour it has been since it was told to wait.
+pub const FOUR: f32 = 16.0;
+
+/// What keeps the hour of a place, which nothing but the evening moves.
+pub fn clock(id: &'static str, area: usize, pace: f32) -> Dial {
+    Dial { id, area, pose: Iso::ID, reach: 0.0, blade: "", rest: REST, pace, deaf: "evening" }
+}
 
 /// The sky of the whole floor: the afternoon that stopped, and after it.
 pub fn hour(h: f32) -> Env {
@@ -52,9 +59,7 @@ pub fn under_it(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static st
     b.a.open_sky = true;
     b.a.day = Some((id, sky));
     b.a.env = sky(16.0);
-    let mut d = dial(id, area, v3(0.0, -60.0, 0.0), 0.0, "", REST);
-    d.pace = 0.5;
-    w.dials.push(d);
+    w.dials.push(clock(id, area, 0.5));
 }
 
 /// A part that is only looked at.
@@ -569,4 +574,13 @@ pub fn lamp(b: &mut AreaBuilder, at: Vec3, out: Vec3, bright: f32) {
         });
     });
     b.a.lights.push(Light { pos: p, color: v3(1.0, 0.56, 0.22) * bright, radius: 9.0, shadow: false, flicker: 0.0 });
+}
+
+/// Words on a board fixed to something, a finger thick.
+pub fn board(b: &mut AreaBuilder, name: &str, at: Iso, (w, h): (f32, f32), size: f32, text: &'static str, paint: Tint, ink: Tint) {
+    b.solid(name, Support::Fixed, |g| g.place(at.p, at.q, |g| {
+        g.mat(Mat::Wood, paint);
+        g.bevel(v3(-w * 0.5 - 0.03, -h * 0.5 - 0.03, -0.012), v3(w * 0.5 + 0.03, h * 0.5 + 0.03, 0.022), 0.006);
+    }));
+    b.a.signs.push(Sign { text, pose: Iso::new(at.point(Vec3::Z * 0.0226), at.q), w, h, size, ink, ..Default::default() });
 }

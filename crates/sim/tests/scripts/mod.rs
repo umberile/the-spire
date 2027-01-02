@@ -13,7 +13,6 @@ pub mod house;
 pub mod shore;
 pub mod slip;
 pub mod town;
-pub mod greenwood;
 pub mod lodging;
 pub mod vestibule;
 pub mod wing;
@@ -39,5 +38,5 @@ pub fn whole(b: &mut Bot) -> Result<(), String> {
     ascent::arrive(b)?;
     lodging::play(b)?;
     exchange::play(b)?;
-    greenwood::play(b)
+    felling::play(b)
 }

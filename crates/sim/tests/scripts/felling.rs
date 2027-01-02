@@ -1,8 +1,11 @@
 //! The clearing in the Felling, from the gate to the chair.
+use super::{crown, fair, haul, house, mill, shore, slip, town};
+pub use super::exchange::here;
 use glam::Vec3;
 use spire_sim::bot::Bot;
 use spire_sim::geo::v3;
 use spire_sim::level::Art;
+use spire_sim::player::Input;
 use spire_sim::places::felling::{folly, tree, wood};
 use spire_sim::sim::Focus;
 
@@ -108,11 +111,121 @@ pub fn out(b: &mut Bot) -> Res {
     b.go_through("on")
 }
 
+/// From the boat to the last rail there is, a stretch at a time.
+pub type Step = fn(&mut Bot) -> Res;
+pub const STEPS: &[(&str, Step)] = &[
+    ("the wave", shore::wave),
+    ("the road", shore::road),
+    ("the snow", shore::snow),
+    ("lane", lane),
+    ("bridge", bridge),
+    ("gap", gap),
+    ("ride", ride),
+    ("seat", seat),
+    ("out of the court", out),
+    ("the carriage", haul::carriage),
+    ("the two loads", haul::loads),
+    ("the plank", haul::plank),
+    ("the jib", haul::jib_over),
+    ("out of the haul", haul::out),
+    ("into the slip", |b| b.go_through("on")),
+    ("the shot", slip::shot),
+    ("the fin", slip::fin),
+    ("the pile", slip::pile),
+    ("the leap", slip::ride),
+    ("onto the crown", |b| b.go_through("on")),
+    ("the heath", crown::heath),
+    ("the strike", crown::strike),
+    ("the oak", crown::oak),
+    ("the kite", crown::kite),
+    ("the shaft", crown::shaft),
+    ("the roof", crown::roof),
+    ("out of the level", |b| b.go_through("on")),
+    ("over the river", mill::over),
+    ("the hoist", mill::hoist),
+    ("the saw", mill::saw),
+    ("the lock", mill::lock),
+    ("the flume", mill::ride),
+    ("into the town", |b| b.go_through("on")),
+    ("the washing", town::washing),
+    ("the ascent", town::ascent),
+    ("the weight", town::turned),
+    ("the tree", town::down),
+    ("in at the window", |b| b.go_through("window")),
+    ("the stairs", house::stairs),
+    ("the key", house::key),
+    ("the agreement", house::agreement),
+    ("up the lane", |b| b.go_through("on")),
+    ("the gallopers", fair::gallopers),
+    ("the engine", fair::engine),
+    ("the wheel", fair::wheel),
+    ("the slide", fair::slide),
+    ("the boats", fair::boats),
+    ("the ghost train", fair::train),
+    ("the tea", fair::tea),
+    ("down the well", fair::well),
+];
 pub fn all(b: &mut Bot) -> Res {
-    lane(b)?;
-    bridge(b)?;
-    gap(b)?;
-    ride(b)?;
-    seat(b)?;
-    out(b)
+    STEPS.iter().try_for_each(|(what, f)| f(b).map_err(|e| format!("{what}: {e}")))
+}
+
+/// The same, from the top of the floor below.
+pub fn play(b: &mut Bot) -> Res {
+    crossing(b)?;
+    all(b)
+}
+
+/// Into the boat, wherever it is, and over.
+pub fn over(b: &mut Bot, middle: Vec3, push: &str, to: &str) -> Res {
+    b.walk_to(middle, 0.12)?;
+    b.wait(0.4);
+    b.use_thing(push)?;
+    b.wait(0.6);
+    if !b.flag("ferry:sea-moves") && !b.flag("ferry:wood-moves") {
+        return Err(format!("the boat did not go: {}", b.place()));
+    }
+    // Trying all the way to get out of it.
+    for k in 0..60 * 29 {
+        let way = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z][k / 150 % 4];
+        let h = b.sim.player.heading();
+        let mv = glam::Vec2::new(way.dot(h.cross(Vec3::Y)), way.dot(h));
+        b.tick(Input { mv, jump: k % 90 == 0, ..Default::default() });
+    }
+    b.wait(4.0);
+    here(b, to)
+}
+
+/// Over from High Water, and out on to the boards.
+pub fn crossing(b: &mut Bot) -> Res {
+    here(b, "above-the-exchange")?;
+    over(b, v3(2.12, -2.4, 8.12), "to-the-greenwood", "the-landing")?;
+    b.need("ferry:wood-tied")?;
+    b.path(&[v3(-2.12, -0.9, 20.15), v3(-0.3, -0.6, 20.0)])
+}
+
+/// From the rail back to the fair, by the well.
+pub fn up_the_well(b: &mut Bot) -> Res {
+    use spire_sim::places::felling::fair::{BROW, WELL};
+    b.path(&[v3(0.0, -0.6, -8.0), v3(2.4, -0.6, -4.0), v3(2.6, -0.6, 0.0)])?;
+    // A run, a jump on to the kerb, and in. Then hold still.
+    b.look_at(v3(0.0, b.sim.player.eye().y, 0.0))?;
+    for _ in 0..240 {
+        let p = &b.sim.player;
+        if b.sim.world.areas[p.area].name == "the-fair" {
+            break;
+        }
+        let (off, on) = (p.pos.with_y(0.0).length(), p.grounded);
+        let far = p.pos.x > 0.15;
+        b.tick(Input { mv: glam::Vec2::Y * far as u8 as f32, jump: on && off < 2.1, ..Default::default() });
+    }
+    b.land()?;
+    here(b, "the-fair")?;
+    let y = b.sim.player.pos.y - BROW;
+    if !(2.0..3.9).contains(&y) {
+        return Err(format!("not in the roof of the well: {}", b.place()));
+    }
+    // To the front of it, over the steps.
+    b.walk(WELL + v3(0.0, y, 1.0), 0.12, 4.0, |_| false)?;
+    b.upright()?;
+    b.path(&[WELL + v3(0.0, 0.06, 2.9)])
 }

@@ -4,7 +4,7 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::exchange::town::knob;
 use crate::places::gothic::{shade, Tint};
-use crate::places::greenwood::houses::{BEAM, DOOR};
+use super::houses::{BEAM, DOOR};
 use crate::places::lodging::fittings;
 use crate::rng::Rng;
 use crate::world::World;

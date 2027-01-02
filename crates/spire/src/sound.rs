@@ -520,11 +520,11 @@ mod tests {
         assert!(street.0 < top.0 - 12.0, "{street:?} against {top:?}");
     }
 
-    /// The bird over the wind, the bees near their stands, and night with
-    /// crickets in it: all of it heard, and none of it loud.
+    /// Not a bird all afternoon; then water, where somebody has let it go on,
+    /// and an evening with things singing in it: heard, and none of it loud.
     #[test]
     fn the_wood_can_be_heard() {
-        let w = Arc::new(places::by_name("greenwood").unwrap());
+        let w = Arc::new(places::by_name("felling").unwrap());
         let on = |area: &str, at: Vec3, flags: &[&str]| {
             let mut s = Sim::new(w.clone());
             s.flags.extend(flags.iter().map(|f| f.to_string()));
@@ -534,19 +534,16 @@ mod tests {
             let sc = scene(&s, 0.8, false);
             (sc, listen(&mut s, 28.0, Input::default()))
         };
-        let green = Vec3::new(0.0, 1.5, 9.0);
-        let (_, day) = on("the-green", green, &[]);
-        let (_, night) = on("the-green", green, &["evening", "night"]);
-        let stand_at = w.drones.iter().find(|d| d.drone == Drone::Bees).expect("bees").pos;
-        let (hive, bees) = on("orchard", stand_at + Vec3::new(0.0, 1.2, 1.6), &["orchard-blade"]);
-        let (far, _) = on("orchard", Vec3::new(0.0, 1.5, 12.0), &["orchard-blade"]);
-        let (still, nothing) = on("orchard", Vec3::new(0.0, 1.5, 12.0), &[]);
-        println!("green {day:.0?}, by night {night:.0?}, by the bees {bees:.0?}, no time at all {nothing:.0?} (average, peak dB)");
-        assert!(day.1 > day.0 + 14.0 && day.1 < -3.0, "the bird is lost in the wind: {day:?}");
-        assert!(night.1 > night.0 + 10.0 && night.1 < -3.0, "{night:?}");
-        assert!(hive.bees > 0.35 && hive.bees > far.bees * 2.0, "{:.2} by the stand and {:.2} at the gate", hive.bees, far.bees);
-        println!("{still:?}");
-        assert!(still.bees == 0.0 && still.wind < 0.01 && nothing.0 < day.0 - 15.0, "{nothing:?}");
+        let brow = spire_sim::places::felling::fair::BENCH + Vec3::new(1.0, 1.5, 2.0);
+        let (calm, day) = on("the-fair", brow, &[]);
+        let (_, dusk) = on("the-fair", brow, &["evening"]);
+        let wheel = w.drones.iter().find(|d| d.drone == Drone::Race).expect("water").pos;
+        let (still, _) = on("the-mill", wheel + Vec3::new(3.0, 3.0, 0.0), &[]);
+        let (race, runs) = on("the-mill", wheel + Vec3::new(3.0, 3.0, 0.0), &["river"]);
+        println!("on the brow {day:.0?}, of an evening {dusk:.0?}, at the mill {runs:.0?} (average, peak dB)");
+        assert!(calm.wind < 0.05 && dusk.0 > day.0 + 6.0, "the evening is no louder than the afternoon: {dusk:?} against {day:?}");
+        assert!(dusk.1 > dusk.0 + 10.0 && dusk.1 < -3.0, "the bird is lost in the wind: {dusk:?}");
+        assert!(still.water < 0.05 && race.water > 0.25 && runs.1 < -3.0, "{:.2} and {:.2} of water", still.water, race.water);
     }
 
     #[test]

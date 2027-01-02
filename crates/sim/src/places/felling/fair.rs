@@ -560,16 +560,16 @@ fn engine(w: &mut World, b: &mut AreaBuilder, area: usize) {
     w.stopped.push(Stopped { parts: vec![k], flag: "belt-on", words: ["Send it back on", "Let it come off"], until: "wheel", ..Default::default() });
     let mut g = Geo::default();
     wheel(&mut g, Vec3::ZERO, 0.65, 0.16, 6, RED);
-    seen(w, area, "flywheel", Iso::new(v3(ENGINE.x - 0.60, 1.95, -11.0), Quat::IDENTITY), g.mesh, Motion::Spin { axis: Vec3::NEG_Z, rate: 5.0 }, Drive::Flag("engine"), 1.0, Noise::None);
+    seen(w, area, "flywheel", Iso::new(v3(ENGINE.x - 0.60, 1.95, -11.0), Quat::IDENTITY), g.mesh, Motion::Spin { axis: Vec3::NEG_Z, rate: 5.0 }, Drive::Flag("fair:engine"), 1.0, Noise::None);
     w.wicks.push(WickDef { part: None, id: "firebox".into(), area, pos: FIRE, body: None, fuel: Fuel::Brazier, lit: false, shadow: false, mesh: None });
-    b.a.steam.push(Steam { pos: ENGINE + v3(1.28, 3.10, 0.0), size: 0.22, when: "engine", until: "" });
-    w.rules.push(Rule { flag: "engine", when: vec![When::Lit("firebox"), When::Flag("belt-on")], text: "It coughs, and turns over, and appears to remember what it was for.", keeps: false });
+    b.a.steam.push(Steam { pos: ENGINE + v3(1.28, 3.10, 0.0), size: 0.22, when: "fair:engine", until: "" });
+    w.rules.push(Rule { flag: "fair:engine", when: vec![When::Lit("firebox"), When::Flag("belt-on")], text: "It coughs, and turns over, and appears to remember what it was for.", keeps: false });
     // The last of its smoke, which has got as far as this.
     let mut g = Geo::default();
     for (k, (p, s)) in [(v3(1.20, 3.55, 0.1), 0.26f32), (v3(0.9, 4.05, 0.3), 0.40), (v3(0.35, 4.55, 0.55), 0.55), (v3(-0.5, 5.0, 0.9), 0.70)].into_iter().enumerate() {
         billow(&mut g, p, s, [0.34, 0.33, 0.33], 2440 + k as u64);
     }
-    let k = seen(w, area, "smoke", Iso::new(ENGINE, Quat::IDENTITY), own(g.mesh), Motion::Here, Drive::While("", "engine"), 1.0, Noise::None);
+    let k = seen(w, area, "smoke", Iso::new(ENGINE, Quat::IDENTITY), own(g.mesh), Motion::Here, Drive::While("", "fair:engine"), 1.0, Noise::None);
     w.parts[k].flies = true;
     notice(b, "fair-engine", "Read the notice", "fair-engine", Iso::yaw(on(-6.4, -7.9), 0.5));
 }
@@ -672,7 +672,7 @@ fn wheel(w: &mut World, b: &mut AreaBuilder, area: usize) {
         parts.push(k);
     }
     parts.push(hub);
-    w.stopped.push(Stopped { parts, flag: "wheel", words: ["Let it go round", "Let it go back"], needs: vec![("engine", true, "There is nothing turning it. The engine is out, and the belt is off.")], ..Default::default() });
+    w.stopped.push(Stopped { parts, flag: "wheel", words: ["Let it go round", "Let it go back"], needs: vec![("fair:engine", true, "There is nothing turning it. The engine is out, and the belt is off.")], ..Default::default() });
 }
 
 // ---- The slide ----

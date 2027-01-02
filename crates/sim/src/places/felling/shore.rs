@@ -9,8 +9,8 @@ use crate::level::*;
 use crate::places::exchange::town::{boat, cask, hull_at, TIMBER};
 use crate::places::figures::{ball, boulder};
 use crate::places::gothic::{shade, Tint};
-use crate::places::greenwood::kit::Hedges;
-use crate::places::greenwood::ride::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, TRIP, OUT};
+use super::hedge::Hedges;
+use super::ferry::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, TRIP, OUT};
 use crate::places::props::{self, BRASS};
 use crate::rng::{fbm2, mix, noise2, smooth, Rng};
 use crate::world::World;
@@ -81,6 +81,9 @@ pub fn on(x: f32, z: f32) -> Vec3 {
 
 /// The same afternoon as everywhere else, seen from a road that has not turned
 /// yet, and with the sea under it.
+/// Where somebody is put down who has only just got here.
+pub const ASHORE: Vec3 = Vec3::new(0.0, DECK + 0.01, 18.6);
+
 pub fn light(h: f32) -> Env {
     let e = hour(h);
     Env { sun_dir: Quat::from_rotation_y(TURN) * e.sun_dir, mist_base: WATER, water: 0.30, ..e }
@@ -88,10 +91,10 @@ pub fn light(h: f32) -> Env {
 
 pub fn build(w: &mut World, woods: &Wood) -> usize {
     let area = w.areas.len();
-    w.areas.push(Area { name: "the-ride", ..Default::default() });
-    let mut b = AreaBuilder::new("the-ride", "The Landing");
-    under_it(w, &mut b, area, "ride", light);
-    b.a.spawn = Iso::yaw(v3(0.0, DECK + 0.01, 18.6), 0.0);
+    w.areas.push(Area { name: "the-landing", ..Default::default() });
+    let mut b = AreaBuilder::new("the-landing", "The Landing");
+    under_it(w, &mut b, area, "landing", light);
+    b.a.spawn = Iso::yaw(ASHORE, 0.0);
     b.a.floor = WATER - 30.0;
     b.a.turned = "There are rocks, and then a good deal of water.";
     b.a.beyond = vec![
@@ -153,7 +156,7 @@ pub fn build(w: &mut World, woods: &Wood) -> usize {
         b.a.groves.push(g.clone());
     }
     w.areas[area] = b.finish();
-    w.areas[area].name = "the-ride";
+    w.areas[area].name = "the-landing";
     let mut yews = Hedges::default();
     ivy(&mut yews, &gate, 900);
     yews.plant(w, area);
@@ -247,7 +250,7 @@ fn landing(b: &mut AreaBuilder, gate: &Iso) {
     })
     .shadowless = true;
     let bell = Iso::yaw(v3(1.05, DECK + 1.24, STAGE.1 - 0.10), -FRAC_PI_2 - 0.5);
-    b.solid("landing bell", Support::Fixed, |g| g.place(bell.point(Vec3::Z * 0.085), bell.q, crate::places::greenwood::ride::landing_bell));
+    b.solid("landing bell", Support::Fixed, |g| g.place(bell.point(Vec3::Z * 0.085), bell.q, super::ferry::landing_bell));
     // A box to sit on, on the boards, and the book on it.
     let seat = v3(0.74, DECK, 17.5);
     b.solid("fish box", Support::Rests, |g| g.place(seat, Quat::from_rotation_y(0.06), |g| {
@@ -488,7 +491,7 @@ fn toll(w: &mut World, b: &mut AreaBuilder, area: usize) {
         g.boxy(v3(-0.18, 2.1, 0.37), v3(0.18, 2.34, 0.41));
         g.boxy(v3(-0.55, 2.08, 0.36), v3(0.55, 2.16, 0.42));
     }));
-    crate::places::greenwood::green::board(b, "tolls", Iso::yaw(v3(-3.68, TOP + 1.60, -8.9), 0.55), (0.92, 0.94), 0.062, "TOLLS\n\nOn foot . . . 1\nOn a horse . . 2\nUnder a horse . 1\nA cart . . . . 4\nA cart, unattended, no charge has been agreed", [0.86, 0.82, 0.70], [0.13, 0.10, 0.08]);
+    board(b, "tolls", Iso::yaw(v3(-3.68, TOP + 1.60, -8.9), 0.55), (0.92, 0.94), 0.062, "TOLLS\n\nOn foot . . . 1\nOn a horse . . 2\nUnder a horse . 1\nA cart . . . . 4\nA cart, unattended, no charge has been agreed", [0.86, 0.82, 0.70], [0.13, 0.10, 0.08]);
     b.solid("toll board post", Support::Rests, |g| {
         g.mat(Mat::Wood, TIMBER);
         let p = v3(-3.68, TOP, -8.9) + Quat::from_rotation_y(0.55) * v3(0.0, 0.0, -0.05);

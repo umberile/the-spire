@@ -915,3 +915,28 @@ pub fn going(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, 
     b.a.groves.push(Grove { name: id, wood: Some(wood), bare: 40.0, leaves, reach: 22.0, inst: vec![(Iso::ID, 1.0, 1.0)], on: Some(k) });
     k
 }
+
+/// Sets what grows on the ground as it has been made, which is not quite as it
+/// was worked out, and takes out whatever has come up through something.
+pub fn settle(w: &mut World) {
+    let earth = |t: &crate::bvh::Tri| matches!(Mat::from_u32(t.mat as u32), Mat::Litter | Mat::Lawn | Mat::Grass | Mat::Earth | Mat::Ground | Mat::Cliff);
+    for a in &mut w.areas {
+        let Area { scatter, bvh, .. } = a;
+        for s in scatter.iter_mut().filter(|s| s.name == "bracken") {
+            let tall = w.meshes[s.mesh].verts.iter().map(|v| v.pos[1]).fold(0.0, f32::max);
+            s.inst.retain_mut(|i| {
+                let (foot, h) = (i[0].truncate(), tall * i[1].x);
+                let Some((l, t)) = bvh.ray_if(foot + Vec3::Y * 1.5, Vec3::NEG_Y, 2.4, false, |_, _| true) else { return false };
+                if !earth(t) {
+                    return false;
+                }
+                i[0].y += 1.5 - l - 0.03;
+                let foot = i[0].truncate();
+                (0..4).all(|k| {
+                    let d = Quat::from_rotation_y(i[0].w + FRAC_PI_2 * k as f32) * Vec3::X;
+                    bvh.ray_if(foot + Vec3::Y * (h * 0.5).max(0.05), d, 0.30, true, |t, _| !earth(t)).is_none_or(|(l, t)| l >= 0.08 && t.n.dot(d) <= 0.0)
+                })
+            });
+        }
+    }
+}

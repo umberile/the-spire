@@ -1,6 +1,6 @@
 //! How the pages look: words on soft dark plates, and nothing else.
 
-use crate::game::{how, Act, Game, Page, CLEARING};
+use crate::game::{how, Act, Game, Page, WOOD};
 use spire_render::scene::ANSWERS;
 use spire_render::text::Face;
 use spire_render::ui::{Align, Rgba, Ui};
@@ -294,7 +294,7 @@ fn menu(g: &mut Game, p: &mut Pen, page: &Page) {
     let body = match page {
         Page::Ask { text, .. } => text.as_str(),
         Page::Journal if rows.len() == 1 => "Nothing yet. What you read is kept here.",
-        Page::End if g.sim.as_ref().is_some_and(|s| s.world.name == CLEARING) => "That was one clearing. If you liked it, a whole wood is to be made of it, and if you did not, now is the time to say so.\n\nThe rest of the tower is where you left it.",
+        Page::End if g.sim.as_ref().is_some_and(|s| s.world.name == WOOD) => "You have hold of the rail, and that is the end of the Greenwood. The floor above this one is upside down, and still only on paper.\n\nThe rest of the tower is where you left it.",
         Page::End => "You have hold of the rail, and that is the last of what has been built. The floor above this one is upside down, and still only on paper.\n\nYour game is saved, and will go on from here.",
         _ => "",
     };

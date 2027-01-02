@@ -2,8 +2,8 @@
 //! along, which has sold its ground. From underneath it hangs over the stars
 //! with its lights on. From inside it is a street, and very well kept.
 
-use crate::places::greenwood::green::board;
-use crate::places::greenwood::houses;
+use super::houses;
+use super::kit::board;
 use crate::geo::*;
 use crate::level::*;
 use crate::places::ascent;

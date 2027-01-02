@@ -270,6 +270,30 @@ pub struct Saved {
     pub wisp: Option<(String, Vec3, bool)>,
 }
 
+impl Saved {
+    /// There was another Greenwood before this one. Whoever was left in it is
+    /// put ashore at the landing of the one that is there now, in the afternoon.
+    fn from_the_old_wood(&self) -> Option<Saved> {
+        const GONE: [&str; 9] = ["the-ride", "porters-garden", "the-green", "water-garden", "orchard", "night-garden", "lampman", "end-house", "behind-the-sky"];
+        if !GONE.contains(&self.area.as_str()) {
+            return None;
+        }
+        let mut s = self.clone();
+        s.area = "the-landing".into();
+        s.player = Player::new(0, Iso::ID);
+        s.player.pos = Self::ASHORE;
+        s.player.grounded = true;
+        (s.firm, s.inside, s.wisp) = (None, None, None);
+        for f in ["five", "evening", "night"] {
+            s.flags.remove(f);
+        }
+        s.hours.clear();
+        Some(s)
+    }
+    /// On the boards of the landing.
+    pub const ASHORE: Vec3 = crate::places::felling::shore::ASHORE;
+}
+
 /// A bell that only answers the hand that rings it.
 fn only_by_hand(w: &World, node: usize) -> bool {
     w.nodes[node].ring.is_empty()
@@ -291,7 +315,7 @@ impl Sim {
     }
 
     pub fn new(world: Arc<World>) -> Sim {
-        let player = Player::new(0, world.areas[0].spawn);
+        let player = Player::new(world.start, world.areas[world.start].spawn);
         let bodies: Vec<Body> = world
             .bodies
             .iter()
@@ -1183,6 +1207,9 @@ impl Sim {
     pub fn load(world: Arc<World>, s: &Saved) -> Result<Sim, String> {
         if s.world != world.name {
             return Err(format!("this save belongs to \"{}\"", s.world));
+        }
+        if let Some(old) = s.from_the_old_wood() {
+            return Sim::load(world, &old);
         }
         let area = world.area_named(&s.area).ok_or_else(|| format!("unknown place \"{}\"", s.area))?;
         if !s.player.pos.is_finite() || !s.player.frame.is_normalized() {

@@ -24,7 +24,7 @@ pub fn engine(b: &mut Bot) -> Res {
     b.path(&[on(-9.0, -7.8), on(-13.2, -9.0), on(-13.2, -11.9)])?;
     b.burn(FIRE)?;
     b.wait(0.5);
-    b.need("engine")
+    b.need("fair:engine")
 }
 
 pub fn wheel(b: &mut Bot) -> Res {

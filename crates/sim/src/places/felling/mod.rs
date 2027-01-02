@@ -1,12 +1,17 @@
-//! One clearing of the Felling, to be tried before the rest of it is built: a
-//! beech wood in the middle of a gale that has stopped. Everything was half-way
+//! The Felling, which is the Greenwood: a beech wood in autumn, in the middle
+//! of a gale that has stopped. Everything was half-way
 //! through something. Touch it and it finishes; touch it again and it goes back.
 //! `docs/FLOOR_IDEAS.md` says what the floor is for.
 //!
 //! -z is the way the sun is, and the way everybody is going.
 
+pub mod china;
+pub mod ferry;
 pub mod folly;
+pub mod hedge;
+pub mod houses;
 pub mod haul;
+pub mod heard;
 pub mod crown;
 pub mod fair;
 pub mod house;
@@ -25,8 +30,8 @@ pub mod wood;
 use crate::geo::*;
 use crate::level::*;
 use crate::places::gothic::shade;
-use crate::places::greenwood::green::board;
 use crate::places::vestibule::part;
+use kit::board;
 use crate::rng::Rng;
 use crate::world::World;
 use glam::{Quat, Vec2, Vec3};
@@ -104,6 +109,9 @@ pub fn build() -> World {
     w.link((fair, "well"), (street, "green"));
     let shore = shore::build(&mut w, &woods);
     w.link((shore, "on"), (0, "back"));
+    heard::build(&mut w);
+    w.start = shore;
+    wood::settle(&mut w);
     w
 }
 

@@ -7,7 +7,7 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::ascent::armchair;
 use crate::places::gothic::{archivolt, shade, Tint};
-use crate::places::greenwood::green::{teacup, teapot};
+use super::china::{teacup, teapot};
 use crate::places::props::table;
 use crate::rng::smooth;
 use crate::world::World;
@@ -142,7 +142,7 @@ fn furnish(w: &mut World, b: &mut AreaBuilder) {
     w.rules.push(Rule { flag: "sat", when: vec![When::Flag("seated")], text: "Everything that was going to happen does.", keeps: true });
     // A bill of quantities, left where the stairs would start.
     let at = Iso::yaw(v3(AT.x - HALF + 0.029, 0.42, AT.z - 0.1), -FRAC_PI_2);
-    crate::places::greenwood::green::board(b, "stairs board", at, (0.66, 0.40), 0.062, "STAIRS\nON ORDER", [0.86, 0.80, 0.68], [0.16, 0.10, 0.08]);
+    super::kit::board(b, "stairs board", at, (0.66, 0.40), 0.062, "STAIRS\nON ORDER", [0.86, 0.80, 0.68], [0.16, 0.10, 0.08]);
 }
 
 /// How long the stair of leaves is, and how much it climbs.
