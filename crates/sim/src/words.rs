@@ -152,6 +152,50 @@ There is stew in the blue pot. I had put it on low. I think about it a good deal
 
 ~D."),
 
+    // The Slip.
+    d("slip-orders", "The quarry notice", Kind::Letter,
+"SHOT-FIRING. STAND BACK TO THE TRUNK.
+
+The third shot went on Thursday at four and has been going since. It is quite safe to look at. It is a very loud noise that has not got here.
+
+If you let it go off there is a way through. If you send it back there is not, but there are a great many good flat stones in the air on the far side of it. They will bear. Think about which side you want to be on.
+
+D. Orrick"),
+    d("slip-rocks", "A notice by a large rock", Kind::Letter,
+"Some things had FINISHED by four o'clock, and some had not. It makes no odds. They will all go back to where they were when it stopped.
+
+That rock had landed. The other one had not.
+
+They want this for a terrace. He is to have a terrace on a hill made of the hill. I said so to his face. He said, 'Yes, that is what I like about it.'
+
+D. O."),
+    d("slip-pile", "A notice by the doorway", Kind::Letter,
+"These three came down one after another while I watched. Bang, bang, bang.
+
+Pasco has been pulling at the bottom one since Thursday. I have told him and told him. Last in, first out. It is the same as getting four men into a small boat.
+
+D. O."),
+    d("slip-last", "The last notice", Kind::Letter,
+"I am not going to tell you to ride on it.
+
+Pasco rode on it. He says to bend the knees, to look where you are going, and that he would like to go again. He has been forty times.
+
+It is the only way over. The bridge was going to be made out of the stone.
+
+D. Orrick"),
+    d("slip-book", "The shot-firer's book", Kind::Ledger,
+"SHOT ONE. Half a box. A good crack. Forty ton.
+
+SHOT TWO. Half a box. Turned up a stone head with a smile on it, which Mr Orrick has asked me to put facing the other way.
+
+SHOT THREE. One box and a half. He was watching. He asked was that all. It is not the sort of thing you should ask a man who has a match in his hand.
+
+Later. It has not come down yet.
+
+Later. He came and stood in front of it with his hands behind him, as close as I am to this book, and looked at it as people look at paintings. He said the last time he had seen one that big it had been a city. Then he said it was a pity about the noise, and that somebody ought to do something about the noise.
+
+Later. I have had my ears stopped with wax for what I make to be eleven years. I am not taking it out. It would be just my luck."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

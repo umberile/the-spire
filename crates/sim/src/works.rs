@@ -713,7 +713,7 @@ impl Sim {
             return Err(s.bears);
         }
         let here = p.area == self.world.parts[s.parts[0]].area;
-        if to && here && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
+        if here && !aboard && if to { &s.under } else { &s.behind }.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
             return Err(s.mind);
         }
         Ok(())

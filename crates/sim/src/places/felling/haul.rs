@@ -22,7 +22,7 @@ pub const IN: f32 = 41.0;
 pub const OUT: f32 = -58.0;
 
 fn split(x: f32) -> f32 {
-    -40.4 + 0.5 * (x * 0.15).sin() + 0.004 * x * x
+    -39.8 + 0.5 * (x * 0.15).sin() + 0.004 * x * x
 }
 pub const SPLIT: Ravine = Ravine { mid: split, edge: 5.9, bed: -9.5, seed: 170 };
 
@@ -381,7 +381,7 @@ fn loads(w: &mut World, b: &mut AreaBuilder, area: usize) {
 /// A plank over a log, and something heavy on its way down to one end of it.
 fn plank(w: &mut World, b: &mut AreaBuilder, area: usize) {
     let y = STEPS[2];
-    b.solid("rolling log", Support::Rests, |g| g.place(v3(0.0, y + 0.40, PLANK.z), Quat::from_rotation_y(FRAC_PI_2), |g| wood::billet(g, 0.34, -1.0, 1.0, 1730)));
+    b.solid("rolling log", Support::Rests, |g| g.place(v3(0.0, y + 0.35, PLANK.z), Quat::from_rotation_y(FRAC_PI_2), |g| wood::billet(g, 0.34, -1.0, 1.0, 1730)));
     let mut g = Geo::default();
     g.mat(Mat::Wood, DEAL);
     for (i, s) in [-1.0f32, 0.0, 1.0].into_iter().enumerate() {
@@ -483,7 +483,7 @@ fn crane(w: &mut World, b: &mut AreaBuilder, area: usize) {
         for s in [-1.0f32, 1.0] {
             for z in [-0.25f32, 0.25] {
                 let f = on(s * 0.85, p.z + z * 1.4);
-                pole(g, f.with_y(y - 0.5), v3(s * 0.78, p.y - 0.13, p.z + z * 0.2), 0.065, 0.055);
+                pole(g, f - Vec3::Y * 0.5, v3(s * 0.78, p.y - 0.13, p.z + z * 0.2), 0.065, 0.055);
             }
         }
     });
@@ -561,7 +561,10 @@ fn about(b: &mut AreaBuilder) {
             pole(g, v3(s * (w - 0.06), low, d - 0.08), v3(s * (w - 0.06), h + 0.24, d - 0.08), 0.055, 0.05);
         }
         // A roof of bark, lid down at the back.
-        g.place(v3(0.0, h + 0.10, 0.0), Quat::from_rotation_x(-0.20), |g| {
+        for (y, z) in [(h - 0.10, -d + 0.02), (h + 0.31, d + 0.06)] {
+            pole(g, v3(-w - 0.16, y, z), v3(w + 0.16, y, z), 0.050, 0.045);
+        }
+        g.place(v3(0.0, h + 0.145, 0.0), Quat::from_rotation_x(-0.20), |g| {
             for i in 0..9 {
                 let x = mix(-w - 0.22, w + 0.22, i as f32 / 9.0);
                 g.mat(Mat::Bark, shade([0.50, 0.46, 0.40], r.range(0.8, 1.1)));

@@ -6,6 +6,7 @@ pub mod ascent;
 pub mod exchange;
 pub mod felling;
 pub mod haul;
+pub mod slip;
 pub mod greenwood;
 pub mod lodging;
 pub mod vestibule;

@@ -152,22 +152,31 @@ pub fn trunk(g: &mut Geo, left: f32, right: f32, seed: u64) {
     }
     // Sawn faces, on either side of the way and over it.
     let pale = |y: f32| shade([1.02, 0.80, 0.55], mix(0.62, 1.0, (y / 1.6).clamp(0.0, 1.0)));
-    let side = |x: f32, y: f32| { let a = ((y - MID) / fat(x)).clamp(-1.0, 1.0).asin(); at(x, a).z.min(-at(x, PI - a).z) };
+    // How far out the skin is at a height, in front and behind.
+    let side = |x: f32, y: f32, back: bool| {
+        let turn = |a: f32| if back { PI - a } else { a };
+        let (mut lo, mut hi) = (-FRAC_PI_2, FRAC_PI_2);
+        for _ in 0..24 {
+            let m = (lo + hi) * 0.5;
+            if at(x, turn(m)).y < y { lo = m } else { hi = m }
+        }
+        at(x, turn(lo)).z + if back { -0.01 } else { 0.01 }
+    };
     for s in [-1.0f32, 1.0] {
         let n = 8;
         for i in 0..n {
             let (y0, y1) = (mix(-0.4, WAY.spring, i as f32 / n as f32), mix(-0.4, WAY.spring, (i + 1) as f32 / n as f32));
-            let (w0, w1) = (side(s * half, y0), side(s * half, y1));
+            let (w0, w1, v0, v1) = (side(s * half, y0, false), side(s * half, y1, false), side(s * half, y0, true), side(s * half, y1, true));
             g.mat(Mat::Wood, pale(y0));
             let p = |y: f32, z: f32| v3(s * half, y, z);
-            if s > 0.0 { g.quad(p(y0, -w0), p(y0, w0), p(y1, w1), p(y1, -w1)) } else { g.quad(p(y0, w0), p(y0, -w0), p(y1, -w1), p(y1, w1)) }
+            if s > 0.0 { g.quad(p(y0, v0), p(y0, w0), p(y1, w1), p(y1, v1)) } else { g.quad(p(y0, w0), p(y0, v0), p(y1, v1), p(y1, w1)) }
         }
     }
     for x in over.windows(2) {
         let (y0, y1) = (high(x[0]), high(x[1]));
-        let (w0, w1) = (side(x[0], y0), side(x[1], y1));
+        let (w0, w1, v0, v1) = (side(x[0], y0, false), side(x[1], y1, false), side(x[0], y0, true), side(x[1], y1, true));
         g.mat(Mat::Wood, shade(pale(2.0), 0.9));
-        g.quad(v3(x[0], y0, -w0), v3(x[1], y1, -w1), v3(x[1], y1, w1), v3(x[0], y0, w0));
+        g.quad(v3(x[0], y0, v0), v3(x[1], y1, v1), v3(x[1], y1, w1), v3(x[0], y0, w0));
     }
     // Its ends: one sawn, and the other where it came out of the ground.
     for (x, s) in [(-left, -1.0f32), (right, 1.0)] {
@@ -319,4 +328,137 @@ pub fn notice(b: &mut AreaBuilder, id: &'static str, prompt: &'static str, doc: 
         g.bevel(v3(-0.21, 1.14, -0.018), v3(0.21, 1.72, -0.002), 0.005);
     }));
     paper(b, id, prompt, doc, Iso::new(at.point(Vec3::Y * 1.43), at.q), v2(0.30, 0.42));
+}
+
+// ---- Stone ----
+
+/// A mass of rock in beds, standing on the outline `poly`: left to right along
+/// the side that faces +z, and on round. Its top is ground.
+pub fn mass(g: &mut Geo, poly: &[Vec2], foot: f32, top: f32, rough: f32, seed: i32) {
+    let n = poly.len();
+    let rows = ((top - foot) / 0.34).ceil() as usize;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        let long = a.distance(b);
+        let d = (b - a) / long;
+        let out = v2(-d.y, d.x);
+        let m = (long / 0.36).ceil().max(1.0) as usize;
+        let at = |i: usize, j: usize| {
+            let (u, y) = (long * i as f32 / m as f32, mix(foot, top, j as f32 / rows as f32));
+            let p = a + d * u;
+            // Nothing at the corners, so that the sides meet there.
+            let ends = (u / 0.5).min((long - u) / 0.5).clamp(0.0, 1.0);
+            let lip = ((top - y) / 0.4).min(1.0);
+            let o = crate::places::cliff::stand_out(v3(p.x, y, p.y) * 1.8, (u + p.x + p.y) * 1.8, 0.0, seed) * 0.5;
+            // And whole blocks that were never squared off, or that fell out.
+            let (bx, by) = ((u / 1.3 + 0.5 * (y / 0.95).floor()).floor() as i32, (y / 0.95).floor() as i32);
+            let o = o + 0.75 * (crate::rng::hash01(bx, by, seed + 40) - 0.35);
+            let q = p + out * (o * rough).max(-0.16) * ends * lip;
+            v3(q.x, y, q.y)
+        };
+        for i in 0..m {
+            for j in 0..rows {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let nn = (q[1] - q[0]).cross(q[3] - q[0]).normalize_or(v3(out.x, 0.0, out.y));
+                let v = q.map(|p| {
+                    let k = 1.0 + 0.28 * noise2(v2(p.x * 0.5 + p.z * 0.5, p.y * 1.5), 250);
+                    g.mat(Mat::Cliff, [k, k * 0.97, k * 0.93]);
+                    g.vert(p, nn, v2(p.x + p.z, p.y))
+                });
+                v.iter().for_each(|&i| g.mesh.verts[i as usize].mat |= FROM_SIDES);
+                g.index3(v[0], v[1], v[2]);
+                g.index3(v[0], v[2], v[3]);
+            }
+        }
+    }
+    g.mat(Mat::Litter, [1.25, 1.22, 1.14]);
+    let flat: Vec<Vec2> = poly.iter().map(|p| v2(p.x, -p.y)).collect();
+    for t in ears(&flat) {
+        let p = t.map(|i| v3(flat[i].x, top, -flat[i].y));
+        g.tri(p[0], p[1], p[2]);
+    }
+}
+
+/// A piece of a bed of rock: flat on top, broken all round, `w` by `d`, and
+/// its top at 0. To look at, and to walk on.
+pub fn flagstone(w: f32, d: f32, h: f32, seed: u64) -> [Mesh; 2] {
+    let mut r = Rng::new(seed);
+    let n = 11;
+    let rim: Vec<Vec2> = (0..n).map(|k| {
+        let a = TAU * (k as f32 + 0.30 * r.s()) / n as f32;
+        let e = Vec2::from_angle(a);
+        // Squarer than round.
+        let f = 1.0 / (e.x.abs().powi(4) + e.y.abs().powi(4)).powf(0.25);
+        e * f * v2(w, d) * 0.5 * r.range(0.90, 1.04)
+    }).collect();
+    let low: Vec<(f32, f32)> = (0..n).map(|_| (r.range(0.35, 0.65), r.range(0.75, 1.0))).collect();
+    let mut g = Geo::default();
+    let ring = |i: usize, k: usize| {
+        let k = k % n;
+        let (s, y) = match i { 0 => (low[k].0, -h * low[k].1), 1 => (0.90, -h * 0.55), 2 => (1.02, -h * 0.20), 3 => (1.0, -0.02), _ => (0.95, 0.0) };
+        v3(rim[k].x * s, y, rim[k].y * s)
+    };
+    for k in 0..n {
+        for i in 0..4 {
+            let c = r.range(0.80, 1.12);
+            g.mat(Mat::Cliff, [1.05 * c, 1.0 * c, 0.93 * c]);
+            let first = g.mesh.verts.len();
+            g.quad(ring(i, k + 1), ring(i, k), ring(i + 1, k), ring(i + 1, k + 1));
+            g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= FROM_SIDES);
+        }
+        g.mat(Mat::Rock, [0.86, 0.82, 0.74]);
+        g.tri(Vec3::ZERO, ring(4, k + 1), ring(4, k));
+        g.mat(Mat::Cliff, [0.7, 0.66, 0.6]);
+        g.tri(v3(0.0, -h * 0.9, 0.0), ring(0, k), ring(0, k + 1));
+    }
+    let mut hull = Geo::new(Mat::Rock);
+    let flat: Vec<Vec2> = rim.iter().map(|p| v2(p.x, -p.y) * 0.97).rev().collect();
+    hull.prism(&flat, -h * 0.7, 0.0);
+    [own(g.mesh), hull.mesh]
+}
+
+/// For things that move: texture laid on from three sides stays where it is
+/// in the world, so here it is made the thing's own.
+pub fn own(mut m: Mesh) -> Mesh {
+    for v in &mut m.verts {
+        if v.mat & FROM_SIDES != 0 {
+            let [x, y, z] = v.pos;
+            let n = [v.normal[0], v.normal[1], v.normal[2]].map(|c| (c as i32).abs());
+            v.uv = if n[1] >= n[0] && n[1] >= n[2] { [x, z] } else if n[0] >= n[2] { [z, y] } else { [x, y] };
+            v.mat &= !FROM_SIDES;
+        }
+    }
+    m
+}
+
+/// Smoke or dust that has got as far as this, and no further.
+pub fn billow(g: &mut Geo, at: Vec3, s: f32, dye: Tint, seed: u64) {
+    use crate::sdf::*;
+    static SHAPES: std::sync::OnceLock<Vec<Mesh>> = std::sync::OnceLock::new();
+    let all = SHAPES.get_or_init(|| (0..5u64).map(|k| {
+        let mut r = Rng::new(7300 + k);
+        // Lumps upon lumps, all the way round: nothing flat about it.
+        let big: Vec<(Vec3, f32)> = (0..7).map(|_| (super::wood::about(&mut r) * r.range(0.25, 0.55), r.range(0.34, 0.52))).collect();
+        let small: Vec<(Vec3, f32)> = (0..30).map(|_| {
+            let (c, k) = big[(r.f() * 6.99) as usize];
+            (c + super::wood::about(&mut r).normalize_or(Vec3::Y) * k * 0.92, r.range(0.12, 0.25))
+        }).collect();
+        let f = move |p: Vec3| {
+            let d = big.iter().fold(9.0f32, |d, (c, k)| smin(d, p.distance(*c) - k, 0.07));
+            let d = small.iter().fold(d, |d, (c, k)| smin(d, p.distance(*c) - k, 0.035));
+            d + 0.045 * crate::rng::fbm3(p * 5.0 + k as f32 * 7.0, 2)
+        };
+        let mut m = sculpt(Vec3::splat(-1.35), Vec3::splat(1.35), 0.085, Mat::Plaster, [1.0; 3], &f);
+        // Dark in the folds and below, paler where it has rolled out.
+        for v in &mut m.verts {
+            let q = Vec3::from(v.pos);
+            let c = (0.42 + 0.50 * ((q.length() - 0.45) / 0.65).clamp(0.0, 1.0) + 0.12 * q.y).clamp(0.3, 1.0);
+            (0..3).for_each(|i| v.color[i] = (v.color[i] as f32 * c) as u8);
+        }
+        m
+    }).collect());
+    let mut m = all[seed as usize % all.len()].clone();
+    m.verts.iter_mut().for_each(|v| (0..3).for_each(|i| v.color[i] = (v.color[i] as f32 * dye[i]).min(255.0) as u8));
+    let turn = Quat::from_rotation_y(seed as f32 * 1.7 + at.x * 3.0 + at.y * 2.0);
+    g.place(at, turn, |g| g.with(glam::Affine3A::from_scale(Vec3::splat(s)), |g| g.add(&m)));
 }

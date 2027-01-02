@@ -592,6 +592,8 @@ pub struct Stopped {
     pub with: (&'static str, &'static str),
     /// Said to whoever is standing on it, if it will not go with them there.
     pub bears: &'static str,
+    /// The same as `under`, for when it goes back.
+    pub behind: Vec<(Vec3, Vec3)>,
     /// It hears a raised voice, and turns over with everything else that does.
     pub hears: bool,
 }

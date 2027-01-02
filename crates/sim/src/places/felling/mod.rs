@@ -8,6 +8,7 @@
 pub mod folly;
 pub mod haul;
 pub mod kit;
+pub mod slip;
 pub mod tree;
 pub mod wood;
 
@@ -71,7 +72,9 @@ pub fn build() -> World {
     let mut w = World { name: "felling", known: Art::ALL.to_vec(), ..Default::default() };
     let woods = clearing(&mut w);
     let haul = haul::build(&mut w, &woods);
+    let slip = slip::build(&mut w, &woods);
     w.link((0, "on"), (haul, "back"));
+    w.link((haul, "on"), (slip, "back"));
     w
 }
 

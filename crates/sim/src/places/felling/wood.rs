@@ -170,7 +170,8 @@ pub fn banks(g: &mut Geo, c: &Ravine, lie: fn(f32, f32) -> f32) {
         let at = |i: usize, j: usize| {
             let x = -80.0 + 160.0 * i as f32 / nx as f32;
             let lip = cut(x) + s * (edge + 0.55);
-            let top = lie(x, lip + s * 0.75);
+            // The ground is coarse out there, and lies lower than it says.
+            let top = lie(x, lip + s * 0.75) - 0.5 * smooth(42.0, 54.0, x.abs());
             let v = j as f32 / ny as f32;
             if j == ny {
                 return v3(x, top - 0.30, lip + s * 0.5);
@@ -633,7 +634,7 @@ pub fn stump(g: &mut Geo, at: Vec3, r: f32, h: f32, seed: u64) {
         });
         g.mat(Mat::Wood, [1.02, 0.84, 0.60]);
         // As wide as the trunk is there, and a hair over it.
-        let rim = |k: usize| { let a = TAU * (k % 20) as f32 / 20.0; v3(a.cos(), 0.0, -a.sin()) * r * (1.0 + (-h / (r * 0.45)).exp() * (0.15 + 0.60 * (0.5 + 0.5 * (a * 5.0).cos()).powi(2))) + Vec3::Y * h };
+        let rim = |k: usize| { let a = TAU * (k % 20) as f32 / 20.0; v3(a.cos(), 0.0, -a.sin()) * r * (1.0 + (-h / (r * 0.45)).exp() * (0.15 + 0.60 * (0.5 + 0.5 * ((FRAC_PI_2 - a) * 5.0).cos()).powi(2))) * 1.004 + Vec3::Y * (h - 0.004) };
         sawn(g, Vec3::Y * (h + 0.008), &(0..20).map(rim).collect::<Vec<_>>(), seed);
         g.mat(Mat::Wood, [1.10, 0.92, 0.66]);
         for i in 0..9 {
