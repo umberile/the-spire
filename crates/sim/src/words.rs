@@ -395,6 +395,56 @@ Children half price. Gentlemen with worlds, full price, and they can queue.
 
 ~She went up this way with a cup in her hand, sir or madam, and never looked round. If you see it, it is the blue one. D. O."),
 
+    // The fair.
+    d("fair-bill", "The bill", Kind::Letter,
+"THE FAIR
+
+GALLOPERS. Get on at the front. Let it go round. Get off at the back. That is all there is to it, and they have been doing it for two hundred years.
+
+THE WHEEL. Worked by steam, when there is any.
+
+THE SLIDE. Mats are extra. It is the only way out on the far side, and was put there on purpose, so that people would have to pay for it.
+
+THE BOATS. Up to the brow for the view.
+
+He has been. He went on everything twice, and stood at the top of the wheel for some time with his arms folded, and told me that it was very nearly high enough."),
+    d("fair-engine", "The engine driver's notice", Kind::Letter,
+"The wheel is off.
+
+It is off because the belt is off, and because the fire is out. The belt came off at four and has been coming off since. I let the fire go out myself. I did not see the sense in burning coal at it.
+
+It only wants lighting, and the belt sent back, and it will run as sweet as a nut. I have gone to see about my wife.
+
+There are PEOPLE who would have got in a car first and then wondered why it did not go."),
+    d("fair-slide", "A notice by the bales", Kind::Letter,
+"MIND OUT BELOW
+
+A length came off the slide on Thursday and landed in the hay. Nobody was on it. There is a gap half-way down that you will not see until you are in it.
+
+Would whoever is at the TOP kindly look over the side before they set off."),
+    d("fair-swing", "A notice by the swing-boats", Kind::Letter,
+"It had been at the top of its swing, and then it came down, like they do. So now it is down.
+
+If it were to go back to where it was, and you were sitting in it at the time, you would be a good deal nearer the view.
+
+Step OUT at the top. Do not wait to be asked."),
+    d("fair-tally", "The showman's slate", Kind::Ledger,
+"THURS. Gallopers, 11 rides. Wheel, 6. Slide, 30, and one boy 9 times without paying, over the back.
+
+THURS. The gentleman wished to know what it would cost to keep it. I said keep what. He said this, the noise, all of it. I said you cannot keep a fair, sir, you can only have one.
+
+He said he would see about that.
+
+THURS. Quiet."),
+    d("fair-bench", "A card, left on the bench", Kind::Letter,
+"I sat with her for a little. She makes a good cup of tea and had forgotten she was holding it.
+
+She asked me had I seen a boy. I said that I had. She asked me where, and I pointed, and she stood up.
+
+It is a great pity about the cup. It was almost the whole of the arrangement.
+
+~C. V."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR

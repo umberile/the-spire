@@ -113,6 +113,10 @@ pub fn roof(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, up: f32, ov
         let (p, q) = (ridge - out * 0.10, eave - out * 0.10);
         let f = |x: f32, p: Vec3| p.with_x(x);
         if s > 0.0 { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) } else { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) }
+        // And over them, for what might be seen between two tiles.
+        let (p, q) = (ridge - out * 0.016, eave - out * 0.016);
+        if s > 0.0 { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) } else { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) }
+        let q = eave - out * 0.10;
         // And one along the ends of the rafters, up to the last of the tiles.
         let (p, q) = (q, eave + down * 0.047 - out * 0.008);
         if s > 0.0 { g.quad(f(a, p), f(b, p), f(b, q), f(a, q)) } else { g.quad(f(b, p), f(a, p), f(a, q), f(b, q)) }

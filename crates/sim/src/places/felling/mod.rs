@@ -8,6 +8,7 @@
 pub mod folly;
 pub mod haul;
 pub mod crown;
+pub mod fair;
 pub mod house;
 pub mod kit;
 pub mod level;
@@ -15,6 +16,7 @@ pub mod mill;
 pub mod rooms;
 pub mod slip;
 pub mod town;
+pub mod well;
 pub mod tree;
 pub mod wood;
 
@@ -91,6 +93,10 @@ pub fn build() -> World {
     w.link((mill, "on"), (town, "back"));
     let house = house::build(&mut w, &woods);
     w.link((town, "window"), (house, "window"));
+    let fair = fair::build(&mut w, &woods);
+    w.link((house, "on"), (fair, "back"));
+    let street = well::street(&mut w);
+    w.link((fair, "well"), (street, "green"));
     w
 }
 

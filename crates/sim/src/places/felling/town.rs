@@ -911,6 +911,36 @@ fn market(b: &mut AreaBuilder) {
     b.opening("window", &[WINDOW - Vec3::X * 2.0, WINDOW - Vec3::X * 0.5]);
 }
 
+/// A stall under a striped awning, its front at +z: apples, loaves, pots or
+/// cabbages.
+pub fn stall(g: &mut Geo, i: usize, r: &mut Rng) {
+    g.mat(Mat::Wood, shade(OLD, 0.95));
+    g.bevel(v3(-1.2, 0.80, -0.5), v3(1.2, 0.86, 0.5), 0.008);
+    for (a, c) in [(-1.1f32, -0.42f32), (1.1, -0.42), (-1.1, 0.42), (1.1, 0.42)] {
+        g.bevel(v3(a - 0.04, -0.02, c - 0.04), v3(a + 0.04, if c < 0.0 { 2.35 } else { 2.05 }, c + 0.04), 0.008);
+    }
+    let dye = [[0.58, 0.20, 0.14], [0.24, 0.36, 0.42], [0.60, 0.48, 0.20], [0.30, 0.40, 0.24]][i];
+    for k in 0..10 {
+        let (a, c) = (-1.25 + 0.25 * k as f32, -1.0 + 0.25 * k as f32);
+        g.mat(Mat::Cloth, if k % 2 == 0 { dye } else { [0.86, 0.80, 0.66] });
+        let q = [v3(a, 2.38, -0.5), v3(c, 2.38, -0.5), v3(c, 2.05, 0.62), v3(a, 2.05, 0.62)];
+        g.quad(q[3], q[2], q[1], q[0]);
+        g.quad(q[0] - Vec3::Y * 0.01, q[1] - Vec3::Y * 0.01, q[2] - Vec3::Y * 0.01, q[3] - Vec3::Y * 0.01);
+        g.quad(q[3] - Vec3::Y * 0.24, q[2] - Vec3::Y * 0.24, q[2], q[3]);
+        g.quad(q[3], q[2], q[2] - Vec3::Y * 0.24, q[3] - Vec3::Y * 0.24);
+    }
+    // What they were selling: apples, loaves, pots, cabbages.
+    for k in 0..28 {
+        let p = v3(-1.05 + 0.155 * (k % 14) as f32 + 0.03 * r.s(), 0.86, -0.22 + 0.34 * (k / 14) as f32 + 0.03 * r.s());
+        match i {
+            0 => { g.mat(Mat::Wax, shade([0.66, 0.16, 0.08], r.range(0.7, 1.2))); g.at(p, |g| g.lathe(&[v2(0.0, 0.006), v2(0.03, 0.0), v2(0.055, 0.035), v2(0.045, 0.08), v2(0.0, 0.075)], 10)) }
+            1 => { g.mat(Mat::Plaster, shade([0.66, 0.42, 0.20], r.range(0.8, 1.15))); g.place(p, Quat::from_rotation_y(r.f() * 0.5), |g| g.with(Affine3A::from_scale(v3(0.9, 0.8, 1.5)), |g| g.lathe(&[v2(0.05, 0.0), v2(0.075, 0.03), v2(0.05, 0.085), v2(0.0, 0.10)], 10))) }
+            2 => { g.mat(Mat::Tile, shade([0.62, 0.36, 0.22], r.range(0.7, 1.1))); g.at(p, |g| g.lathe(&[v2(0.0, 0.0), v2(0.045, 0.0), v2(0.07, 0.06), v2(0.05, 0.13), v2(0.06, 0.15), v2(0.045, 0.15), v2(0.0, 0.05)], 12)) }
+            _ => { g.mat(Mat::Cloth, shade([0.30, 0.46, 0.20], r.range(0.7, 1.2))); g.at(p, |g| g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.005), v2(0.078, 0.05), v2(0.06, 0.10), v2(0.0, 0.118)], 9)) }
+        }
+    }
+}
+
 fn about(w: &mut World, b: &mut AreaBuilder, area: usize) {
     notice(b, "town-washing", "Read the notice", "town-washing", Iso::yaw(on(-1.9, 32.2), 0.25));
     notice(b, "town-balloon", "Read the bill", "town-balloon", Iso::yaw(v3(-5.2, 0.02, -1.4), 0.5));
@@ -933,31 +963,7 @@ fn about(w: &mut World, b: &mut AreaBuilder, area: usize) {
         let mut r = Rng::new(2090);
         for (i, (x, z, turn)) in [(-9.9f32, 1.9f32, 1.45f32), (7.9, 4.6, -1.5), (7.9, 11.2, -1.62), (-8.3, 11.4, 1.5)].into_iter().enumerate() {
             g.place(v3(x, 0.03, z), Quat::from_rotation_y(turn), |g| {
-                g.mat(Mat::Wood, shade(OLD, 0.95));
-                g.bevel(v3(-1.2, 0.80, -0.5), v3(1.2, 0.86, 0.5), 0.008);
-                for (a, c) in [(-1.1f32, -0.42f32), (1.1, -0.42), (-1.1, 0.42), (1.1, 0.42)] {
-                    g.bevel(v3(a - 0.04, -0.02, c - 0.04), v3(a + 0.04, if c < 0.0 { 2.35 } else { 2.05 }, c + 0.04), 0.008);
-                }
-                let dye = [[0.58, 0.20, 0.14], [0.24, 0.36, 0.42], [0.60, 0.48, 0.20], [0.30, 0.40, 0.24]][i];
-                for k in 0..10 {
-                    let (a, c) = (-1.25 + 0.25 * k as f32, -1.0 + 0.25 * k as f32);
-                    g.mat(Mat::Cloth, if k % 2 == 0 { dye } else { [0.86, 0.80, 0.66] });
-                    let q = [v3(a, 2.38, -0.5), v3(c, 2.38, -0.5), v3(c, 2.05, 0.62), v3(a, 2.05, 0.62)];
-                    g.quad(q[3], q[2], q[1], q[0]);
-                    g.quad(q[0] - Vec3::Y * 0.01, q[1] - Vec3::Y * 0.01, q[2] - Vec3::Y * 0.01, q[3] - Vec3::Y * 0.01);
-                    g.quad(q[3] - Vec3::Y * 0.24, q[2] - Vec3::Y * 0.24, q[2], q[3]);
-                    g.quad(q[3], q[2], q[2] - Vec3::Y * 0.24, q[3] - Vec3::Y * 0.24);
-                }
-                // What they were selling: apples, loaves, pots, cabbages.
-                for k in 0..28 {
-                    let p = v3(-1.05 + 0.155 * (k % 14) as f32 + 0.03 * r.s(), 0.86, -0.22 + 0.34 * (k / 14) as f32 + 0.03 * r.s());
-                    match i {
-                        0 => { g.mat(Mat::Wax, shade([0.66, 0.16, 0.08], r.range(0.7, 1.2))); g.at(p, |g| g.lathe(&[v2(0.0, 0.006), v2(0.03, 0.0), v2(0.055, 0.035), v2(0.045, 0.08), v2(0.0, 0.075)], 10)) }
-                        1 => { g.mat(Mat::Plaster, shade([0.66, 0.42, 0.20], r.range(0.8, 1.15))); g.place(p, Quat::from_rotation_y(r.f() * 0.5), |g| g.with(Affine3A::from_scale(v3(0.9, 0.8, 1.5)), |g| g.lathe(&[v2(0.05, 0.0), v2(0.075, 0.03), v2(0.05, 0.085), v2(0.0, 0.10)], 10))) }
-                        2 => { g.mat(Mat::Tile, shade([0.62, 0.36, 0.22], r.range(0.7, 1.1))); g.at(p, |g| g.lathe(&[v2(0.0, 0.0), v2(0.045, 0.0), v2(0.07, 0.06), v2(0.05, 0.13), v2(0.06, 0.15), v2(0.045, 0.15), v2(0.0, 0.05)], 12)) }
-                        _ => { g.mat(Mat::Cloth, shade([0.30, 0.46, 0.20], r.range(0.7, 1.2))); g.at(p, |g| g.lathe(&[v2(0.0, 0.0), v2(0.05, 0.005), v2(0.078, 0.05), v2(0.06, 0.10), v2(0.0, 0.118)], 9)) }
-                    }
-                }
+                stall(g, i, &mut r);
             });
         }
     });
