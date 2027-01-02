@@ -7,7 +7,7 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::ascent::armchair;
 use crate::places::gothic::{archivolt, shade, Tint};
-use crate::places::greenwood::green::{teacup, teapot};
+use super::china::{teacup, teapot};
 use crate::places::props::table;
 use crate::rng::smooth;
 use crate::world::World;
@@ -135,14 +135,14 @@ fn furnish(w: &mut World, b: &mut AreaBuilder) {
             g.with(glam::Affine3A::from_rotation_translation(Quat::from_rotation_x(s * 0.32), v3(0.0, 0.0, -s * 0.026)), |g| g.boxy(v3(-0.065, 0.0, -0.0012), v3(0.065, 0.085, 0.0012)));
         }
     }));
-    b.interact(Interact::new("card", "Read the card", Verb::Finish("felling-card"), card + Vec3::Y * 0.05, 0.28, 2.6).after("seated"));
+    b.interact(Interact::new("card", "Read the card", Verb::Read("felling-card"), card + Vec3::Y * 0.05, 0.28, 2.6).after("seated"));
     for flag in ["tree", "gust", "hat", "bough", "rope-gone"] {
         w.rules.push(Rule { flag, when: vec![When::Flag("seated")], text: "", keeps: true });
     }
     w.rules.push(Rule { flag: "sat", when: vec![When::Flag("seated")], text: "Everything that was going to happen does.", keeps: true });
     // A bill of quantities, left where the stairs would start.
     let at = Iso::yaw(v3(AT.x - HALF + 0.029, 0.42, AT.z - 0.1), -FRAC_PI_2);
-    crate::places::greenwood::green::board(b, "stairs board", at, (0.66, 0.40), 0.062, "STAIRS\nON ORDER", [0.86, 0.80, 0.68], [0.16, 0.10, 0.08]);
+    super::kit::board(b, "stairs board", at, (0.66, 0.40), 0.062, "STAIRS\nON ORDER", [0.86, 0.80, 0.68], [0.16, 0.10, 0.08]);
 }
 
 /// How long the stair of leaves is, and how much it climbs.
@@ -189,5 +189,6 @@ fn leaves(w: &mut World) {
         under: vec![(v3(0.3, -2.0, -25.5), v3(4.1, 0.6, -17.2))],
         mind: "Not while you are standing where they would land.",
         until: "seated",
+        ..Default::default()
     });
 }

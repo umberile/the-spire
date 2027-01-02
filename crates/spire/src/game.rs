@@ -219,10 +219,10 @@ pub const HOME: &str = "approach";
 /// How quickly knees give and straighten, per second.
 const KNEES: f32 = 14.0;
 const LAB: &str = "lab";
-/// One clearing of the floor that is to take the Greenwood's place.
-pub const CLEARING: &str = "felling";
+/// The newest floor by itself, for whoever would sooner not climb up to it.
+pub const WOOD: &str = "felling";
 fn aside(w: &str) -> &'static str {
-    if w == CLEARING { "The clearing" } else { "The test room" }
+    if w == WOOD { "The Greenwood" } else { "The test room" }
 }
 /// 50 degrees up and down.
 const TITLE_VIEW: f32 = 0.872_664_6;
@@ -581,7 +581,7 @@ impl Game {
                 if self.store.has_save(HOME) {
                     v.push(("Continue".to_string(), Act::Continue));
                 }
-                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), (aside(CLEARING), Act::Aside(CLEARING)), (aside(LAB), Act::Aside(LAB)), ("Leave", Act::Quit)]));
+                v.extend::<Vec<_>>(r(&[("Begin", Act::Begin), ("Settings", Act::Settings), ("Controls", Act::Controls), (aside(WOOD), Act::Aside(WOOD)), (aside(LAB), Act::Aside(LAB)), ("Leave", Act::Quit)]));
                 v
             }
             Some(Page::Pause) => r(&[
@@ -1649,10 +1649,10 @@ mod tests {
         assert!(shown > 60, "only {shown} things were said");
     }
 
-    /// And the clearing, which is a game of its own for now.
+    /// And the newest floor by itself, which is a game of its own as well.
     #[test]
-    fn the_clearing_is_played_through_the_game() {
-        played(CLEARING, scripts::felling::all, 100);
+    fn the_greenwood_is_played_through_the_game() {
+        played(WOOD, scripts::felling::all, 240);
     }
 
     /// Play a script through the game, with a picture every so many steps, and

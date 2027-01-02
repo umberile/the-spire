@@ -59,71 +59,129 @@ pub fn lie(x: f32, z: f32) -> f32 {
     mix(h, -DEEP - 0.9 + 0.5 * noise2(p * 0.4, 45), smooth(EDGE + 1.02, EDGE - 0.45, t + 0.10 * rough) * smooth(84.0, 72.0, x.abs()))
 }
 
-fn up(x: f32, z: f32) -> Vec3 {
-    v3(lie(x - 0.25, z) - lie(x + 0.25, z), 0.5, lie(x, z - 0.25) - lie(x, z + 0.25)).normalize()
+/// A piece of ground, for a wood to grow on.
+#[derive(Clone, Copy)]
+pub struct Lay {
+    /// How high it is.
+    pub lie: fn(f32, f32) -> f32,
+    /// How far a spot is from where one can walk.
+    pub outside: fn(Vec2) -> f32,
+    /// Where nothing grows and nothing lies.
+    pub bare: fn(Vec2) -> bool,
+    /// Where it is rock, given which way it faces.
+    pub rock: fn(Vec2, Vec3) -> bool,
 }
 
-/// The ground, fine where anybody can get near it.
-pub fn land(g: &mut Geo) {
-    let lines = |fine: &[(f32, f32, f32)], lo: f32, hi: f32| {
-        let mut v = vec![];
-        for &(a, b, s) in fine {
-            let n = ((b - a) / s).round() as usize;
-            v.extend((0..n).map(|i| a + (b - a) * i as f32 / n as f32));
-        }
-        v.push(fine.last().unwrap().1);
-        let (mut a, mut b, mut s) = (v[0], *v.last().unwrap(), 1.2);
-        while a > lo || b < hi {
-            (a, b, s) = (a - s, b + s, s * 1.17);
-            if a > lo - s { v.insert(0, a) }
-            if b < hi + s { v.push(b) }
-        }
-        v
-    };
-    let xs = lines(&[(-82.0, -44.0, 1.35), (-44.0, -15.0, 0.97), (-15.0, 15.0, 0.62), (15.0, 44.0, 0.97), (44.0, 82.0, 1.35)], -120.0, 120.0);
-    let zs = lines(&[(-43.0, -18.0, 0.8), (-18.0, -13.1, 0.5), (-13.1, -11.5, 0.36), (-11.5, 2.9, 0.36), (2.9, 47.0, 0.72)], -150.0, 120.0);
-    for x in xs.windows(2) {
-        for z in zs.windows(2) {
-            let m = v2((x[0] + x[1]) * 0.5, (z[0] + z[1]) * 0.5);
-            let n = up(m.x, m.y);
-            let cliff = (m.y - cut(m.x)).abs() < EDGE && n.y < 0.74;
-            let (mat, dye) = if cliff { (Mat::Cliff, [0.8; 3]) } else { (Mat::Litter, [1.0; 3]) };
-            g.mat(mat, dye);
-            let first = g.mesh.verts.len();
-            let q = [(x[0], z[1]), (x[1], z[1]), (x[1], z[0]), (x[0], z[0])].map(|(x, z)| {
-                if mat == Mat::Litter {
-                    let steep = smooth(0.80, 0.45, up(x, z).y);
-                    let k = (1.42 + 0.50 * fbm2(v2(x, z) * 0.16, 46, 3)) * mix(1.0, 0.62, steep);
-                    let gold = smooth(-0.35, 0.45, noise2(v2(x, z) * 0.13, 47)) * (1.0 - steep);
-                    g.tint = [k, k * mix(1.02, 1.62, gold), k * mix(0.94, 1.22, gold)];
-                }
-                g.vert(v3(x, lie(x, z), z), up(x, z), v2(x, z))
-            });
-            if n.y < 0.9 {
-                g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= FROM_SIDES);
+/// The clearing's.
+pub const GLADE: Lay = Lay {
+    lie,
+    outside,
+    bare: |p| (p.y - cut(p.x)).abs() < EDGE + 0.9,
+    rock: |p, n| (p.y - cut(p.x)).abs() < EDGE && n.y < 0.74,
+};
+
+/// Stretches of a grid: from, to, and how fine.
+pub type Fine<'a> = &'a [(f32, f32, f32)];
+
+impl Lay {
+    pub fn on(&self, x: f32, z: f32) -> Vec3 {
+        v3(x, (self.lie)(x, z), z)
+    }
+    pub fn up(&self, x: f32, z: f32) -> Vec3 {
+        let lie = self.lie;
+        v3(lie(x - 0.25, z) - lie(x + 0.25, z), 0.5, lie(x, z - 0.25) - lie(x, z + 0.25)).normalize()
+    }
+
+    /// The ground, fine where anybody can get near it, and out to `lo` and `hi`.
+    pub fn land(&self, g: &mut Geo, xs: Fine, zs: Fine, lo: Vec2, hi: Vec2) {
+        let (lie, up) = (self.lie, |x: f32, z: f32| self.up(x, z));
+        let lines = |fine: &[(f32, f32, f32)], lo: f32, hi: f32| {
+            let mut v = vec![];
+            for &(a, b, s) in fine {
+                let n = ((b - a) / s).round() as usize;
+                v.extend((0..n).map(|i| a + (b - a) * i as f32 / n as f32));
             }
-            g.index3(q[0], q[1], q[2]);
-            g.index3(q[0], q[2], q[3]);
+            v.push(fine.last().unwrap().1);
+            let (mut a, mut b, mut s) = (v[0], *v.last().unwrap(), 1.2);
+            while a > lo || b < hi {
+                (a, b, s) = (a - s, b + s, s * 1.17);
+                if a > lo - s { v.insert(0, a) }
+                if b < hi + s { v.push(b) }
+            }
+            v
+        };
+        let (xs, zs) = (lines(xs, lo.x, hi.x), lines(zs, lo.y, hi.y));
+        for x in xs.windows(2) {
+            for z in zs.windows(2) {
+                let m = v2((x[0] + x[1]) * 0.5, (z[0] + z[1]) * 0.5);
+                let n = up(m.x, m.y);
+                let cliff = (self.rock)(m, n);
+                let (mat, dye) = if cliff { (Mat::Cliff, [0.8; 3]) } else { (Mat::Litter, [1.0; 3]) };
+                g.mat(mat, dye);
+                let first = g.mesh.verts.len();
+                let q = [(x[0], z[1]), (x[1], z[1]), (x[1], z[0]), (x[0], z[0])].map(|(x, z)| {
+                    if mat == Mat::Litter {
+                        let steep = smooth(0.80, 0.45, up(x, z).y);
+                        let k = (1.42 + 0.50 * fbm2(v2(x, z) * 0.16, 46, 3)) * mix(1.0, 0.62, steep);
+                        let gold = smooth(-0.35, 0.45, noise2(v2(x, z) * 0.13, 47)) * (1.0 - steep);
+                        // Leaves do not lie on a bank that steep: it is earth, in streaks.
+                        let y = lie(x, z);
+                        let k = k * mix(1.0, 0.78 + 0.34 * noise2(v2((x + z) * 0.35, y * 2.3), 48), steep);
+                        g.tint = [k * mix(1.0, 0.66, steep), k * mix(mix(1.02, 1.62, gold), 0.96, steep), k * mix(mix(0.94, 1.22, gold), 1.05, steep)];
+                    }
+                    g.vert(v3(x, lie(x, z), z), up(x, z), v2(x, z))
+                });
+                if n.y < 0.9 {
+                    g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= FROM_SIDES);
+                }
+                g.index3(q[0], q[1], q[2]);
+                g.index3(q[0], q[2], q[3]);
+            }
         }
     }
 }
 
-/// The two sides of the cut: beds of rock with leaves lying on their ledges,
-/// and a stream at the bottom that is not going anywhere either.
+/// The clearing's ground.
+pub fn land(g: &mut Geo) {
+    GLADE.land(g, &[(-82.0, -44.0, 1.35), (-44.0, -15.0, 0.97), (-15.0, 15.0, 0.62), (15.0, 44.0, 0.97), (44.0, 82.0, 1.35)], &[(-43.0, -18.0, 0.8), (-18.0, -13.1, 0.5), (-13.1, -11.5, 0.36), (-11.5, 2.9, 0.36), (2.9, 47.0, 0.72)], v2(-120.0, -150.0), v2(120.0, 120.0));
+}
+
+/// Somewhere a stream has cut its way down through rock, across a wood.
+#[derive(Clone, Copy)]
+pub struct Ravine {
+    pub mid: fn(f32) -> f32,
+    /// How far its lip is from its middle.
+    pub edge: f32,
+    /// How high the bottom of it is.
+    pub bed: f32,
+    pub seed: i32,
+}
+
+/// The clearing's.
+pub const CUT: Ravine = Ravine { mid: cut, edge: EDGE, bed: -DEEP, seed: 70 };
+
 pub fn sides(g: &mut Geo) {
-    let (nx, ny) = (286usize, 34usize);
+    banks(g, &CUT, lie);
+}
+
+/// The two sides of it: beds of rock with leaves lying on their ledges, and a
+/// stream at the bottom that is not going anywhere either.
+pub fn banks(g: &mut Geo, c: &Ravine, lie: fn(f32, f32) -> f32) {
+    let (cut, edge, bed) = (c.mid, c.edge, c.bed);
+    let (nx, ny) = (286usize, if bed < -DEEP - 1.0 || lie(0.0, cut(0.0) + edge + 2.0) - bed > 15.0 { 54usize } else { 34 });
     for s in [-1.0f32, 1.0] {
         let at = |i: usize, j: usize| {
             let x = -80.0 + 160.0 * i as f32 / nx as f32;
-            let lip = cut(x) + s * (EDGE + 0.55);
-            let top = lie(x, lip + s * 0.75);
+            let lip = cut(x) + s * (edge + 0.55);
+            // The ground is coarse out there, and lies lower than it says.
+            let top = lie(x, lip + s * 0.75) - 0.5 * smooth(42.0, 54.0, x.abs());
             let v = j as f32 / ny as f32;
             if j == ny {
-                return v3(x, top - 0.30, lip + s * 0.5);
+                return v3(x, top - 0.42, lip + s * 0.95);
             }
-            let y = mix(-DEEP - 0.6, top + 0.04, v.min(1.0));
+            let y = mix(bed - 0.6, top + 0.04, v.min(1.0));
             // Half the size the valley's are: this is a small river.
-            let out = stand_out(v3(x, y, lip) * 1.7, x * 1.7 + 90.0 * s, 0.0, 70 + s as i32) * 0.62;
+            let out = stand_out(v3(x, y, lip) * 1.7, x * 1.7 + 90.0 * s, 0.0, c.seed + s as i32) * 0.62;
             // Nowhere so far in that the earth behind it shows.
             let out = out.max(-0.22);
             let foot = 1.9 * (1.0 - v).powf(1.6);
@@ -145,10 +203,10 @@ pub fn sides(g: &mut Geo) {
                 let c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
                 let v: [u32; 4] = std::array::from_fn(|k| {
                     let (p, n) = (q[k], norm(c[k].0, c[k].1));
-                    let damp = smooth(-5.0, -11.5, p.y);
+                    let damp = smooth(bed + 7.0, bed + 0.5, p.y);
                     let k = (1.05 + 0.30 * noise2(v2(p.x * 0.4, p.y * 1.5), 50)) * mix(1.0, 0.55, damp);
                     g.mat(Mat::Cliff, [k, k * mix(0.97, 1.06, damp), k * 0.95]);
-                    g.open = mix(1.0, 0.42, smooth(-1.0, -11.0, p.y));
+                    g.open = mix(1.0, 0.42, smooth(bed + 11.0, bed + 1.0, p.y));
                     g.vert(p, n, v2(p.x, p.z))
                 });
                 let o = if (q[1] - q[0]).cross(q[3] - q[0]).dot(n) > 0.0 { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
@@ -162,7 +220,7 @@ pub fn sides(g: &mut Geo) {
     let mut r = Rng::new(56);
     for i in 0..40 {
         let x = r.range(-26.0, 26.0);
-        let p = v3(x, -DEEP + 0.1, cut(x) + r.s() * 3.0);
+        let p = v3(x, bed + 0.1, cut(x) + r.s() * 3.0);
         let m = boulder(560 + i % 5);
         g.place(p, Quat::from_rotation_y(r.f() * TAU), |g| g.with(Affine3A::from_scale(Vec3::splat(r.range(0.7, 2.2))), |g| g.add(&m)));
     }
@@ -183,72 +241,87 @@ pub fn sides(g: &mut Geo) {
 }
 
 pub fn stream(g: &mut Geo) {
+    brook(g, &CUT);
+}
+pub fn brook(g: &mut Geo, c: &Ravine) {
+    let (cut, y) = (c.mid, c.bed + 0.28);
     g.mat(Mat::Glow, [1.0; 3]);
     let first = g.mesh.verts.len();
     for i in 0..76 {
         let (a, b) = (-76.0 + 2.0 * i as f32, -74.0 + 2.0 * i as f32);
-        g.quad(v3(a, -DEEP + 0.28, cut(a) + 4.6), v3(b, -DEEP + 0.28, cut(b) + 4.6), v3(b, -DEEP + 0.28, cut(b) - 4.6), v3(a, -DEEP + 0.28, cut(a) - 4.6));
+        g.quad(v3(a, y, cut(a) + 4.6), v3(b, y, cut(b) + 4.6), v3(b, y, cut(b) - 4.6), v3(a, y, cut(a) - 4.6));
     }
     g.mesh.verts[first..].iter_mut().for_each(|v| v.mat |= STILL);
 }
 
-/// Roots, where a tree has been left standing on the edge of a bank.
-pub fn roots(g: &mut Geo, all: &[Stood]) {
-    for s in all.iter().filter(|s| s.sort < 3 && outside(s.at) < 8.5) {
-        let mut r = Rng::new((s.turn * 1e5) as u64 + 9);
-        for _ in 0..9 {
-            let (mut p, mut a) = (s.at, r.f() * TAU);
-            let to = outside(p + Vec2::from_angle(a) * 0.5) - outside(p);
-            // Downhill, mostly.
-            if to > 0.1 && outside(s.at) > 3.0 && r.f() < 0.75 {
-                a += PI;
+impl Lay {
+    /// Roots, where a tree has been left standing on the edge of a bank.
+    pub fn roots(&self, g: &mut Geo, all: &[Stood]) {
+        let (lie, outside) = (self.lie, self.outside);
+        for s in all.iter().filter(|s| s.sort < 3 && outside(s.at) < 8.5) {
+            let mut r = Rng::new((s.turn * 1e5) as u64 + 9);
+            for _ in 0..9 {
+                let (mut p, mut a) = (s.at, r.f() * TAU);
+                let to = outside(p + Vec2::from_angle(a) * 0.5) - outside(p);
+                // Downhill, mostly.
+                if to > 0.1 && outside(s.at) > 3.0 && r.f() < 0.75 {
+                    a += PI;
+                }
+                p += Vec2::from_angle(a) * KINDS[s.sort].r * s.size;
+                let n = 9 + r.int(7);
+                let w = KINDS[s.sort].r * r.range(0.16, 0.30);
+                let mut line = vec![];
+                for i in 0..=n {
+                    let t = i as f32 / n as f32;
+                    // In and out of the ground as it goes.
+                    line.push(v3(p.x, lie(p.x, p.y) + w * (0.35 - 1.3 * t * t) + 0.06 * (t * 11.0 + s.turn).sin(), p.y));
+                    a += r.s() * 0.42;
+                    p += Vec2::from_angle(a) * 0.34;
+                }
+                g.mat(Mat::Beech, [0.72, 0.68, 0.62]);
+                g.loft(n + 1, Vec3::Y, false, false, 7, |i| line[i], |i, k| Vec2::from_angle(TAU * k as f32 / 7.0) * w * (1.0 - 0.72 * i as f32 / n as f32));
             }
-            p += Vec2::from_angle(a) * KINDS[s.sort].r * s.size;
-            let n = 9 + r.int(7);
-            let w = KINDS[s.sort].r * r.range(0.16, 0.30);
-            let mut line = vec![];
-            for i in 0..=n {
-                let t = i as f32 / n as f32;
-                // In and out of the ground as it goes.
-                line.push(v3(p.x, lie(p.x, p.y) + w * (0.35 - 1.3 * t * t) + 0.06 * (t * 11.0 + s.turn).sin(), p.y));
-                a += r.s() * 0.42;
-                p += Vec2::from_angle(a) * 0.34;
-            }
-            g.mat(Mat::Beech, [0.72, 0.68, 0.62]);
-            g.loft(n + 1, Vec3::Y, false, false, 7, |i| line[i], |i, k| Vec2::from_angle(TAU * k as f32 / 7.0) * w * (1.0 - 0.72 * i as f32 / n as f32));
         }
+    }
+
+    /// Bracken, gone over, between two corners. Its own meshes if it is the first.
+    pub fn bracken(&self, w: &mut World, area: usize, (lo, hi): (Vec2, Vec2), most: usize, keep: &dyn Fn(Vec2) -> bool) {
+        let (lie, outside) = (self.lie, self.outside);
+        let first = w.meshes.len();
+        for mut m in [fern(5, 10, 10), fern(6, 7, 5)] {
+            let mut r = Rng::new(74);
+            for v in &mut m.verts {
+                let k = v.color[1] as f32 / 255.0 * r.range(0.9, 1.1);
+                v.color[..3].copy_from_slice(&[2.2f32, 1.12, 0.20].map(|c| (k * c * 255.0).min(255.0) as u8));
+                v.normal[3] = 0;
+            }
+            w.meshes.push(m);
+        }
+        let mut r = Rng::new(75);
+        let mut inst = vec![];
+        for _ in 0..26000 {
+            let p = v2(r.range(lo.x, hi.x), r.range(lo.y, hi.y));
+            let d = outside(p);
+            // In beds, up on the banks, and a little way down them.
+            let bed = noise2(p * 0.17, 57) + 0.35 * noise2(p * 0.6, 58);
+            if d < 0.5 || d > 20.0 || bed < if d < 2.6 { -0.12 } else { -0.10 } || (self.bare)(p) || !keep(p) {
+                continue;
+            }
+            let n = self.up(p.x, p.y);
+            inst.push([v3(p.x, lie(p.x, p.y) - 0.05, p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.55, 1.25), n.x * 0.5 + r.s() * 0.1, n.z * 0.5 + r.s() * 0.1, r.range(0.7, 1.2))]);
+            if inst.len() >= most {
+                break;
+            }
+        }
+        w.areas[area].scatter.push(Scatter { name: "bracken", mesh: first, inst, range: 62.0, far: Some((first + 1, 13.0)), dense: true });
     }
 }
 
-/// Bracken, gone over.
+/// The clearing's, which also hangs over the edge of the cut.
 pub fn bracken(w: &mut World, area: usize, keep: &dyn Fn(Vec2) -> bool) {
-    let first = w.meshes.len();
-    for mut m in [fern(5, 10, 10), fern(6, 7, 5)] {
-        let mut r = Rng::new(74);
-        for v in &mut m.verts {
-            let k = v.color[1] as f32 / 255.0 * r.range(0.9, 1.1);
-            v.color[..3].copy_from_slice(&[2.2f32, 1.12, 0.20].map(|c| (k * c * 255.0).min(255.0) as u8));
-            v.normal[3] = 0;
-        }
-        w.meshes.push(m);
-    }
-    let mut r = Rng::new(75);
-    let mut inst = vec![];
-    for _ in 0..26000 {
-        let p = v2(r.range(-34.0, 34.0), r.range(-62.0, 60.0));
-        let d = outside(p);
-        // In beds, up on the banks, and a little way down them.
-        let bed = noise2(p * 0.17, 57) + 0.35 * noise2(p * 0.6, 58);
-        if d < 0.5 || d > 20.0 || bed < if d < 2.6 { -0.12 } else { -0.10 } || (p.y - cut(p.x)).abs() < EDGE + 0.9 || !keep(p) {
-            continue;
-        }
-        let n = up(p.x, p.y);
-        inst.push([v3(p.x, lie(p.x, p.y) - 0.05, p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.55, 1.25), n.x * 0.5 + r.s() * 0.1, n.z * 0.5 + r.s() * 0.1, r.range(0.7, 1.2))]);
-        if inst.len() >= 6500 {
-            break;
-        }
-    }
-    // And hanging over the edge of the cut.
+    GLADE.bracken(w, area, (v2(-34.0, -62.0), v2(34.0, 60.0)), 6500, keep);
+    let mut r = Rng::new(76);
+    let inst = &mut w.areas[area].scatter.last_mut().unwrap().inst;
     for i in 0..230 {
         let (x, s) = (-40.0 + 80.0 * (i / 2) as f32 / 115.0 + r.s() * 0.25, if i % 2 == 0 { 1.0 } else { -1.0 });
         let z = cut(x) + s * (EDGE + r.range(0.15, 0.55));
@@ -257,7 +330,6 @@ pub fn bracken(w: &mut World, area: usize, keep: &dyn Fn(Vec2) -> bool) {
         }
         inst.push([v3(x, lie(x, cut(x) + s * (EDGE + 1.3)) - 0.06, z).extend(r.f() * TAU), glam::Vec4::new(r.range(0.45, 0.85), r.s() * 0.15, -s * 0.35, r.range(0.8, 1.2))]);
     }
-    w.areas[area].scatter.push(Scatter { name: "bracken", mesh: first, inst, range: 62.0, far: Some((first + 1, 13.0)), dense: true });
 }
 
 /// One dry leaf, seen from both sides, folded a little down its middle.
@@ -448,58 +520,68 @@ pub fn view(p: Vec2) -> bool {
     n > 0.0 && (p.x - (2.0 + 0.02 * n)).abs() < 12.0 + 0.42 * n
 }
 
-/// Where everything stands.
+/// Where everything stands in the clearing.
 pub fn stand() -> Vec<Stood> {
-    let mut r = Rng::new(5150);
-    let mut all: Vec<Stood> = vec![
+    GLADE.stand(vec![
         // The one the rope goes back to, and its neighbours in the glade.
         Stood { at: v2(6.6, 13.4), sort: 2, turn: 0.4, size: 1.0, tone: 1.0 },
         Stood { at: v2(-8.6, 15.4), sort: 0, turn: 2.0, size: 1.05, tone: 0.95 },
         Stood { at: v2(-7.4, 5.2), sort: 1, turn: 4.0, size: 1.0, tone: 1.08 },
-    ];
-    for _ in 0..9000 {
-        let small = all.len() > 150;
-        if all.len() >= 215 {
-            break;
-        }
-        let p = Vec2::from_angle(r.f() * TAU) * 92.0 * r.f().powf(0.62) + v2(0.0, -2.0);
-        let d = outside(p);
-        let sort = if small { 3 } else { r.int(3) };
-        let room = if small { 1.6 } else { 2.9 };
-        if d < if small { 2.6 } else { 2.9 } || (p.y - cut(p.x)).abs() < 8.2 || view(p) || small && d > 26.0 {
-            continue;
-        }
-        if all.iter().any(|s| s.at.distance(p) < room + if s.sort == 3 { 1.2 } else { 2.9 }) {
-            continue;
-        }
-        all.push(Stood { at: p, sort, turn: r.f() * TAU, size: r.range(0.86, 1.12), tone: r.range(0.84, 1.14) });
-    }
-    all
+    ], (151, 64), v2(0.0, -2.0), 92.0, 5150, &|p| (p.y - cut(p.x)).abs() < 8.2 || view(p))
 }
 
-/// Where a trunk goes into the ground: where that is lowest all round it, far
-/// off, so that none shows its underside on a slope. Nobody gets near those.
-fn foot(p: Vec2) -> f32 {
-    let far = smooth(12.0, 18.0, outside(p));
-    let low = (0..8).map(|i| p + Vec2::from_angle(TAU * i as f32 / 8.0) * 2.2).map(|q| lie(q.x, q.y)).fold(f32::MAX, f32::min);
-    mix(lie(p.x, p.y), low - 0.5 * smooth(44.0, 60.0, p.length()), far)
+impl Lay {
+    /// Where everything stands: these, and then so many big and so many small,
+    /// within `far` of `mid`, but nowhere that is `not` for trees.
+    pub fn stand(&self, mut all: Vec<Stood>, (big, little): (usize, usize), mid: Vec2, far: f32, seed: u64, not: &dyn Fn(Vec2) -> bool) -> Vec<Stood> {
+        let outside = self.outside;
+        let mut r = Rng::new(seed);
+        for _ in 0..9000 {
+            let small = all.len() >= big;
+            if all.len() >= big + little {
+                break;
+            }
+            let p = Vec2::from_angle(r.f() * TAU) * far * r.f().powf(0.62) + mid;
+            let d = outside(p);
+            let sort = if small { 3 } else { r.int(3) };
+            let room = if small { 1.6 } else { 2.9 };
+            if d < if small { 2.6 } else { 2.9 } || not(p) || small && d > 26.0 {
+                continue;
+            }
+            if all.iter().any(|s| s.at.distance(p) < room + if s.sort == 3 { 1.2 } else { 2.9 }) {
+                continue;
+            }
+            all.push(Stood { at: p, sort, turn: r.f() * TAU, size: r.range(0.86, 1.12), tone: r.range(0.84, 1.14) });
+        }
+        all
+    }
+
+    /// Where a trunk goes into the ground: where that is lowest all round it, far
+    /// off, so that none shows its underside on a slope. Nobody gets near those.
+    fn foot(&self, p: Vec2) -> f32 {
+        let (lie, outside) = (self.lie, self.outside);
+        let far = smooth(12.0, 18.0, outside(p));
+        let low = (0..8).map(|i| p + Vec2::from_angle(TAU * i as f32 / 8.0) * 2.2).map(|q| lie(q.x, q.y)).fold(f32::MAX, f32::min);
+        mix(lie(p.x, p.y), low - 0.5 * smooth(44.0, 60.0, p.length()), far)
+    }
+
+    /// Something to walk into, inside the trunks that can be got at.
+    pub fn trunks(&self, g: &mut Geo, all: &[Stood], tall: &dyn Fn(usize) -> f32) {
+        for (i, s) in all.iter().enumerate().filter(|(_, s)| (self.outside)(s.at) < 16.0) {
+            let k = &KINDS[s.sort];
+            g.mat(Mat::Beech, [1.0; 3]);
+            g.cylinder(v3(s.at.x, (self.lie)(s.at.x, s.at.y) - 0.3, s.at.y), k.r * s.size * 0.92, tall(i), 10);
+        }
+    }
 }
 
 impl Wood {
-    pub fn plant(&self, w: &mut World, area: usize, all: &[Stood]) {
+    pub fn plant(&self, lay: &Lay, w: &mut World, area: usize, all: &[Stood]) {
+        let foot = |p| lay.foot(p);
         for (sort, name) in ["beeches", "slim beeches", "old beeches", "young beeches"].into_iter().enumerate() {
             let inst = all.iter().filter(|s| s.sort == sort).map(|s| (Iso::yaw(v3(s.at.x, foot(s.at) - 0.12, s.at.y), s.turn), s.size, s.tone)).collect();
             w.areas[area].groves.push(Grove { name, wood: Some(self.wood[sort]), bare: 42.0, leaves: self.leaves[sort], reach: if sort == 3 { 14.0 } else { 27.0 }, inst, on: None });
         }
-    }
-}
-
-/// Something to walk into, inside the trunks that can be got at.
-pub fn trunks(g: &mut Geo, all: &[Stood]) {
-    for (i, s) in all.iter().enumerate().filter(|(_, s)| outside(s.at) < 16.0) {
-        let k = &KINDS[s.sort];
-        g.mat(Mat::Beech, [1.0; 3]);
-        g.cylinder(v3(s.at.x, lie(s.at.x, s.at.y) - 0.3, s.at.y), k.r * s.size * 0.92, if i == 0 { 8.4 } else { 3.4 }, 10);
     }
 }
 
@@ -555,7 +637,7 @@ pub fn stump(g: &mut Geo, at: Vec3, r: f32, h: f32, seed: u64) {
         });
         g.mat(Mat::Wood, [1.02, 0.84, 0.60]);
         // As wide as the trunk is there, and a hair over it.
-        let rim = |k: usize| { let a = TAU * (k % 20) as f32 / 20.0; v3(a.cos(), 0.0, -a.sin()) * r * (1.0 + (-h / (r * 0.45)).exp() * (0.15 + 0.60 * (0.5 + 0.5 * (a * 5.0).cos()).powi(2))) + Vec3::Y * h };
+        let rim = |k: usize| { let a = TAU * (k % 20) as f32 / 20.0; v3(a.cos(), 0.0, -a.sin()) * r * (1.0 + (-h / (r * 0.45)).exp() * (0.15 + 0.60 * (0.5 + 0.5 * ((FRAC_PI_2 - a) * 5.0).cos()).powi(2))) * 1.004 + Vec3::Y * (h - 0.004) };
         sawn(g, Vec3::Y * (h + 0.008), &(0..20).map(rim).collect::<Vec<_>>(), seed);
         g.mat(Mat::Wood, [1.10, 0.92, 0.66]);
         for i in 0..9 {
@@ -631,7 +713,7 @@ pub fn cordwood(g: &mut Geo, a: f32, b: f32, z: f32, deep: f32, top: f32, low: &
 
 /// Leaves in the air, strung out along the way the wind was going when it
 /// stopped. Each is as it was: on its edge, on its back, half-way over.
-pub fn aloft(lo: Vec3, hi: Vec3, n: usize, seed: u64, clear: &dyn Fn(Vec3) -> bool) -> Mesh {
+pub fn aloft(lie: fn(f32, f32) -> f32, lo: Vec3, hi: Vec3, n: usize, seed: u64, clear: &dyn Fn(Vec3) -> bool) -> Mesh {
     let mut g = Geo::new(Mat::Grass);
     let mut r = Rng::new(seed);
     let wind = v3(-0.62, 0.10, -0.78).normalize();
@@ -733,33 +815,36 @@ pub fn heap(lo: Vec2, hi: Vec2, n: (usize, usize), h: &dyn Fn(Vec2) -> f32, seed
     g.mesh
 }
 
-/// Loose ones on the ground, curled, for whoever looks at their feet.
-pub fn loose(w: &mut World, area: usize) {
-    let first = w.meshes.len();
-    for near in [true, false] {
-        let mut g = Geo::new(Mat::Grass);
-        let mut r = Rng::new(71);
-        for _ in 0..if near { 15 } else { 5 } {
-            let p = Vec2::from_angle(r.f() * TAU) * 0.42 * r.f().sqrt();
-            g.tint = dye(&mut r);
-            let n = (Vec3::Y * 1.1 + about(&mut r)).normalize();
-            let l = r.range(0.07, 0.11) * if near { 1.0 } else { 1.5 };
-            fallen(&mut g, v3(p.x, 0.012 + 0.02 * r.f(), p.y), n, about(&mut r), l);
+impl Lay {
+    /// Loose ones on the ground, curled, for whoever looks at their feet.
+    pub fn loose(&self, w: &mut World, area: usize, (lo, hi): (Vec2, Vec2), many: usize, not: &dyn Fn(Vec2) -> bool) {
+        let (lie, outside) = (self.lie, self.outside);
+        let first = w.meshes.len();
+        for near in [true, false] {
+            let mut g = Geo::new(Mat::Grass);
+            let mut r = Rng::new(71);
+            for _ in 0..if near { 15 } else { 5 } {
+                let p = Vec2::from_angle(r.f() * TAU) * 0.42 * r.f().sqrt();
+                g.tint = dye(&mut r);
+                let n = (Vec3::Y * 1.1 + about(&mut r)).normalize();
+                let l = r.range(0.07, 0.11) * if near { 1.0 } else { 1.5 };
+                fallen(&mut g, v3(p.x, 0.012 + 0.02 * r.f(), p.y), n, about(&mut r), l);
+            }
+            w.meshes.push(g.mesh);
         }
-        w.meshes.push(g.mesh);
-    }
-    let mut r = Rng::new(72);
-    let mut inst = vec![];
-    for _ in 0..13000 {
-        let p = v2(r.range(-17.0, 17.0), r.range(-44.0, 45.0));
-        let d = outside(p);
-        let n = up(p.x, p.y);
-        if d > 4.5 || (p.y - cut(p.x)).abs() < 6.6 || (p.y - WALL).abs() < 0.7 {
-            continue;
+        let mut r = Rng::new(72);
+        let mut inst = vec![];
+        for _ in 0..many {
+            let p = v2(r.range(lo.x, hi.x), r.range(lo.y, hi.y));
+            let d = outside(p);
+            let n = self.up(p.x, p.y);
+            if d > 4.5 || not(p) {
+                continue;
+            }
+            inst.push([v3(p.x, lie(p.x, p.y), p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.8, 1.2), n.x / n.y.max(0.3), n.z / n.y.max(0.3), r.range(0.8, 1.15))]);
         }
-        inst.push([v3(p.x, lie(p.x, p.y), p.y).extend(r.f() * TAU), glam::Vec4::new(r.range(0.8, 1.2), n.x / n.y.max(0.3), n.z / n.y.max(0.3), r.range(0.8, 1.15))]);
+        w.areas[area].scatter.push(Scatter { name: "loose leaves", mesh: first, inst, range: 34.0, far: Some((first + 1, 11.0)), dense: false });
     }
-    w.areas[area].scatter.push(Scatter { name: "loose leaves", mesh: first, inst, range: 34.0, far: Some((first + 1, 11.0)), dense: false });
 }
 
 /// Beyond the trees: a hill, a river and some evening.
@@ -809,4 +894,52 @@ pub fn beyond(g: &mut Geo) {
 /// From a tree that grows up to one that lies along -z.
 pub fn laid() -> Affine3A {
     Affine3A::from_rotation_x(-FRAC_PI_2)
+}
+
+/// A tree that goes somewhere: its trunk, its crown, and something to bump
+/// into, standing up from the part's own middle.
+#[allow(clippy::too_many_arguments)]
+pub fn going(w: &mut World, b: &mut AreaBuilder, area: usize, id: &'static str, kind: &Beech, pin: Iso, motion: Motion, by: Drive, speed: f32, clear: &dyn Fn(Vec3) -> bool) -> usize {
+    let mut g = Geo::new(Mat::Beech);
+    let n = 9;
+    let top = kind.h * 0.80;
+    g.loft(n + 1, Vec3::X, false, true, 10, |i| kind.bole(top * i as f32 / n as f32).0, |i, k| Vec2::from_angle(TAU * k as f32 / 10.0) * kind.bole(top * i as f32 / n as f32).1 * 1.02);
+    w.meshes.extend([Mesh::default(), g.mesh]);
+    let m = w.meshes.len();
+    w.parts.push(Part { on: None, id, area, pose: pin, mesh: m - 2, hull: Some(m - 1), solid: true, motion, by, speed, noise: Noise::Tree, plumb: false, flies: false });
+    let k = w.parts.len() - 1;
+    let wood = [true, false].map(|fine| {
+        let mut g = Geo::default();
+        kind.wood(&mut g, fine, true, clear);
+        w.meshes.push(g.mesh);
+        w.meshes.len() - 1
+    });
+    let leaves = w.grow(kind.leaves(clear), kind.seed);
+    b.a.groves.push(Grove { name: id, wood: Some(wood), bare: 40.0, leaves, reach: 22.0, inst: vec![(Iso::ID, 1.0, 1.0)], on: Some(k) });
+    k
+}
+
+/// Sets what grows on the ground as it has been made, which is not quite as it
+/// was worked out, and takes out whatever has come up through something.
+pub fn settle(w: &mut World) {
+    let earth = |t: &crate::bvh::Tri| matches!(Mat::from_u32(t.mat as u32), Mat::Litter | Mat::Lawn | Mat::Grass | Mat::Earth | Mat::Ground | Mat::Cliff);
+    for a in &mut w.areas {
+        let Area { scatter, bvh, .. } = a;
+        for s in scatter.iter_mut().filter(|s| s.name == "bracken") {
+            let tall = w.meshes[s.mesh].verts.iter().map(|v| v.pos[1]).fold(0.0, f32::max);
+            s.inst.retain_mut(|i| {
+                let (foot, h) = (i[0].truncate(), tall * i[1].x);
+                let Some((l, t)) = bvh.ray_if(foot + Vec3::Y * 1.5, Vec3::NEG_Y, 2.4, false, |_, _| true) else { return false };
+                if !earth(t) {
+                    return false;
+                }
+                i[0].y += 1.5 - l - 0.03;
+                let foot = i[0].truncate();
+                (0..4).all(|k| {
+                    let d = Quat::from_rotation_y(i[0].w + FRAC_PI_2 * k as f32) * Vec3::X;
+                    bvh.ray_if(foot + Vec3::Y * (h * 0.5).max(0.05), d, 0.30, true, |t, _| !earth(t)).is_none_or(|(l, t)| l >= 0.08 && t.n.dot(d) <= 0.0)
+                })
+            });
+        }
+    }
 }

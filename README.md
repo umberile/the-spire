@@ -2,7 +2,7 @@
 
 A first-person game about climbing a tower. It is written in Rust on its own engine: the renderer, collision, physics, sound and interface are all in this repository.
 
-**What there is so far:** the valley below the tower, the first floor, the Lodging, and the first two of the seven cities. You walk down to the door, learn three disciplines in the Vestibule and the Scholar's Wing (fire, the unseen hand, and the voice), and wake the lift. At the top is a painted door, number 712, and behind it a hotel where everything has been got ready for you and the corridor comes back to where it began. There you learn a fourth: which way is down. Past its last door is the Drowned Exchange, a harbour with the sea for a sky, where nothing has made a sound since the city sold its voice, and where tall bronze gentlemen will see you out if they catch you looking. It has three bells. A boat goes from the top of it to the Greenwood, a town in a wood that sold its evenings, where it has been four in the afternoon ever since, every garden believes its sundial, and every sundial believes the nearest light. It ends, for now, at the bottom of a well. A scripted player who knows every answer gets there in about thirty minutes; people take longer. There is also a test room that shows the engine's harder tricks, and *The clearing*, on the title menu: the first piece of a different Greenwood, a beech wood stopped in the middle of a gale, to try before the rest of it is built.
+**What there is so far:** the valley below the tower, the first floor, the Lodging, and the first two of the seven cities. You walk down to the door, learn three disciplines in the Vestibule and the Scholar's Wing (fire, the unseen hand, and the voice), and wake the lift. At the top is a painted door, number 712, and behind it a hotel where everything has been got ready for you and the corridor comes back to where it began. There you learn a fourth: which way is down. Past its last door is the Drowned Exchange, a harbour with the sea for a sky, where nothing has made a sound since the city sold its voice, and where tall bronze gentlemen will see you out if they catch you looking. It has three bells. A boat goes from the top of it to the Greenwood, a beech wood in autumn that sold its evenings and has been in the middle of the same gale ever since. Everything there was stopped half-way through something: a wave, a tree, a landslide, a bolt of lightning, a fair. Touch it and it finishes; touch it again and it goes back. It ends, for now, at the bottom of a well. A scripted player who knows every answer gets there in about thirty minutes; people take longer. There is also a test room that shows the engine's harder tricks, and *The Greenwood* has a line of its own on the title menu, with a save of its own, for going straight there.
 
 ![The library](docs/pictures/5-the-library.jpg)
 
@@ -10,7 +10,7 @@ A first-person game about climbing a tower. It is written in Rust on its own eng
 
 ![The harbour of the Drowned Exchange](docs/pictures/13-the-drowned-exchange.jpg)
 
-![The Green in the Greenwood, at four in the afternoon](docs/pictures/14-the-greenwood.jpg)
+![The town in the Greenwood, at four in the afternoon](docs/pictures/14-the-greenwood.jpg)
 
 ## Play on Windows
 

@@ -150,7 +150,7 @@ impl Sim {
         let w = self.world.clone();
         for (k, p) in w.parts.iter().enumerate() {
             match (p.motion, p.by) {
-                (Motion::Spin { .. } | Motion::Climb { .. }, _) | (_, Drive::Hand) => continue,
+                (Motion::Spin { .. } | Motion::Run { .. } | Motion::Climb { .. } | Motion::Along { .. }, _) | (_, Drive::Hand) => continue,
                 (Motion::Burn { .. }, _) => {
                     self.parts[k].lit = false;
                     self.flags.insert(format!("burnt:{}", p.id));
@@ -308,7 +308,7 @@ impl Sim {
             }
             let m = &mut self.parts[k];
             match p.motion {
-                Motion::Spin { .. } => {
+                Motion::Spin { .. } | Motion::Run { .. } => {
                     m.v += (m.to - m.v).clamp(-p.speed * DT, p.speed * DT);
                     m.x += m.v * DT;
                 }
@@ -334,7 +334,7 @@ impl Sim {
             // It has come to rest once it has all but stopped. What follows a slow
             // thing catches up with it on every tick, and must not say so each time.
             let slow = 0.1 * p.speed;
-            if was.v.abs() > slow && m.v.abs() <= slow && !matches!(p.motion, Motion::Spin { .. } | Motion::Burn { .. }) && !self.about_to_catch(p) {
+            if was.v.abs() > slow && m.v.abs() <= slow && !matches!(p.motion, Motion::Spin { .. } | Motion::Run { .. } | Motion::Burn { .. }) && !self.about_to_catch(p) {
                 self.events.push(Event::Stops { area: p.area, pos: self.poses[k].p, noise: p.noise });
             }
             let towed = p.on.is_some_and(|j| self.poses[j].p != self.prev_poses[j].p || self.poses[j].q != self.prev_poses[j].q);
@@ -344,6 +344,10 @@ impl Sim {
             let old = self.poses[k];
             let new = self.part_pose(k);
             self.poses[k] = new;
+            if let Motion::Run { by } = p.motion {
+                // Begun again: it was never seen to go back.
+                self.prev_poses[k].p -= by * (m.x.floor() - was.x.floor());
+            }
             if was.v == 0.0 && m.x != was.x {
                 self.events.push(Event::Starts { area: p.area, pos: new.p, noise: p.noise });
             }
@@ -358,11 +362,11 @@ impl Sim {
             }
             let (lo, hi) = (self.shapes[k].lo, self.shapes[k].hi);
             self.reshape(k);
-            if !p.solid {
+            if !p.solid || w.thin.contains(&k) {
                 continue;
             }
             // Whoever and whatever stands on it goes with it.
-            let rides = matches!(p.motion, Motion::Climb { .. });
+            let rides = p.motion.rides();
             let aboard = |area: usize, q: Vec3| rides && area == p.area && q.cmpge(lo).all() && q.x <= hi.x && q.z <= hi.z && q.y <= hi.y + 2.5;
             let step = |q: Vec3| new.point(old.inv().point(q)) - q;
             if rides && (hi - lo).x.min((hi - lo).z) > 3.0 {
@@ -397,10 +401,33 @@ impl Sim {
                 }
                 self.player.pos += d;
                 carried = true;
+                if let Motion::Along { .. } = p.motion {
+                    // They look where they are going.
+                    let f = (turn * Vec3::NEG_Z).with_y(0.0);
+                    self.player.yaw = (self.player.yaw + (-f.x).atan2(-f.z)).rem_euclid(std::f32::consts::TAU);
+                }
+                // Half-way up, and going as fast as it ever will.
+                if let Some(t) = w.throws.iter().find(|t| t.part == k && was.x <= 0.6 && m.x > 0.6) {
+                    let at = new.inv().point(self.player.pos);
+                    if at.cmpge(t.lo).all() && at.cmple(t.hi).all() {
+                        self.player.vel = t.vel;
+                        self.player.grounded = false;
+                        self.player.on = u32::MAX;
+                        self.events.push(Event::Thrown);
+                    }
+                }
                 if let Some((_, i)) = w.first_crossing(p.area, from, from + d) {
                     let q = &w.areas[p.area].portals[i];
                     self.player.transform(&q.xf, q.to_area);
                     self.came_through(q.xf);
+                }
+            }
+            for t in w.throws.iter().filter(|t| t.part == k && was.x <= 0.6 && m.x > 0.6) {
+                for b in self.bodies.iter_mut().filter(|b| b.area == p.area) {
+                    let at = new.inv().point(b.pos);
+                    if at.cmpge(t.lo).all() && at.cmple(t.hi).all() {
+                        (b.vel, b.still) = (t.vel, 0.0);
+                    }
                 }
             }
             for i in 0..self.bodies.len() {
@@ -662,16 +689,68 @@ impl Sim {
             self.events.push(Event::Say(s.held.1));
             return;
         }
-        if self.flags.remove(s.flag) {
-            return;
+        let to = !self.flags.contains(s.flag);
+        if let Err(text) = self.may(s, to, &|f| self.flags.contains(f)) {
+            self.events.push(Event::Say(text));
+        } else if to {
+            self.flags.insert(s.flag.into());
+        } else {
+            self.flags.remove(s.flag);
+        }
+    }
+
+    /// Whether anything is in its way, or anybody, going to or fro, if things
+    /// were as `flag` says.
+    fn may(&self, s: &Stopped, to: bool, flag: &dyn Fn(&str) -> bool) -> Result<(), &'static str> {
+        if let Some(n) = s.needs.iter().find(|n| flag(n.0) != n.1) {
+            return Err(n.2);
+        }
+        if let Some(n) = s.lets.iter().find(|n| to && flag(n.0) != n.1) {
+            return Err(n.2);
+        }
+        if !s.with.0.is_empty() && flag(s.with.0) != to {
+            return Err(s.with.1);
         }
         let p = &self.player;
         let aboard = p.grounded && s.parts.iter().any(|&k| p.on == PART | k as u32);
-        if p.area == w.parts[s.parts[0]].area && !aboard && s.under.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
-            self.events.push(Event::Say(s.mind));
-            return;
+        if aboard && !s.bears.is_empty() {
+            return Err(s.bears);
         }
-        self.flags.insert(s.flag.into());
+        let here = p.area == self.world.parts[s.parts[0]].area;
+        if here && !aboard && if to { &s.under } else { &s.behind }.iter().any(|(lo, hi)| p.pos.cmpge(*lo).all() && p.pos.cmple(*hi).all()) {
+            return Err(s.mind);
+        }
+        Ok(())
+    }
+
+    /// A raised voice: everything that hears it turns over, all at once. What
+    /// would be in the way of something else by then stays as it is.
+    fn all_turn(&mut self) {
+        let w = self.world.clone();
+        let (area, eye) = (self.player.area, self.player.eye());
+        let mut go: Vec<&Stopped> = w.stopped.iter().filter(|s| {
+            let k = s.parts[0];
+            s.hears
+                && w.parts[k].area == area
+                && (s.until.is_empty() || !self.flags.contains(s.until))
+                && (s.held.0.is_empty() || self.flags.contains(s.held.0))
+                && s.parts.iter().any(|&k| !self.shapes[k].now.is_empty() && eye.distance(eye.clamp(self.shapes[k].lo, self.shapes[k].hi)) < EARSHOT)
+        }).collect();
+        let mut why = None;
+        loop {
+            let then = |f: &str| self.flags.contains(f) != go.iter().any(|s| s.flag == f);
+            let Some((i, text)) = go.iter().enumerate().find_map(|(i, s)| Some((i, self.may(s, !self.flags.contains(s.flag), &then).err()?))) else { break };
+            why = why.or(Some(text));
+            go.remove(i);
+        }
+        for s in &go {
+            if !self.flags.remove(s.flag) {
+                self.flags.insert(s.flag.into());
+            }
+        }
+        if let Some(text) = why {
+            self.events.push(Event::Say(text));
+        }
     }
 
     pub(crate) fn take_hold(&mut self) {
@@ -982,6 +1061,7 @@ impl Sim {
             }
             self.pulses.push(Pulse { area, pos, r: 0.0, word });
             self.events.push(Event::Sang);
+            self.all_turn();
         }
     }
 
@@ -1162,8 +1242,8 @@ pub const SHOWN: f32 = 24.0;
 
 pub(crate) fn parts_near(w: &World, shapes: &[Shape], area: usize, lo: Vec3, hi: Vec3, out: &mut Vec<Tri>) {
     let mut take = |ar: usize, lo: Vec3, hi: Vec3, back: Option<&Iso>| {
-        for (p, s) in w.parts.iter().zip(shapes) {
-            if p.area != ar || s.lo.cmpgt(hi).any() || s.hi.cmplt(lo).any() {
+        for (k, (p, s)) in w.parts.iter().zip(shapes).enumerate() {
+            if p.area != ar || w.thin.contains(&k) || s.lo.cmpgt(hi).any() || s.hi.cmplt(lo).any() {
                 continue;
             }
             for t in &s.now {

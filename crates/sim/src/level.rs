@@ -374,6 +374,9 @@ pub struct Circle {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
     Slide(Vec3),
+    /// Along a line, turning with it, from a standing start to a stop. Like a
+    /// climb it takes along whoever is in it.
+    Along { way: &'static Way, soft: f32 },
     /// Round an axis through its origin, slowly at first and then not: the way
     /// a tree comes down. Whoever is standing on it goes too.
     Fall { axis: Vec3, angle: f32 },
@@ -383,6 +386,9 @@ pub enum Motion {
     Step { axis: Vec3, step: f32 },
     /// Turns for as long as it is driven, this many radians a second.
     Spin { axis: Vec3, rate: f32 },
+    /// Runs on for as long as it is driven, like water: this far, and then the
+    /// same again. What is made of it must look alike at both ends of that.
+    Run { by: Vec3 },
     /// A long smooth journey; `soft` is the share spent gathering speed.
     Climb { by: Vec3, soft: f32 },
     /// A hanging cloth of this half-width and half-height, facing +z. It burns
@@ -453,6 +459,85 @@ pub struct Part {
     pub flies: bool,
 }
 
+/// A line for something to go along, in its place's own terms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    at: Vec<Vec3>,
+    /// How far along each of them is.
+    far: Vec<f32>,
+    /// Whether what goes along it turns to face the way it is going.
+    turns: bool,
+}
+
+impl Way {
+    /// The same, for what keeps facing the way it did.
+    pub fn carried(pts: &[Vec3]) -> &'static Way {
+        let w = Way::through(pts);
+        Box::leak(Box::new(Way { at: w.at.clone(), far: w.far.clone(), turns: false }))
+    }
+    /// Through these points, and round the corners.
+    pub fn through(pts: &[Vec3]) -> &'static Way {
+        let n = pts.len();
+        let p = |i: isize| pts[i.clamp(0, n as isize - 1) as usize];
+        let mut at = vec![];
+        for i in 0..n as isize - 1 {
+            let (a, b, c, d) = (p(i - 1), p(i), p(i + 1), p(i + 2));
+            for k in 0..12 {
+                let t = k as f32 / 12.0;
+                at.push((b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t * t + (b * 3.0 - a - c * 3.0 + d) * t * t * t) * 0.5);
+            }
+        }
+        at.push(pts[n - 1]);
+        let mut far = vec![0.0f32];
+        for q in at.windows(2) {
+            far.push(far.last().unwrap() + q[0].distance(q[1]));
+        }
+        Box::leak(Box::new(Way { at, far, turns: true }))
+    }
+    pub fn long(&self) -> f32 {
+        *self.far.last().unwrap()
+    }
+    pub fn points(&self) -> &[Vec3] {
+        &self.at
+    }
+    /// So many metres along it: where that is.
+    pub fn point(&self, s: f32) -> Vec3 {
+        let s = s.clamp(0.0, self.long());
+        let i = self.far.partition_point(|f| *f < s).clamp(1, self.far.len() - 1);
+        self.at[i - 1].lerp(self.at[i], (s - self.far[i - 1]) / (self.far[i] - self.far[i - 1]).max(1e-6))
+    }
+    /// And which way it is going there: -z turned to face along it.
+    pub fn turn(&self, s: f32) -> Quat {
+        if !self.turns {
+            return Quat::IDENTITY;
+        }
+        let d = self.point((s + 0.7).min(self.long())) - self.point((s - 0.7).max(0.0));
+        let flat = d.with_y(0.0).length().max(1e-5);
+        Quat::from_rotation_y((-d.x).atan2(-d.z)) * Quat::from_rotation_x(d.y.atan2(flat))
+    }
+}
+
+/// Share of a journey done after `x` of the time: steady acceleration, a
+/// steady middle, a steady stop.
+fn eased(x: f32, soft: f32) -> f32 {
+    let (x, s) = (x.clamp(0.0, 1.0), soft.clamp(0.01, 0.5));
+    let v = 1.0 / (1.0 - s);
+    if x < s {
+        v * x * x / (2.0 * s)
+    } else if x > 1.0 - s {
+        1.0 - v * (1.0 - x) * (1.0 - x) / (2.0 * s)
+    } else {
+        v * (x - s * 0.5)
+    }
+}
+
+impl Motion {
+    /// Whoever is in it goes where it goes, standing or not.
+    pub fn rides(&self) -> bool {
+        matches!(self, Motion::Climb { .. } | Motion::Along { .. })
+    }
+}
+
 impl Part {
     /// Whether it still fills the doorway it was made for, `x` of the way
     /// along. One that is only there or not there has gone when it is at 0.
@@ -482,18 +567,11 @@ impl Part {
             }
             Motion::Step { axis, step } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, step * x)),
             Motion::Spin { axis, rate } => Iso::new(self.pose.p, q * Quat::from_axis_angle(axis, rate * x)),
-            Motion::Climb { by, soft } => {
-                // Steady acceleration, a steady middle, a steady stop.
-                let (x, s) = (x.clamp(0.0, 1.0), soft.clamp(0.01, 0.5));
-                let v = 1.0 / (1.0 - s);
-                let d = if x < s {
-                    v * x * x / (2.0 * s)
-                } else if x > 1.0 - s {
-                    1.0 - v * (1.0 - x) * (1.0 - x) / (2.0 * s)
-                } else {
-                    v * (x - s * 0.5)
-                };
-                Iso::new(self.pose.p + by * d, q)
+            Motion::Run { by } => Iso::new(self.pose.p + by * (x - x.floor()), q),
+            Motion::Climb { by, soft } => Iso::new(self.pose.p + by * eased(x, soft), q),
+            Motion::Along { way, soft } => {
+                let s = eased(x, soft) * way.long();
+                Iso::new(way.point(s), way.turn(s) * q)
             }
             Motion::Burn { .. } | Motion::Here => self.pose,
         }
@@ -502,7 +580,7 @@ impl Part {
 
 /// Something that was stopped in the middle of what it was doing. Touched, by
 /// hand or by force, it finishes; touched again, it goes back to where it was.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Stopped {
     /// What can be touched of it: any of these, anywhere on them.
     pub parts: Vec<usize>,
@@ -519,6 +597,30 @@ pub struct Stopped {
     pub mind: &'static str,
     /// Once this is set it has done with being touched.
     pub until: &'static str,
+    /// What has to be so, or not so, for it to move at all, either way; and
+    /// what is said about it if it is not.
+    pub needs: Vec<(&'static str, bool, &'static str)>,
+    /// The same, but only for it to finish. It can always go back.
+    pub lets: Vec<(&'static str, bool, &'static str)>,
+    /// It only goes when the thing with this flag goes too, at the same moment.
+    pub with: (&'static str, &'static str),
+    /// Said to whoever is standing on it, if it will not go with them there.
+    pub bears: &'static str,
+    /// The same as `under`, for when it goes back.
+    pub behind: Vec<(Vec3, Vec3)>,
+    /// It hears a raised voice, and turns over with everything else that does.
+    pub hears: bool,
+}
+
+/// What a part does to whoever is standing in a box of it, in its own terms,
+/// when it comes up under them.
+#[derive(Clone, Debug)]
+pub struct Throw {
+    pub part: usize,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// How fast they leave it, and which way.
+    pub vel: Vec3,
 }
 
 /// Where weight counts. Anything heavy inside the box is felt.
@@ -1070,6 +1172,9 @@ pub struct Area {
     /// Boxes, from one corner to the other, where nobody is meant to stand:
     /// roofs, and the backs of things. Whoever stands up there is put back.
     pub beyond: Vec<(Vec3, Vec3)>,
+    /// So is whoever only falls through there on their side. Where down can be
+    /// sideways by design, that is how one gets about, and this is left alone.
+    pub edged: bool,
     /// And what is said about it.
     pub turned: &'static str,
     /// Roofless places let rays escape upwards.
@@ -1205,7 +1310,10 @@ impl AreaBuilder {
                 tris.extend(Tri::new(v[0].p(), v[1].p(), v[2].p(), pi as u32, v[0].mat as u8, p.plumb).map(|t| Tri { tint: [c[0], c[1], c[2]], ..t }));
             }
         }
+        tris.shrink_to_fit();
         self.a.bvh = Bvh::build(tris);
+        self.a.mesh.verts.shrink_to_fit();
+        self.a.mesh.idx.shrink_to_fit();
         self.a
     }
 }

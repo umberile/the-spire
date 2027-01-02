@@ -85,6 +85,406 @@ So you are in my chair, and you have had my tree.
 
 I am told that it takes a second and a half. Nine hundred years, and then a second and a half. I should like to know whether it was a good view. I was going to look at it once, and then have the hill moved."),
 
+    d("felling-wait", "A notice, facing a log", Kind::Letter,
+"NOBODY GOES ON UP UNTIL I HAVE HAD MY VIEW.
+
+This includes you.
+
+~He is talking to the log, sir or madam. It was rolling, and he told it to stop, and then he told everything to stop. D. O."),
+
+    // The Haul.
+    d("haul-orders", "A second notice from the foreman", Kind::Letter,
+"THE CARRIAGE
+
+Rope parted at four o'clock on Thursday, which is to say now. The log that was on it went out by the hurdle. Nobody was hurt, because nobody was ever anywhere near it, and that is how it will be put in the book.
+
+If you are in the lane and want to be in the yard: stand well back, and let it finish.
+
+If you are in the yard and want to be on the bank: you have seen what it does when you touch it twice.
+
+D. Orrick"),
+    d("haul-loads", "Nailed up by the hoist", Kind::Letter,
+"One rope, two loads. I have had both of them by the corner and heaved, and it is no use. Each one is waiting for the other.
+
+Old Tam says that in his father's time they used to stop a runaway by SHOUTING at it. Everybody laughed. He shouted. They both went.
+
+So did everything else between here and the top that was not tied down, and it is why the birch is where it is. Tam says to mind what you have left standing before you open your mouth.
+
+D. O.
+
+~It is not a birch."),
+    d("haul-plank", "Beside the plank", Kind::Letter,
+"This is NOT how we get up the last bank.
+
+We get up the last bank by the ladder. The ladder is in two halves, and they are both at the top.
+
+Pasco, I know those are your feet.
+
+D. Orrick"),
+    d("haul-jib", "On the crane", Kind::Letter,
+"The jib stopped on its way down, straight up on end. It will go over if it is let. It reaches the other side and a yard to spare.
+
+What it will not do is wait for anybody. Once it is down, the heel of it is as high up as a house, and there is no getting on.
+
+There is a round slate let into the foot of it, with a brass flower. That is one of his. He had it put there so that he could stroll up and look at the sheave. He did it in his slippers. I have not been right since.
+
+D. O."),
+    d("haul-book", "The tally book", Kind::Ledger,
+"THURSDAY. Sent down: 212 butts, 90 poles, 1 piano. I did not ask.
+
+THURSDAY. He came by. He wished to know why there were still trees between him and the river. I said because it is a wood. He said it was a very good answer, and that he would think about it, and I was to have the rest down by tea.
+
+THURSDAY. He says he has looked at a great many worlds from the top of them and that there is always something in the way. I said was he going to put them back after. He said put what back.
+
+THURSDAY. We do not know how high this wood is. It is inside, so there must be a ceiling. Pasco threw an axe up, to hear it knock. We have moved dinner to the other side of the yard.
+
+THURSDAY. Sword came up with the kindling. It is no use to anybody, but it splits."),
+    d("haul-letter", "A letter, half written", Kind::Letter,
+"Dear Hanne,
+
+I am still at work. It is still four o'clock. I know how that sounds.
+
+I have tried to reckon how long it has been by my beard, but it does not grow. By the boots, I should say six years. I have worn out two pair, and I had them mended in the town, and the cobbler said come back Thursday, and we both laughed until we had to sit down.
+
+The men are off home, to see. I said I would stop and mind the tools. That is not why. If it is not Thursday at home then you have had all those years without me, and if it is then you have not missed me yet. I find that as long as I do not go and look it can be the second one.
+
+There is stew in the blue pot. I had put it on low. I think about it a good deal.
+
+~D."),
+
+    // The Slip.
+    d("slip-orders", "The quarry notice", Kind::Letter,
+"SHOT-FIRING. STAND BACK TO THE TRUNK.
+
+The third shot went on Thursday at four and has been going since. It is quite safe to look at. It is a very loud noise that has not got here.
+
+If you let it go off there is a way through. If you send it back there is not, but there are a great many good flat stones in the air on the far side of it. They will bear. Think about which side you want to be on.
+
+D. Orrick"),
+    d("slip-rocks", "A notice by a large rock", Kind::Letter,
+"Some things had FINISHED by four o'clock, and some had not. It makes no odds. They will all go back to where they were when it stopped.
+
+That rock had landed. The other one had not.
+
+They want this for a terrace. He is to have a terrace on a hill made of the hill. I said so to his face. He said, 'Yes, that is what I like about it.'
+
+D. O."),
+    d("slip-pile", "A notice by the doorway", Kind::Letter,
+"These three came down one after another while I watched. Bang, bang, bang.
+
+Pasco has been pulling at the bottom one since Thursday. I have told him and told him. Last in, first out. It is the same as getting four men into a small boat.
+
+D. O."),
+    d("slip-last", "The last notice", Kind::Letter,
+"I am not going to tell you to ride on it.
+
+Pasco rode on it. He says to bend the knees, to look where you are going, and that he would like to go again. He has been forty times.
+
+It is the only way over. The bridge was going to be made out of the stone.
+
+D. Orrick"),
+    d("slip-book", "The shot-firer's book", Kind::Ledger,
+"SHOT ONE. Half a box. A good crack. Forty ton.
+
+SHOT TWO. Half a box. Turned up a stone head with a smile on it, which Mr Orrick has asked me to put facing the other way.
+
+SHOT THREE. One box and a half. He was watching. He asked was that all. It is not the sort of thing you should ask a man who has a match in his hand.
+
+Later. It has not come down yet.
+
+Later. He came and stood in front of it with his hands behind him, as close as I am to this book, and looked at it as people look at paintings. He said the last time he had seen one that big it had been a city. Then he said it was a pity about the noise, and that somebody ought to do something about the noise.
+
+Later. I have had my ears stopped with wax for what I make to be eleven years. I am not taking it out. It would be just my luck."),
+
+    // The Bald Crown, and under it.
+    d("crown-orders", "A notice on the way up", Kind::Letter,
+"NOBODY IS WORKING UP HERE. He says leave it, he likes it bald.
+
+The heath is on fire. It is not burning, mind, it is only on fire. You still cannot walk through it. Old Tam has shown us.
+
+There is a cloud over it with about a pondful in it that has not come down. I have asked nicely.
+
+D. Orrick"),
+    d("crown-oak", "A notice near the oak", Kind::Letter,
+"This is the tree he was most particular about. NOT TO BE FELLED. It has been hollow since my grandfather's day. You can get in at the back and there is no way in at the front, and we are all on this side.
+
+There was some lightning on its way to it. The cloud was going that way too. I make it that if the one got over there the other would know what to do.
+
+If you are going to stand under it while you find out, leave your boots.
+
+D. O."),
+    d("crown-kite", "A notice, in large letters", Kind::Letter,
+"THIS KITE IS PRIVIT
+
+It is tied on in TWO plases so dont think you can.
+
+The iron thing was there alredy. It is only heavy, it is not for anything. The kite can lift it up if the wind is good and I let the peg go but I am not aloud because Mr Orrick says there is a hole.
+
+I have to be home at five. I am going to let it out just ONCE more."),
+    d("level-orders", "A paper on a board", Kind::Letter,
+"TO WHOEVER COMES DOWN HERE AFTER US
+
+There was a stone going down the shaft for a floor when the time stopped. There is also a plate on the far wall of the sort that he likes, so you can walk down. Then there is the stone in your way.
+
+Well, tell it to get on with it. But not from on top. I have seen what happens, and it happened to a sandwich.
+
+D. Orrick"),
+    d("level-roof", "Another paper", Kind::Letter,
+"The roof is coming in just past here. We have all been walking about on tiptoe since Thursday as if that would help.
+
+Pasco's view is that it cannot fall on you twice.
+
+D. O."),
+
+    // The mill.
+    d("mill-river", "A notice by the river", Kind::Letter,
+"The bridge was going to be made out of the stone, and the stone is all in the air, so you will have to walk.
+
+It is quite safe. It has stopped. Wipe your feet. Do NOT shout at it while you are on it.
+
+It goes again if you ask it to, and then the mill goes, and so does the hoist, and there is a saw up at the back. But it is a river then and you cannot walk on it. You would think that did not need saying. Pasco.
+
+D. Orrick"),
+    d("mill-saw", "A notice by the saw", Kind::Letter,
+"That log is ours. It was going to be the lintel over his new front door. It is across OUR gate because the saw stopped.
+
+WANTED BEFORE SHE WILL CUT
+1. the river
+2. the belt, which Pasco had just thrown at the drum. It has not got there
+3. the log not to be tied down. I tied it. That was before I knew.
+
+D. O."),
+    d("mill-lock", "A notice by the lock", Kind::Letter,
+"Shut the gate when you are IN it and not before.
+
+It fills from the top. It has to have something to fill with.
+
+There were three of us in the punt the first time and nobody at the gate. I have thought about that day a good deal.
+
+D. O."),
+    d("mill-flume", "A notice by the flume", Kind::Letter,
+"ALL TIMBER FOR THE TOWN GOES DOWN HERE. Not persons.
+
+A piece fell out of the middle at about a quarter past three. That was before, so it has been and gone and fallen. It will go back up if it is asked. I do not pretend to follow it.
+
+This is as far as I go. We are all going home now to see whether it is Thursday there. Keep your arms in.
+
+D. Orrick, foreman
+Pasco
+Old Tam, his mark"),
+    d("mill-book", "The miller's book", Kind::Ledger,
+"MON. 14 sacks. TUES. 14 sacks. WEDS. 11, a mouse.
+
+THURS. Nine before dinner. He came in himself at two, with his gloves on, and asked what I would want for the river. I said it was not mine. He said no, but what would I want for it. I said you might as well ask me for the wind. He wrote that down.
+
+THURS. Later. No wheel. Water is there. You could stand a cup on it.
+
+THURS. Mrs Aske's boy has been in for string. I gave him the end of the ball. He says he is going up for an hour, and that he told his mother, and that she was talking.
+
+THURS. I have put Thursday all the way down the page to save time."),
+
+    // The town.
+    d("town-washing", "A card on a stick", Kind::Letter,
+"PLEASE TAKE YOUR WASHING IN.
+
+Third notice. The gate stuck shut at four with half of us outside of it, and I am seventy-one, and I have gone home over your sheets twice a day since. They bear very well while they are blown out. The pink one came down on Thursday and wants sending back up.
+
+The white one is nothing to do with him. That is just how she does her sheets.
+
+Mrs Tull, at the pump"),
+    d("town-balloon", "A playbill", Kind::Letter,
+"A S C E N T !
+
+at Four o'Clock precisely
+PROFESSOR AMBROSE PELL
+will rise from this square to the height of the CLOCK
+by means of common FIRE
+
+Ladies may watch.
+
+Under it, in pencil:
+
+~He had not lit it yet. He had gone for a bun. It wants the pan lit, and then the cord burnt through, and you want to be IN it for the second part."),
+    d("town-tree", "A large notice", Kind::Letter,
+"STAND CLEAR. I mean it about this one.
+
+This is the town beech. It was the last on the list. It was to go down along the square, and the gale got behind it, and it went for Mrs Aske's.
+
+Then it stopped. I do not know what she gave him for it.
+
+It will not stay stopped. He said 'this afternoon', I saw the paper. It is this afternoon until somebody lets go of it, and then it is her roof.
+
+It wants turning. There is half a ton of clock on the end of a cord up there, and I threw a rope.
+
+D. Orrick"),
+    d("town-weight", "Under a dinner tin", Kind::Letter,
+"Mr Orrick. I was up here to catch the rope and you threw it very well, but it stopped.
+
+It is just there. It is about two feet away. I have been looking at it since Thursday. I did not like to touch it, because of the orders.
+
+If it was on the weight and the weight was to go down the yard it would fetch the tree round like a door. I am sure of it. I have done it with a spoon and a bootlace.
+
+Also there is a waggon in the road down there, of his things.
+
+I am going home now, sir, to see. I would have liked to see it go.
+
+Pasco"),
+
+    // Mrs Aske's.
+    d("house-sums", "His sums", Kind::Ledger,
+"If a man has 9 apples and gives away 4 how many has he. *5*
+
+If a tree is 60 feet high and falls over how far does it reach. *It depends who is in the way*
+
+If it is 4 o'clock and you have to be home at 5 how long have you got.
+
+~One hour. SEE ME.
+
+Inside the cover:
+
+THINGS TO TAKE UP THE HILL. Kite. String (mill). Bun. Not my coat. Do not say about the window."),
+    d("house-tea", "Under the milk jug", Kind::Letter,
+"Your tea is on the table. I have put jam.
+
+I am only at the top of the green, where you can see all the way up. I shall see you before you see me.
+
+You are not in trouble. You are in a little trouble.
+
+It is not five yet."),
+    d("house-book", "Merel Aske, her book", Kind::Ledger,
+"THURSDAY. I heard it go, and I looked up, and it was coming down on the house, and him up in his room with his sums.
+
+There was a gentleman at my elbow. I had not heard him knock. He said, 'Would you like it not to?'
+
+I did not read it. You would not have either.
+
+THURSDAY. It has stopped over the roof. I called up that it was all right. He did not answer. He is cross about the sums.
+
+THURSDAY. I have let him be.
+
+THURSDAY. I have let him be a good while. I took up some toast.
+
+THURSDAY. There is a turnip in the bed.
+
+THURSDAY. He has been out since three. He was never under it.
+
+THURSDAY. I do not think the gentleman told me a lie. I have been through it, and I can not find one. I am taking my tea up the green."),
+    d("house-deed", "An agreement", Kind::Stone,
+"BETWEEN Merel Aske, householder, and C. Vael
+
+MEREL ASKE GIVES
+The rest of the day, and what would have been in it
+
+C. VAEL GIVES
+The tree shall not come down upon the house this afternoon
+
+THE AFTERNOON
+to last until Mrs Aske has finished her tea
+
+Signed on the kitchen table, at four, in some haste.
+
+~Delivered. C.V.
+
+~The boy was not in. I had met him on the hill at ten past three, and he had asked me to hold the string. She did not ask. I do think people should ask. C.V."),
+    d("house-gate", "A card on the gate", Kind::Letter,
+"TO THE FAIR
+
+On the green, Thursday, from four o'clock.
+Wheel. Slide. Gallopers.
+Children half price. Gentlemen with worlds, full price, and they can queue.
+
+~She went up this way with a cup in her hand, sir or madam, and never looked round. If you see it, it is the blue one. D. O."),
+
+    // The shore.
+    d("shore-toll", "The toll keeper's notice", Kind::Letter,
+"The bar was going UP when it stopped, which is a mercy, because I had been going to put it DOWN.
+
+There is a cart on the road behind it with nobody on it. I do not know whose. It had been left at the top with a stone under the wheel and somebody wanted the stone.
+
+I have worked it out and there is time for me to get out of the way. I have therefore got out of the way.
+
+Would whoever moves the one please think about the other."),
+    d("shore-snow", "The watchman's notice", Kind::Letter,
+"ROAD CLOSED. SNOW.
+
+It is not from here. There is a wardrobe up in the town with a door that does not shut, and it gets out.
+
+I have laid a fire. I have not lit it, since it is September, and I will not be made a fool of."),
+    d("shore-card", "A postcard, not sent", Kind::Letter,
+"Dear Aunt,
+
+Weather bracing. There is a wave here which has been about to come over the wall since we sat down, and Gerald will not move the chairs.
+
+They say that if you touch a thing it goes, and that if you touch it again it comes back, and that it does not mind which. Gerald says it is not a toy.
+
+A gentleman in a good coat has been up and down the front all afternoon choosing things. He asked if we were using the sunset."),
+
+    // The fair.
+    d("fair-bill", "The bill", Kind::Letter,
+"THE FAIR
+
+GALLOPERS. Get on at the front. Let it go round. Get off at the back. That is all there is to it, and they have been doing it for two hundred years.
+
+THE WHEEL. Worked by steam, when there is any.
+
+THE SLIDE. Mats are extra. It is the only way out on the far side, and was put there on purpose, so that people would have to pay for it.
+
+THE BOATS. Up to the brow for the view.
+
+He has been. He went on everything twice, and stood at the top of the wheel for some time with his arms folded, and told me that it was very nearly high enough."),
+    d("fair-engine", "The engine driver's notice", Kind::Letter,
+"The wheel is off.
+
+It is off because the belt is off, and because the fire is out. The belt came off at four and has been coming off since. I let the fire go out myself. I did not see the sense in burning coal at it.
+
+It only wants lighting, and the belt sent back, and it will run as sweet as a nut. I have gone to see about my wife.
+
+There are PEOPLE who would have got in a car first and then wondered why it did not go."),
+    d("fair-slide", "A notice by the bales", Kind::Letter,
+"MIND OUT BELOW
+
+A length came off the slide on Thursday and landed in the hay. Nobody was on it. There is a gap half-way down that you will not see until you are in it.
+
+Would whoever is at the TOP kindly look over the side before they set off."),
+    d("fair-swing", "A notice by the swing-boats", Kind::Letter,
+"It had been at the top of its swing, and then it came down, like they do. So now it is down.
+
+If it were to go back to where it was, and you were sitting in it at the time, you would be a good deal nearer the view.
+
+Step OUT at the top. Do not wait to be asked."),
+    d("fair-tally", "The showman's slate", Kind::Ledger,
+"THURS. Gallopers, 11 rides. Wheel, 6. Slide, 30, and one boy 9 times without paying, over the back.
+
+THURS. The gentleman wished to know what it would cost to keep it. I said keep what. He said this, the noise, all of it. I said you cannot keep a fair, sir, you can only have one.
+
+He said he would see about that.
+
+THURS. Quiet."),
+    d("train-rules", "The rules of the ghost train", Kind::Letter,
+"Arms IN. Legs IN. Heads are at your own discretion.
+
+The ghosts are boards. The bats are leather. The gentleman on the piano is real but he is past minding.
+
+Do not feed the spider. It is what opens the MOUTH, by its own weight, on the way down, and it will not do it if it has had its dinner.
+
+If the car stops, the car has stopped."),
+    d("train-fire", "In case of fire", Kind::Letter,
+"IN CASE OF FIRE the doors will open by themselves. There is a cord, and a candle under the cord.
+
+We have not had a fire.
+
+It has been pointed out to me, by a gentleman going round for the second time, that the candle is not lit, and that in case of fire we should therefore all be burned. I said that if there were a fire the candle would be the least of it.
+
+He laughed for some time. I did not care for it."),
+    d("fair-bench", "A card, left on the bench", Kind::Letter,
+"I sat with her for a little. She makes a good cup of tea and had forgotten she was holding it.
+
+She asked me had I seen a boy. I said that I had. She asked me where, and I pointed, and she stood up.
+
+It is a great pity about the cup. It was almost the whole of the arrangement.
+
+~C. V."),
+
     // The Approach.
     d("milestone", "The milestone", Kind::Stone,
 "TO THE SPIRE, ONE HOUR
@@ -546,7 +946,7 @@ The bell goes again while you can still see the rail. It does not sound far off.
 
 Ahead there are trees down to the water, and a gate, open. The light through them is thick and yellow and comes in from the side. It has been about to be evening the whole way over.
 
-You can smell hay, and something baking."),
+You can smell leaves, and somebody's bonfire."),
     d("inverted", "By the rail", Kind::Letter,
 "You take hold. It is cold, and worn thin along the top, where everybody has had hold of it.
 
@@ -899,206 +1299,6 @@ BACK. Nobody.
 ~The young man has gone. He has left the box. I have not touched it, and I should not think you need telling.
 
 ~I used to put the hour as well. It is the same hour all the way down."),
-    d("gate-book", "The gate book", Kind::Ledger,
-"MONDAY. Opened at sunrise, twenty to six. Shut at three, so that everybody is home for their tea.
-
-TUESDAY. Opened. Shut.
-
-WEDNESDAY. Opened. A gentleman came in by the wood gate about two, admired my pears, and asked what time I made it. I said he could see for himself. He looked at the dial for a good while. He said it was the most trusting thing he had ever met.
-
-WEDNESDAY. Gone three. Shut.
-
-WEDNESDAY. Still gone three.
-
-WEDNESDAY. Lit the lamp to do my books by and stood it by the dial to have both hands. The gate flew open and nearly had Mrs Pell off her bicycle. Moved the lamp. Gate shut. Moved it back. Open. Told the Council, who have put theirs under glass.
-
-~It goes by the nearest light and always did. There was only ever the one to go by. The shadow falls away from the light, and wherever it falls, that is what time it is.
-
-~If you want it to stay so, it is the lamp that has to stay. You can go where you like."),
-    d("green-vote", "Result of the vote", Kind::Letter,
-"THE QUESTION BEING, That this town have an evening.
-
-For, 214.
-Against, 1.
-
-The terms call for all of us. The vote will be taken again tomorrow.
-
-~For, 214. Against, 1.
-
-~For, 214. Against, 1.
-
-It goes on like that to the foot of the sheet, and there are a good many sheets under it.
-
-~Corin says to put down that he is not old enough to vote, and that he has asked twice."),
-    d("green-fete", "The bill", Kind::Letter,
-"MIDSUMMER EVENING, on the Green
-
-at five o'clock
-
-TEA. RACES. THE BAND, if Mr Hob can be got away from the shop.
-
-LANTERNS, to be lit at dusk by the Lampman.
-
-FIREWORKS when it is dark enough. Please be patient.
-
-~We are being patient."),
-    d("green-lost", "Lost and found", Kind::Letter,
-"LOST. The blade off the orchard sundial. Bronze, shaped like half a leaf, and about as long as your hand. Last seen making itself useful at a tea party. Nothing in the orchard has moved since and the bees are beside themselves. Look in your cutlery. A. Pell.
-
-LOST. The mill ladder.
-
-FOUND. One crank handle, iron, with a square socket. The owner may have it back by saying what it winds. Apply to the Lampman. Back at five.
-
-LOST. One evening. Sentimental value."),
-    d("green-card", "The card by the empty place", Kind::Letter,
-"Corin
-
-~If he is well enough to come down. Keep him the piece in the middle. Merel Aske"),
-    d("orchard-book", "The orchard book", Kind::Ledger,
-"BEES. Up at six, abed by eight, and nobody goes in to them in between. They know very well whose orchard it is.
-
-THE HOOK in with the bees is for the lantern. Lit and hung there it calls the dial five, and that calls the pickers in. It only wants doing the once, so I do it before they are up. Or after they are down.
-
-THE LANTERN. Lent to Corin for his lookout. He says he has need of it for reading. He can read by the window like other people.
-
-THE NIGHT BEAN. Planted at the foot of the lookout for him, when his ladder was sent for. It is up as soon as it is properly dark, and gone back down by breakfast. I said, then you can only get up there at night. He said, yes.
-
-THE BLADE. Lent to the Green for the tea, as they had a cake and nothing to cut it with. It was only going to be for the afternoon.
-
-~Everything has stopped. I came back in for my hat and it was on its way to the ground."),
-    d("corin-list", "A list", Kind::Letter,
-"THINGS TO SEE WHEN IT GETS DARK
-by Corin Aske, nine
-
-1. A star.
-2. Another one, to compare.
-3. Bats.
-4. If the moon goes all the way round.
-5. The lamps from up here with everybody under them.
-6. An owl that is not in a book.
-7. What I look like in the window.
-8. What everybody does.
-
-~I have done all the Latin names. I could say good evening to any of them."),
-    d("corin-letter", "A letter, in a round hand", Kind::Letter,
-"Dear Mr Tallow,
-
-Is it true you have been behind the sky. Pim says you have but Pim says things.
-
-If it is true please could you do the stars one time. It would not have to be all of them. I would be very quick. I am awake anyway, I have been awake since dinner.
-
-I made some with a pin but they do not go anywhere.
-
-Yours faithfully
-Corin Aske (9)
-
-~Not allowed. Asked twice. J.T."),
-    d("lamp-rules", "To put the day away", Kind::Stone,
-"1. NIGHT first. It is in two halves. The left-hand half is tied up with a cord, and there has never been a knot in it that would undo. The right-hand half only wants weight on it.
-
-2. STARS. They are lit already and only want uncovering. Ring the rail, and give it back the note it gave you. Do not use a stick.
-
-3. SUN. Take the chock from under her. Never before 1 and 2, or there is nothing up there at all, and people notice.
-
-4. She will not go down by herself. She hangs against the basket. Get in the basket.
-
-5. Kettle.
-
-~Not since he came. J. Tallow, Lampman"),
-    d("lamp-log", "The Lampman's day book", Kind::Ledger,
-"Sun up five and twenty past. Wiped the glass. Sun down quarter to nine. Stars all right but for the hen, which wants a new tin.
-
-Sun up five and twenty past. Down quarter to nine. Moon left out by mistake.
-
-Gentleman came about the sun. I said she goes down at quarter to nine. He said not today.
-
-He has sent a man up with a wedge. It has his letters on. I said when do I take it out. The man said you will be told.
-
-Four o'clock. People very pleased. Bowls till they were tired of it.
-
-Four o'clock.
-
-Four o'clock. Went up to dust her.
-
-The boys have had the ladder. They wanted to see was there anything behind. I have wound the stair up and brought the crank home. I am the only one can get to it here, unless they have learned to walk up a wall.
-
-She could do with a rest. You can see it if you look at her sideways.
-
-~If anybody has got up here for the crank: it is five o'clock at last, and I have gone to see about some tea."),
-    d("evenings-book", "Evenings, received", Kind::Ledger,
-"GREENWOOD. Evenings, one daily, delivered to the back door. C.V.
-
-1st. Read.
-
-2nd. Read.
-
-3rd. Sat in the window with it open. They come with everything still in. This one had swifts, and two people being called in to supper, who did not want to come.
-
-4th. Read.
-
-9th. Slept through it. They are very good for that.
-
-10th. The same.
-
-31st. Had three at once, to see. It does not last any longer. It is only thicker.
-
-40th. Rain. Sent it back. They sent it again.
-
-112th. I find I have not been opening them. They stack.
-
-~They are in the long cellar, on the left, behind the harvests. Must remember to use some.
-
-~Sir, that is the whole of my working life you have got down there. J. Tallow
-
-~So it is. You may have the 40th. C.V."),
-    d("aske-book", "An exercise book", Kind::Ledger,
-"It is still this afternoon, and he is still here. I put that first every time.
-
-He asks is it bedtime. I say not yet. He used to be pleased.
-
-He has read all the books. He has beaten me at draughts nine thousand times. I stopped letting him win some while ago.
-
-He is no better. I had thought that would come with it. It turns out to be a separate thing, and I did not ask for it.
-
-He wanted to know what stars are for. I said, for finding the way home in the dark. He said he had never been out in the dark, so how would he know which way that was.
-
-They were very good about the vote. It was meant to be secret. There are two hundred and fifteen of us, and every one of them still wishes me good afternoon."),
-    d("aske-deed", "An agreement", Kind::Stone,
-"BETWEEN the Town of the Greenwood, by its head, Merel Aske, and C. Vael
-
-THE TOWN GIVES
-its evenings, and all that commonly comes after them, for good
-
-C. VAEL GIVES
-The boy shall not die this afternoon
-
-Signed in the kitchen, at four. One witness, asleep.
-
-~Delivered. C.V.
-
-~I wish it noted that I was asked for this afternoon. I had come prepared to go to a week. C.V."),
-    d("night-book", "What is written in the book", Kind::Ledger,
-"I have kept this corner back. It is in the terms, for anybody who reads to the end of terms: *the whole of the afternoon, excepting so much as lies west of the Green and has a hedge round it.*
-
-One does want a night now and then. I have them from all over. There is one where the stars are sewn on and you can see the stitches. There is one with three moons, who are not on speaking terms. There is one I had to give back, as something in it was still using it.
-
-This is the plainest I own. It has the one moon, and some owls. They had it lying about at the end of every day, for nothing, and went indoors and drew the curtains.
-
-I would not call it a bargain. I would say nobody had thought to put a price on it, so I put a low one.
-
-~The lamp stays where it is. The hedges go by it. C.V."),
-    d("night-letter", "A letter, used to keep the place", Kind::Letter,
-"Sir,
-
-I am told there is a part of the garden where it still gets dark.
-
-My son would like to see it. He is nine and does as he is asked. It need not be a whole night. He would stand where you told him, and I would bring him straight home again.
-
-I have asked for very little since we signed.
-
-Merel Aske
-
-~Certainly. Any evening. C.V."),
     d("mill-book", "The miller's day book", Kind::Ledger,
 "Ground eleven sacks. Pond down to the sill by half past ten, the same as every day, and she stopped, the same as every day. Ate my bread.
 

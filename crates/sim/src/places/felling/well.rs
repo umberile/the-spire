@@ -1,10 +1,9 @@
-//! The well on the Green, and what it is a well into: a street of the next city
+//! The well at the top of the green, and what it is a well into: a street of the next city
 //! along, which has sold its ground. From underneath it hangs over the stars
 //! with its lights on. From inside it is a street, and very well kept.
 
-use super::green::{board, WELL};
 use super::houses;
-use super::kit::COPING;
+use super::kit::board;
 use crate::geo::*;
 use crate::level::*;
 use crate::places::ascent;
@@ -22,24 +21,12 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 /// Half across the opening, and how far down it is from the grass.
 const R: f32 = 0.70;
 const DEPTH: f32 = 5.0;
-/// Which way the steps up to it face: towards where the basket comes down.
-const FRONT: f32 = 2.23;
+const COPING: Tint = [0.80, 0.74, 0.62];
 /// The way through, a square hatch lying flat.
 const MOUTH: Hole = Hole { x: 0.0, w: R * 2.0, sill: 0.0, spring: R * 2.0, rise: 0.0 };
 
-/// The hole there has to be in the grass for it.
-pub fn hole() -> (Vec2, Vec2) {
-    let c = v2(WELL.x, WELL.z);
-    (c - 0.705, c + 0.705)
-}
-
-pub fn head() -> Iso {
-    Iso::new(WELL, Quat::from_rotation_y(FRONT))
-}
-
 /// The well-head, its lid, and the shaft.
-pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
-    let at = head();
+pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize, at: Iso) {
     b.solid("well", Support::Fixed, |g| g.place(at.p, at.q, |g| {
         g.mat(Mat::Ashlar, [0.62, 0.57, 0.48]);
         g.lathe(&[v2(1.02, -0.2), v2(1.0, 0.72), v2(0.72, 0.72), v2(0.72, -1.0)], 30);
@@ -115,9 +102,9 @@ pub fn build(w: &mut World, b: &mut AreaBuilder, area: usize) {
     b.a.signs.push(Sign { text: "SHUT\nuntil evening", pose: Iso::new(v3(0.0, 0.0462, 0.95), top), w: 0.92, h: 0.42, size: 0.14, ink: [0.12, 0.10, 0.08], on: Some(lid), ..Default::default() });
     b.a.signs.push(Sign { text: "INVERTED QUARTER\nby well\n\nOne at a time.\nFeet first, for what good\nit will do you.", pose: Iso::new(v3(0.0, -0.0012, 0.98), under), w: 1.36, h: 1.0, size: 0.115, ink: [0.12, 0.10, 0.08], on: Some(lid), ..Default::default() });
     b.interact(Interact::new("well", "Listen at the well", Verb::Listen(&["Nailed down, a long time ago. With an ear to it you can hear a street: shoes, a door, and somebody practising the piano. It all sounds as if it were being done by people standing on their heads."]), at.point(v3(0.0, 0.92, 0.0)), 0.62, 2.6).until("well-open"));
-    w.rules.push(Rule { flag: "well-open", when: vec![When::Since("landed", 11.0)], text: "Over by the houses somebody has taken the lid off the well. There is a light on at the bottom.", keeps: true });
+    w.rules.push(Rule { flag: "well-open", when: vec![When::Since("evening", 2.5)], text: "Somebody has taken the lid off the well. There is a light on at the bottom.", keeps: true });
     b.a.beacons.push(Beacon { flag: "well-open", pos: at.point(v3(0.0, -3.6, 0.0)), size: 0.0, color: v3(1.0, 0.74, 0.42) * 0.55, reach: 8.0 });
-    b.a.zones.push(Zone { name: "down the well", center: WELL - Vec3::Y * 2.4, half: v3(0.72, 2.6, 0.72), yaw: FRONT, sky: 0.12, echo: 0.65, fill: Vec3::ZERO, soft: 0.8, hush: 0.4 });
+    b.a.zones.push(Zone { name: "down the well", center: at.p - Vec3::Y * 2.4, half: v3(0.72, 2.6, 0.72), yaw: 0.0, sky: 0.12, echo: 0.65, fill: Vec3::ZERO, soft: 0.8, hush: 0.4 });
 }
 
 /// The paving is this thick, and the roof they have put over their end of the

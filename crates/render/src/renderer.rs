@@ -844,6 +844,7 @@ impl Renderer {
                 TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) },
                 Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
+            gpu.wrote(data.len());
         };
         for (i, l) in layers.iter().enumerate() {
             for m in 0..mips {

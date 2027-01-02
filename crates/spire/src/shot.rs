@@ -401,7 +401,7 @@ mod tests {
     fn leaves_do_not_pop_as_one_walks() {
         listen();
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let world = std::sync::Arc::new(spire_sim::places::by_name("greenwood").unwrap());
+        let world = std::sync::Arc::new(spire_sim::places::by_name("felling").unwrap());
         let mut r = match renderer(Quality::level(2)) {
             Ok(r) => r,
             Err(e) if std::env::var_os("SPIRE_NO_GPU").is_some() => return eprintln!("NOT CHECKED, no graphics here: {e}"),
@@ -410,9 +410,9 @@ mod tests {
         r.set_world(&world);
         let mut bad = vec![];
         for (name, a, b) in [
-            ("the Green", "a:1:10,1.66,21:40:4", "b:1:9.4,1.66,20.3:40:4"),
-            ("the porter's garden", "a:0:0,1.66,9:0:0", "b:0:0,1.66,8:0:0"),
-            ("the ride", "a:9:-5.6,1.9,-9.5:-140:2", "b:9:-5.0,1.9,-8.7:-140:2"),
+            ("the clearing", "a:0:0,+1.66,16:0:2", "b:0:0,+1.66,15:0:2"),
+            ("the haul", "a:1:0,+1.66,20:0:0", "b:1:0,+1.66,19:0:0"),
+            ("the road up", "a:11:0,+1.66,-24:-20:2", "b:11:0.4,+1.66,-24.9:-20:2"),
         ] {
             let views = [parse(a, &world).unwrap(), parse(b, &world).unwrap()];
             let mut all: Vec<Vec<u8>> = vec![];
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn nothing_flashes_up_in_a_doorway() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        // SPIRE_PLACES=greenwood looks at one part alone, and SPIRE_FAULTS=folder
+        // SPIRE_PLACES=felling looks at one part alone, and SPIRE_FAULTS=folder
         // keeps both pictures of any doorway where they differ.
         let only = std::env::var("SPIRE_PLACES").unwrap_or("approach".into());
         let world = std::sync::Arc::new(spire_sim::places::by_name(&only).unwrap());
@@ -535,10 +535,10 @@ mod tests {
     #[test]
     fn the_greenwood_draws_cleanly() {
         const TWO: &[(f32, f32)] = &[(0.0, 4.0), (140.0, -4.0)];
-        look_over("greenwood", 2, (640, 360), &[
-            (0, [0.0, 1.64, 9.0], TWO), (1, [-7.0, 1.64, 16.0], &[(-30.0, 4.0), (90.0, 0.0), (180.0, 20.0)]), (1, [5.5, 12.0, -1.0], &[(0.0, -10.0)]),
-            (2, [0.0, 1.64, 12.0], TWO), (3, [-10.0, 1.64, 1.0], &[(-90.0, 0.0)]), (4, [13.0, 1.64, 0.5], &[(90.0, 0.0)]),
-            (7, [1.0, 34.2, 6.6], TWO), (9, [-5.6, 1.9, -9.5], &[(-140.0, 2.0), (180.0, 0.0)]),
+        look_over("felling", 2, (640, 360), &[
+            (0, [0.0, 1.66, 12.0], TWO), (1, [0.0, 1.66, 20.0], TWO), (3, [0.0, 7.7, 0.0], &[(0.0, -4.0), (100.0, 0.0)]), (4, [0.0, 1.5, -6.0], &[(0.0, 0.0)]),
+            (6, [0.0, 1.66, 10.0], TWO), (7, [6.0, 1.6, -1.0], &[(90.0, 0.0)]), (8, [0.0, 1.66, 24.0], TWO), (9, [4.2, 1.6, -13.4], &[(-80.0, 0.0)]), (9, [15.6, 1.5, -14.6], &[(-95.0, 4.0)]),
+            (11, [0.0, 1.1, 18.6], TWO), (11, [0.0, 4.66, -6.0], &[(0.0, 0.0), (-170.0, 0.0)]),
         ]);
     }
     /// Shadows are kept from one picture to the next. After walking, turning and

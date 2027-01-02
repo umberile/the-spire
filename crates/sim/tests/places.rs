@@ -401,7 +401,7 @@ fn prompts_are_on_things_you_can_see() {
                     // Words for something that has moved are where it has moved to.
                     let out = !t.when.is_empty() && p.by == Drive::Flag(t.when);
                     // And something one rides in has two places to be.
-                    let ends: &[f32] = if out { &[1.0] } else if matches!(p.motion, Motion::Climb { .. }) { &[0.0, 1.0] } else { &[0.0] };
+                    let ends: &[f32] = if out { &[1.0] } else if p.motion.rides() { &[0.0, 1.0] } else { &[0.0] };
                     let m = &w.meshes[p.mesh];
                     let at = if p.area == ai { t.pos } else { a.portals.iter().find(|q| q.to_area == p.area).unwrap().xf.point(t.pos) };
                     for x in ends {
@@ -1105,7 +1105,7 @@ fn nobody_falls_for_ever() {
     for w in worlds() {
         for (ai, a) in w.areas.iter().enumerate() {
             // Near enough to a slate to call it: a street is longer than that.
-            let far = |p: Vec3| w.roses.iter().filter(|r| r.area == ai).map(|r| r.pose.p.distance(p)).fold(f32::MAX, f32::min);
+            let far = |p: Vec3| w.roses.iter().filter(|r| r.area == ai).map(|r| r.part.map_or(r.pose.p, |k| w.parts[k].pose.point(r.pose.p)).distance(p)).fold(f32::MAX, f32::min);
             let from = a.openings.iter().flat_map(|o| o.path[..o.path.len() - 1].iter().copied()).min_by(|p, q| far(*p).total_cmp(&far(*q)));
             if far(a.spawn.p) < 15.0 {
                 starts.extend((0..8u64).map(|seed| (w, ai, a.spawn.p, seed)));

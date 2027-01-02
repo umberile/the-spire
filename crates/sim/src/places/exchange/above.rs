@@ -9,9 +9,10 @@ use crate::geo::*;
 use crate::level::*;
 use crate::places::figures::ball;
 use crate::places::gothic::{shade, Tint};
-use crate::places::greenwood::kit::Hedges;
-use crate::places::greenwood::ride::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, OUT, TRIP};
-use crate::places::greenwood;
+use crate::places::felling::hedge::Hedges;
+use crate::places::felling::kit::{clock, FOUR};
+use crate::places::felling::shore;
+use crate::places::felling::ferry::{ferry, gate_bed, gate_shade, ivy, shade_on_water, water_gate, Shore, DRAWS, GATE, OUT, TRIP};
 use crate::world::World;
 use crate::places::props::{self, BRASS};
 use crate::rng::{mix, noise3, smooth, Rng};
@@ -56,12 +57,12 @@ fn light(h: f32) -> Env {
         weather: 0.5,
         ..Default::default()
     };
-    if h <= greenwood::FOUR {
+    if h <= FOUR {
         return afternoon;
     }
     // The other way about, since the gate between turns one to face the other.
-    let e = greenwood::sky(h);
-    let t = smooth(greenwood::FOUR, 18.0, h);
+    let e = shore::light(h);
+    let t = smooth(FOUR, 18.0, h);
     let c = |a: Vec3, b: Vec3| a.lerp(b, t);
     let sun = v3(-e.sun_dir.x, e.sun_dir.y, -e.sun_dir.z);
     Env {
@@ -84,7 +85,7 @@ pub fn build() -> AreaBuilder {
     let mut b = AreaBuilder::new("above-the-exchange", "High Water");
     b.a.open_sky = true;
     b.a.day = Some(("high-water", light));
-    b.a.env = light(greenwood::FOUR);
+    b.a.env = light(FOUR);
     b.solid("tower top", Support::Shell, |g| {
         g.mat(Mat::Ashlar, STONE);
         let low = FOOT - 0.3;
@@ -304,9 +305,7 @@ pub fn afloat(w: &mut World, area: usize) {
     let mut y = Hedges::default();
     ivy(&mut y, &gate(), 700);
     y.plant(w, area);
-    let mut d = greenwood::dial("high-water", area, v3(0.0, -20.0, 0.0), 0.0, "", greenwood::REST);
-    d.pace = 0.16;
-    w.dials.push(d);
+    w.dials.push(clock("high-water", area, 0.16));
 }
 
 /// The shore opposite, where it is always this time of day.
@@ -314,7 +313,7 @@ fn wood(b: &mut AreaBuilder) {
     let shore = |x: f32| 128.0 + 14.0 * (x * 0.021).sin() + 6.0 * (x * 0.07 + 1.0).sin() + x.abs().max(60.0) * 0.12;
     let rise = |x: f32, d: f32| WATER - 0.6 + d * 0.105 + 3.0 * (x * 0.018 + 0.6).sin() * (d / 60.0).min(1.0) + (d * 0.02).powi(2) * 2.0;
     b.ghost("greenwood shore", Support::Shell, |g| {
-        g.mat(Mat::Grass, [0.27, 0.29, 0.105]);
+        g.mat(Mat::Grass, [0.34, 0.20, 0.085]);
         g.sheet(60, 14, |i, j| {
             let (x, d) = ((i as f32 - 30.0) * 14.0, (14 - j) as f32 * 9.0 - 4.0);
             (v3(x, rise(x, d.max(0.0)) - if d < 0.0 { 1.5 } else { 0.0 }, shore(x) + d), v3(0.0, 1.0, -0.12).normalize(), v2(x, d))
@@ -355,7 +354,7 @@ fn wood(b: &mut AreaBuilder) {
                 continue;
             }
             let h = r.range(1.2, 3.2);
-            leaf(g, v3(x, rise(x, d) + h * 0.35, shore(x) + d), v3(h * 1.4, h, h * 1.2), shade([0.17, 0.25, 0.055], r.range(0.6, 1.2)));
+            leaf(g, v3(x, rise(x, d) + h * 0.35, shore(x) + d), v3(h * 1.4, h, h * 1.2), shade([0.33, 0.175, 0.045], r.range(0.6, 1.2)));
         }
         for _ in 0..1500 {
             let x = r.s() * 390.0;
@@ -370,7 +369,7 @@ fn wood(b: &mut AreaBuilder) {
                 g.mat(Mat::Bark, [0.16, 0.13, 0.09]);
                 g.bar(at - Vec3::Y * 1.5, at + v3(r.s() * 0.5, h * 0.82, 0.0), 0.30, 0.10, 5);
             }
-            let green = shade(if r.chance(0.12) { [0.36, 0.30, 0.06] } else { [0.19, 0.29, 0.06] }, r.range(0.65, 1.25));
+            let green = shade(match (r.f() * 10.0) as u32 { 0..=3 => [0.56, 0.33, 0.055], 4..=6 => [0.52, 0.23, 0.045], 7 | 8 => [0.40, 0.36, 0.070], _ => [0.44, 0.15, 0.035] }, r.range(0.65, 1.25));
             let turn = r.f() * TAU;
             for q in 0..if d < 40.0 { 5 } else { 2 } {
                 let t = q as f32 / 4.0;

@@ -8,6 +8,8 @@ pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
     pub info: AdapterInfo,
+    /// Bytes handed over and not yet sent.
+    waiting: std::sync::atomic::AtomicUsize,
 }
 
 pub const DEPTH: TextureFormat = TextureFormat::Depth32FloatStencil8;
@@ -134,7 +136,7 @@ impl Gpu {
                 ..Default::default()
             }));
             match made {
-                Ok((device, queue)) => return Ok(Gpu { instance, adapter, device, queue, info }),
+                Ok((device, queue)) => return Ok(Gpu { instance, adapter, device, queue, info, waiting: Default::default() }),
                 Err(e) => no(format!("refused to start: {e}")),
             }
         }
@@ -158,8 +160,20 @@ impl Gpu {
             } else {
                 self.queue.write_buffer(&b, 0, &d);
             }
+            self.wrote(d.len());
         }
         b
+    }
+
+    /// So much more has been handed over. It is kept a second time until it is
+    /// sent, and nothing would be sent before the first picture: a gigabyte.
+    pub fn wrote(&self, bytes: usize) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.waiting.fetch_add(bytes, Relaxed) + bytes > 64 << 20 {
+            self.waiting.store(0, Relaxed);
+            self.queue.submit([]);
+            let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None });
+        }
     }
 
     /// Fill a buffer by way of a texture. Without a graphics card, DirectX copies

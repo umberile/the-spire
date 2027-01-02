@@ -9,6 +9,8 @@ use glam::{Quat, Vec3};
 pub struct World {
     pub name: &'static str,
     pub areas: Vec<Area>,
+    /// Which of them a new game begins in.
+    pub start: usize,
     pub meshes: Vec<Mesh>,
     /// Every leaf of every tree and hedge. See `Grove`.
     pub leaves: Vec<Leaf>,
@@ -22,7 +24,10 @@ pub struct World {
     pub shy: Vec<usize>,
     /// Meshes that throw no shadow, such as whatever the light is coming from.
     pub bright: Vec<usize>,
+    /// Parts that can be aimed at, and walked through: rain, a cloud.
+    pub thin: Vec<usize>,
     pub stopped: Vec<Stopped>,
+    pub throws: Vec<Throw>,
     pub plates: Vec<Plate>,
     pub lenses: Vec<Lens>,
     pub mirrors: Vec<Mirror>,
@@ -189,6 +194,7 @@ impl World {
             p.on = p.on.map(|k| k + p0);
         }
         self.shy.extend(o.shy.iter().map(|k| k + p0));
+        self.thin.extend(o.thin.iter().map(|k| k + p0));
         self.bright.extend(o.bright.iter().map(|m| m + m0));
         o.plates.iter_mut().for_each(|x| x.area += a0);
         o.lenses.iter_mut().for_each(|x| (x.area, x.on) = (x.area + a0, x.on.map(|p| p + p0)));
@@ -207,6 +213,7 @@ impl World {
         o.cradles.iter_mut().for_each(|x| (x.body, x.node) = (x.body + b0, x.node + n0));
         o.penned.iter_mut().for_each(|x| x.body += b0);
         o.stopped.iter_mut().flat_map(|x| &mut x.parts).for_each(|x| *x += p0);
+        o.throws.iter_mut().for_each(|x| x.part += p0);
         o.plainer.iter_mut().for_each(|x| (x.mesh, x.far) = (x.mesh + m0, x.far + m0));
         o.haunts.iter_mut().for_each(|x| x.area += a0);
         o.wild.iter_mut().for_each(|x| x.area += a0);
@@ -242,6 +249,7 @@ impl World {
         self.rules.append(&mut o.rules);
         self.parts.append(&mut o.parts);
         self.stopped.append(&mut o.stopped);
+        self.throws.append(&mut o.throws);
         self.plates.append(&mut o.plates);
         self.lenses.append(&mut o.lenses);
         self.mirrors.append(&mut o.mirrors);

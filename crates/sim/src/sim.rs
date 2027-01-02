@@ -53,6 +53,8 @@ pub enum Event {
     Shove,
     Fizzle,
     Sang,
+    /// Sent up into the air by something that came up underfoot.
+    Thrown,
     Sensed,
     Wisp,
     Chose(Art),
@@ -268,6 +270,30 @@ pub struct Saved {
     pub wisp: Option<(String, Vec3, bool)>,
 }
 
+impl Saved {
+    /// There was another Greenwood before this one. Whoever was left in it is
+    /// put ashore at the landing of the one that is there now, in the afternoon.
+    fn from_the_old_wood(&self) -> Option<Saved> {
+        const GONE: [&str; 9] = ["the-ride", "porters-garden", "the-green", "water-garden", "orchard", "night-garden", "lampman", "end-house", "behind-the-sky"];
+        if !GONE.contains(&self.area.as_str()) {
+            return None;
+        }
+        let mut s = self.clone();
+        s.area = "the-landing".into();
+        s.player = Player::new(0, Iso::ID);
+        s.player.pos = Self::ASHORE;
+        s.player.grounded = true;
+        (s.firm, s.inside, s.wisp) = (None, None, None);
+        for f in ["five", "evening", "night"] {
+            s.flags.remove(f);
+        }
+        s.hours.clear();
+        Some(s)
+    }
+    /// On the boards of the landing.
+    pub const ASHORE: Vec3 = crate::places::felling::shore::ASHORE;
+}
+
 /// A bell that only answers the hand that rings it.
 fn only_by_hand(w: &World, node: usize) -> bool {
     w.nodes[node].ring.is_empty()
@@ -289,7 +315,7 @@ impl Sim {
     }
 
     pub fn new(world: Arc<World>) -> Sim {
-        let player = Player::new(0, world.areas[0].spawn);
+        let player = Player::new(world.start, world.areas[world.start].spawn);
         let bodies: Vec<Body> = world
             .bodies
             .iter()
@@ -1041,7 +1067,9 @@ impl Sim {
         self.caught = if p.grounded || p.area != self.prev.area || p.pos.distance(self.caught.0) > 0.3 { (p.pos, 0.0) } else { (self.caught.0, self.caught.1 + DT) };
         let upright = p.up().y > 0.999;
         let sunk = p.grounded && upright && p.pos.y < w.areas[p.area].deep;
-        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || self.caught.1 > 2.0 || !p.pos.is_finite() {
+        // Falling sideways out of doors, and already past where anybody walks.
+        let lost = w.areas[p.area].edged && !upright && !p.grounded && w.areas[p.area].beyond.iter().any(|b| p.pos.cmpge(b.0).all() && p.pos.cmple(b.1).all());
+        if p.pos.y < w.areas[p.area].floor || sunk || (!upright && self.footing < -4.5) || lost || self.caught.1 > 2.0 || !p.pos.is_finite() {
             let a = p.area;
             // Put back there once already, and nothing to stand on: not again.
             let back = self.firm.area == a && !self.returned && Sim::can_go_on(&w, &self.firm);
@@ -1179,6 +1207,9 @@ impl Sim {
     pub fn load(world: Arc<World>, s: &Saved) -> Result<Sim, String> {
         if s.world != world.name {
             return Err(format!("this save belongs to \"{}\"", s.world));
+        }
+        if let Some(old) = s.from_the_old_wood() {
+            return Sim::load(world, &old);
         }
         let area = world.area_named(&s.area).ok_or_else(|| format!("unknown place \"{}\"", s.area))?;
         if !s.player.pos.is_finite() || !s.player.frame.is_normalized() {
@@ -1352,7 +1383,9 @@ impl Sim {
             self.inside = self.firm;
         }
         let p = &self.player;
-        if !p.grounded || p.up().y < 0.999 || !beyond(p) {
+        // Carried over it is not the same as walking in it.
+        let carried = p.on & PART != 0 && p.on != u32::MAX && w.parts.get((p.on & !PART) as usize).is_some_and(|k| k.motion.rides());
+        if !p.grounded || carried || p.up().y < 0.999 || !beyond(p) {
             return;
         }
         let a = &w.areas[p.area];
